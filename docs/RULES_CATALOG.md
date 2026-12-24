@@ -45,7 +45,7 @@ Enforced across all languages, manifests, and workflows:
 
 ## 3. Custom Rules (`[[custom_rules]]`)
 
-Add repository-specific regex guardrails in `deslop.toml`:
+Add repository-specific regex guardrails in `unsloppy.toml` (or legacy `deslop.toml`):
 
 ```toml
 [[custom_rules]]
@@ -56,17 +56,17 @@ message = "Never interpolate SQL queries with format!()."
 fix = "Use parameterized bind placeholders instead."
 ```
 
-## 4. Human-Only Waivers (`deslop waive`)
+## 4. Human-Only Waivers (`unsloppy waive`)
 
 When a static finding has a genuine, verifiable technical invariant:
 
 ```bash
-deslop waive RUST_CLONE_DENSITY \
+unsloppy waive RUST_CLONE_DENSITY \
   --file crates/parser/src/state.rs \
   --expires 2027-06-01 \
   --reason "Parser backtrack snapshots require owned token buffer until arena refactor lands"
 ```
 
 - Reasons under 12 characters or placeholders (`"fix"`, `"todo"`, `"temporary workaround"`) are rejected (`exit 1`).
-- Active waivers are recorded in `.deslop/waivers.json` and mark verification receipts `TAINTED` until resolved.
+- Active waivers are recorded in `.unsloppy/waivers.json` and mark verification receipts `TAINTED` until resolved.
 - Waivers are intentionally **human-only** in the CLI and are not exposed as MCP tools.
