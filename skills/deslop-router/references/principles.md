@@ -1,6 +1,6 @@
 # Core Engineering Principles
 
-These principles govern every code change, architecture decision, and review in repositories managed by `deslop`.
+These principles govern every code change, architecture decision, and review in repositories managed by `unsloppy`.
 
 ## 1. Contract-First Single Source of Truth
 - Define shared schemas, enums, and Remote Procedure Call (RPC) contracts once in typed code (one shared contract/protocol module or crate).
@@ -42,7 +42,7 @@ These principles govern every code change, architecture decision, and review in 
 - Verify copy clarity with a fresh third-party reviewer who did not write the code.
 
 ## 7. Encode First, Delete Prose
-- Whenever a review rule or bug pattern can be checked statically or by tests, encode it as a `deslop` rule or compiler lint, prove it fails on bad code, and delete duplicate documentation prose.
+- Whenever a review rule or bug pattern can be checked statically or by tests, encode it as an `unsloppy` rule or compiler lint, prove it fails on bad code, and delete duplicate documentation prose.
 
 ## 8. Two-Layer Architecture: Abstract Contracts, Not Processes
 - **Layer 1 — Hard core (abstract early, keep narrow)**: Only four kinds of boundary earn an early shared abstraction:
@@ -62,4 +62,4 @@ These principles govern every code change, architecture decision, and review in 
   1. **Capability, not identity**: Does dispatch, authorization, or UI mounting branch on *who* an entity is (`id == "scholar"`, `id == "ops-gateway"`, `node == "amd"`) instead of *what capability or config* it carries (`opt_in_tools`, `access_level`, `inspector`)? Seed defaults belong in one declarative blueprint table; runtime code must stay identity-blind.
   2. **Live catalog, not closed preset**: Could a user create a new category, model provider, node name, or agent handle tomorrow? Derive filter chips, form options, and default pickers dynamically from live persisted or discovered catalogs, and respect explicit user un-equip/empty overrides (`"none"` / `[]`) instead of letting seed presets re-impose defaults.
   3. **Equipable widget library, not hard-bound view**: Package domain-specialized UI panels (special-ops decks, inspectors, quick actions) as an open widget catalog keyed by capability spec ID + user-configurable settings binding, never hard-wired to a single entity name.
-- Encode this gate statically in `deslop.toml` `[[custom_rules]]` (`forbid_any` + `exclude_globs`) and AST invariant tests banning domain identity literals outside the single seed/vocabulary module.
+- Encode this gate statically in `unsloppy.toml` `[[custom_rules]]` (`forbid_any` + `exclude_globs`) and AST invariant tests banning domain identity literals outside the single seed/vocabulary module.

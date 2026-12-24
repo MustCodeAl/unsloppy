@@ -1,17 +1,26 @@
 ---
 name: setup-deslop
-description: Set up and run the deslop code-quality, architectural layering, and verification-honesty harness on a Rust, Go, or TypeScript repository.
+description: Set up and run the unsloppy code-quality, architectural layering, and verification-honesty harness on a Rust, Go, or TypeScript repository.
 ---
 
-# Setup `deslop`
+# Setup `unsloppy`
 
-Run these steps in order when onboarding or verifying a repository:
+Run these steps in order when installing, onboarding, or verifying a repository:
 
-1. **Check local tools, `deslopfy`, `deslop-please`, `mbx`, `tokensave`, `anti-slop`, and environment conflicts**:
+0. **Install or update `unsloppy` (if not already on `PATH`)**:
+   - Quick installer (auto-detects `mise`, prebuilt GitHub release tarball with `SHA256SUMS` verification, or `cargo install --git ...` using system `rustc`):
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/MustCodeAl/unsloppy/main/scripts/install.sh | sh
+     # Or via an existing unsloppy binary to also wire hooks + MCP across clients:
+     unsloppy install --all
+     unsloppy upgrade --check    # later: check for or apply updates (uninstall via `unsloppy uninstall`)
+     ```
+
+1. **Check local tools, system `rustc`, `deslopfy`, `deslop-please`, `mbx`, `tokensave`, `anti-slop`, and environment conflicts**:
    ```bash
-   deslop doctor
+   unsloppy doctor
    ```
-   Fix any `[BLOCKING]` items (missing compilers, missing `RUSTC_WRAPPER` binary, or conflicting `RUSTC_WRAPPER` settings).
+   `unsloppy doctor` probes your **system default `rustc`** directly (never downloading a pinned `rustup` toolchain; notes when a repo defines `rust-toolchain.toml` or `rust-toolchain`). Fix any `[BLOCKING]` items (missing compilers, missing `RUSTC_WRAPPER` binary, or conflicting `RUSTC_WRAPPER` settings).
    - For multi-language structural architecture linting (module cycles, tangles, field leaks, shallow modules, wide directories, long files, `time-in-test`), install `deslop-please` v0.3.0+: `cargo install deslop-please --locked`.
    - For deterministic AI-slop Rust linting alongside `deslop-please`, install `deslopfy` v0.5.0+: `cargo install deslopfy --locked`.
    - For fast shared Rust builds across worktrees, install and set up `mr-boxington` (`mbx`):
@@ -29,36 +38,38 @@ Run these steps in order when onboarding or verifying a repository:
      agy plugin install https://github.com/miqdadbadjuber/anti-slop
      ```
 
-2. **Preview and initialize starter guardrails + rich crate context**:
+2. **Preview and initialize starter guardrails, layered config, and rich crate context**:
    ```bash
-   deslop init                      # dry-run preview (no files modified)
-   deslop init --apply              # write starter configs, Rust lints template, and hooks atomically
-   deslop ai crate-context --write  # write .deslop/crate-context.md (edition, MSRV, lints, crate graph, features, guides)
+   unsloppy init                         # dry-run preview (no files modified)
+   unsloppy init --apply                 # write starter configs (unsloppy.toml, clippy.toml, deny.toml) and hooks atomically
+   unsloppy config                       # inspect resolved layered config (global < mise < project < local < env)
+   unsloppy ai crate-context --write     # write .unsloppy/crate-context.md (edition, MSRV, lints, crate graph, features, guides)
    ```
 
 3. **Run fast static checks and architecture layering checks (zero AI, < 500ms)**:
    ```bash
-   deslop check --strict
-   deslop dsm
+   unsloppy check --strict
+   unsloppy dsm
    ```
-   Fix every reported `What` / `Why` / `Fix` item. Only a human operator may record an unavoidable waiver in the CLI (`deslop waive <RULE_ID> --reason "<concrete invariant >= 12 chars>"`; MCP refuses agent-issued waivers).
+   Fix every reported `What` / `Why` / `Fix` item. Only a human operator may record an unavoidable waiver in the CLI (`unsloppy waive <RULE_ID> --reason "<concrete invariant >= 12 chars>"` in `.unsloppy/waivers.json`; MCP refuses agent-issued waivers).
 
 4. **Run the full build gate, selftest, timing check, and verify an honest receipt**:
    ```bash
-   deslop selftest
-   deslop gate --phase post-build --strict --receipt .deslop/receipt.json
-   deslop timings .deslop/receipt.json
-   deslop inspect .deslop/receipt.json
+   unsloppy selftest
+   unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json
+   unsloppy timings                      # parses target/cargo-timings/cargo-timing*.html (or pass --file <path>)
+   unsloppy inspect .unsloppy/receipt.json
    ```
    Verify `Receipt Verdict` reads `CLEAN (UNTAINTED ...)`.
 
-5. **Sync agent harnesses, install lifecycle hooks, and register MCP servers (Antigravity / Claude Code / Codex / Cursor)**:
+5. **Sync agent harnesses, install lifecycle hooks, and register MCP servers via `mcp-dock-lib-rs` (46 supported AI clients)**:
    ```bash
-   deslop ai sync
-   deslop ai hooks --provider all --dry-run
-   deslop ai hooks --provider all
-   deslop mcp print --client all --with-tokensave
-   deslop mcp install --provider all --dry-run
+   unsloppy ai sync
+   unsloppy ai hooks --provider all --dry-run
+   unsloppy ai hooks --provider all
+   unsloppy mcp status
+   unsloppy mcp print --client all --with-tokensave
+   unsloppy mcp install --provider all --dry-run
    # Validate Antigravity plugin locally when `agy` CLI is installed:
    agy plugin validate .
    ```

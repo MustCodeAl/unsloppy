@@ -18,12 +18,12 @@ A model or invariant check that you have never seen fail proves nothing. Apply t
 
 ## When to use Kani (`#[kani::proof]`)
 
-- **Ideal targets**: `unsafe` pointer/FFI boundaries, fixed-width arithmetic overflow/shift invariants, zero-copy codecs/parsers, and finite state machines (when present, `deslop gate --phase pre-pr` runs `cargo kani --workspace` as `rust_kani` at tier `D2`).
+- **Ideal targets**: `unsafe` pointer/FFI boundaries, fixed-width arithmetic overflow/shift invariants, zero-copy codecs/parsers, and finite state machines (when present, `unsloppy gate --phase pre-pr` runs `cargo kani --workspace` as `rust_kani` at tier `D2`).
 - **Poor fit**: String/AST/filesystem-heavy application crates — prefer fast unit/integration tests plus `cargo mutants` over symbolic SMT proof harnesses.
 
 ## When to use TLA-ts (`*.tla.ts` / `*.tla`)
 
 - **Ideal targets**: TypeScript/JavaScript state machines, reducers, retry/replay queues, locking/consensus protocols, and async workflow invariants.
-- **Convention**: Name separate models `[name].tla.ts` (also `.tla.tsx`, `.tla.mts`, `.tla.js`, `.tla.mjs`), pair classic `*.tla` modules with a sibling `*.cfg`, or list existing files via workspace-relative `ts_tla_specs = ["web/src/counter.ts"]` in `deslop.toml` (honors `exclude_dirs`, and fails loudly if any configured path is missing or invalid).
-- **Gate integration**: When specs exist, `deslop gate --phase pre-pr` resolves local/hoisted/global `tla` (never `npx --yes` downloads), records its version in receipt provenance, and runs it as `ts_tla` (or `ts_tla(<pkg>)` in monorepos) at tier `D2`; install via `bun add -d tla` (or `npm install -D tla`).
+- **Convention**: Name separate models `[name].tla.ts` (also `.tla.tsx`, `.tla.mts`, `.tla.js`, `.tla.mjs`), pair classic `*.tla` modules with a sibling `*.cfg`, or list existing files via workspace-relative `ts_tla_specs = ["web/src/counter.ts"]` in `unsloppy.toml` (honors `exclude_dirs`, and fails loudly if any configured path is missing or invalid).
+- **Gate integration**: When specs exist, `unsloppy gate --phase pre-pr` resolves local/hoisted/global `tla` (never `npx --yes` downloads), records its version in receipt provenance, and runs it as `ts_tla` (or `ts_tla(<pkg>)` in monorepos) at tier `D2`; install via `bun add -d tla` (or `npm install -D tla`).
 - **Able to fail**: Deliberately break a guard or state transition, confirm `tla` prints the counterexample trace and exits non-zero, then revert before committing.

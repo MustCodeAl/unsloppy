@@ -1,63 +1,243 @@
 # `unsloppy` Architecture Specification
 
-`unsloppy` is a lean, evidence-based Rust engineering harness and library (`crates/unsloppy`) that catches AI-generated code slop, architectural drift, security hazards, and dishonest verification before bad code enters git history.
+`unsloppy` is a deterministic, evidence-based engineering harness, MCP server, and Rust library (`crates/unsloppy`) designed to catch AI-generated code slop, architectural layering drift, supply-chain and concurrency hazards, and dishonest verification before bad code enters git history.
 
-## 1. Four Verification Layers
+---
 
-| Layer | Name | Speed & Determinism | Purpose |
+## 1. Design Philosophy & Foundational Invariants
+
+1. **Two-Layer Architecture (Abstract Contracts, Not Processes)**: Business invariants, configuration schemas, rule catalogs, and verification receipts live in pure language-agnostic `core-*` crates. Language-specific AST scanners and external tool drivers live behind `core_runner::pack::LanguagePack` in `pack-*` crates, while delivery transports (`mcp-server`, `cli-app`) remain thin adapters at the top of the dependency DAG.
+2. **Able to Fail**: Every static rule (`CORE_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), build-gate check, and receipt regression probe ships with both a deliberately broken negative fixture proving it fails loudly on defective code and a clean positive fixture proving it stays silent on valid code.
+3. **Self-Explanatory Copy ("不言自明")**: Every `RuleSpec`, `Finding` (`what` / `why` / `fix`), CLI `--help` page, error diagnostic, and receipt summary states *what happened*, *why it matters*, and *the exact command or edit that fixes it*—without requiring anyone to read source code.
+4. **Honest Verification**: Skipped checks, missing optional tools, active/expired waivers, dirty git working trees, and production `unsafe`/FFI/inline assembly are never concealed behind a green pass. Instead, `VerificationReceipt` marks the run `TAINTED` with explicit `taint_reasons`.
+
+---
+
+## 2. Four Verification Layers & Four Lifecycle Phases
+
+### Verification Layers
+
+| Layer | Name | Latency & Determinism | Purpose |
 |---|---|---|---|
-| `D0` | Pure Static | `< 500ms`, zero AI, zero compiler | Catch anti-cheat suppressions, hardcoded secrets, blocking-in-async, unbounded queues, missing files, and unclear error copy before compiling. |
-| `D1` | Compiler & Toolchain | Seconds, deterministic build tools | Run `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` / `nextest`, `cargo doc` (`RUSTDOCFLAGS=-D warnings`), `cargo-deny`, `cargo-shear` / `cargo-machete`, `deslop-please`, `cargo-deslopfy`, `golangci-lint`, `go vet`, `tsc`, and `eslint`/`knip` (honoring layered `unsloppy.toml` / `mise.toml` / `UNSLOPPY_*` feature flags). |
-| `D2` | Runtime & Formal | Seconds–minutes | Bound resource lifecycles, race detection (`go test -race`), formal state-machine models (`tla-ts`), and `unsafe` verifiers (`miri`/`kani`). |
-| `A1` | AI Cognitive & Copy Clarity | Pre-PR review | Audit architectural intent, deletion-first simplification, cross-boundary semantics, and whether every user-facing message is self-explanatory. |
+| `D0` | **Pure Static** | `< 500ms`, zero AI, zero compiler | Catch anti-cheat suppressions, hardcoded secrets, non-atomic credential writes, cryptic error copy, blocking-in-async, unbounded queues/decompression, architectural DAG violations, and companion findings (`deslop-please`, `cargo-deslopfy`, `tokensave`, `anti-slop`) before compiling. |
+| `D1` | **Compiler & Toolchain** | Seconds, deterministic build tools | Run `cargo fmt --check`, `cargo clippy -D warnings` (with `mbx` caching), `cargo nextest` / `cargo test`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo-deny`, `cargo-shear` / `cargo-machete`, `deslop-please`, `cargo-deslopfy`, `cargo-audit`, `cargo-hakari`, `cargo-vet`, `cargo-geiger`, `cargo-semver-checks`, `gofmt`, `go vet`, `mygo vet`, `go test -race`, `golangci-lint`, `deadcode`, `go-arch-lint`, `govulncheck`, `capslock`, `tsc`, `oxlint`/`biome`/`eslint`, `knip`, and `zizmor`. |
+| `D2` | **Runtime & Formal** | Seconds–minutes | Bound runtime correctness and formal guarantees: `cargo-kani` bounded model checking, `cargo-llvm-cov` coverage thresholds, `cargo-careful` std debug UB checks, `cargo-mutants` mutation testing, `cargo-anneal` Lean 4 proof obligations, `rust-anything` / `fast-anything`, Go `nilaway`, and TypeScript `tla-ts` state-machine verification. |
+| `A1` | **AI Cognitive & Copy Clarity** | Pre-PR review | Audit architectural intent, deletion-first simplification, cross-boundary semantics, UI/copy slop (`anti-slop` `audit-*.md` + `DESIGN.md`), and whether every user-facing message is immediately self-explanatory (`unsloppy ai review-copy`). |
 
-## 2. Four Lifecycle Phases
+### Lifecycle Phases
 
-1. **`init` / `doctor`**: Run once when onboarding a repository or debugging local environment conflicts (using system-toolchain probing for `rustc`/`cargo`, `mr-boxington` (`mbx`) build-cache status, conflicting `RUSTC_WRAPPER` settings, `deslopfy`, `tokensave`, `anti-slop`, or missing linters).
-2. **`pre-commit`**: Run `D0` fast static checks (`unsloppy check`) on every edit or commit so broken patterns fail in under a second with 10-cell visual score bars (`[████████░░]`) and inline code snippets on blocking `ERROR`s.
-3. **`post-build`**: Run `D0` + `D1` (`unsloppy gate --phase post-build --receipt .unsloppy/receipt.json`) after compiling to prove formatting, lints, tests, dependencies, and module boundaries passed without hidden waivers or missing tools (summarized as `passed · degraded · failed · total ms`).
-4. **`pre-pr`**: Compare base vs. head receipts (`unsloppy inspect --diff base.json head.json`) and run `A1` review before merging so no regressions, new waivers, or dirty-tree receipts slip through.
+1. **`init` / `doctor`**: Onboard a repository (`unsloppy init [--apply]`) and diagnose environment health (`unsloppy doctor`) using system-toolchain probing (`probe_system_tool`) for `rustc`/`cargo`, `mr-boxington` (`mbx`), conflicting `RUSTC_WRAPPER` settings, `mise`, `deslop-please >= 0.3.0`, `cargo-deslopfy >= 0.5.0`, `tokensave`, `anti-slop`, and language linters.
+2. **`pre-commit`**: Execute `D0` fast static checks (`unsloppy check --changed --strict` or `unsloppy pre-commit`) on every edit or commit, rendering a 10-cell visual score meter (`[████████░░]`), inline `ERROR` code snippets, and a hotspot-ranked Batch-Fix Plan.
+3. **`post-build`**: Execute `D0` + `D1` (`unsloppy gate --phase post-build --receipt .unsloppy/receipt.json`) after compiling, emitting step badges (`[PASS    ]`, `[DEGRADED]`, `[FAIL    ]`), a Gate Summary (`passed · degraded · failed · total ms`), and an atomic verification receipt.
+4. **`pre-pr`**: Execute `D0` + `D1` + `D2` (`unsloppy gate --phase pre-pr --receipt .unsloppy/receipt.json`), compare base vs. head receipts (`unsloppy inspect --diff base.json head.json`), verify AI harness parity (`unsloppy ai sync --check`), and run `A1` clarity review before merging.
 
-## 3. Strictly Layered One-Way Crate Graph (Lower-Triangular, 14 Crates)
+---
 
-Dependencies may only flow strictly downward across layers, never sideways between `pack-*` siblings and never upward:
+## 3. Strictly Layered 5-Layer Lower-Triangular Crate Graph (14 Crates)
 
-- **Layer 0 — Language-Agnostic Core (`core-*`)**
-  - `core-contract`: Typed schemas (`Finding`, `RuleSpec`, `Waiver`, `VerificationReceipt`, `TestCounts`, `RustFeatureSelection`, `Phase`, `Layer`, `Lang`), `serde`-backed JSON/TOML schemas, FNV-1a-64 hashing, UTC ISO-8601 dates, and layered configuration loading (`global` -> `mise.toml` -> project `unsloppy.toml` -> local overrides -> `UNSLOPPY_*` env vars).
-  - `core-io`: Isolated OS I/O & process boundary (symlink-safe `atomic_write`, path normalization, terminal ANSI/bidi sanitization, bounded subprocess execution with `8 MiB` pipe draining, `probe_tool`, and `probe_system_tool`).
-  - `core-ratchet`: Monotonic debt ratchets and anti-trivial-reason waiver validation with expiration and stale-waiver detection.
-  - `core-receipt`: Builds tamper-evident verification receipts (`tainted: true` whenever skipped, degraded, waived, expired, unverified `unsafe`, or dirty), tracks executed/ignored `TestCounts` to catch silent test deletion or `#[ignore]` creep in `unsloppy inspect --diff`, and renders Human (with 10-cell colored score meter bar, inline blocking-error code snippets, and `--verbose` line-gutter previews) / JSON / JSONL / Markdown / TSV / Compact / SARIF 2.1.0 / GitHub Annotations output.
-  - `core-scanner`: Symlink-safe parallel file walker (skipping generated caches including `.tokensave/`, `target/`, `node_modules/`) + universal `D0` rules, `unsloppy dsm` coupling/matrix diagnostics, and strict lower-triangular `crate_order` + `layer_order` dependency enforcement.
-  - `core-runner`: `LanguagePack` trait (single-pass `scan_static -> PackScan` contract), unified companion ingestion (`deslop-please` v0.3.0+ across all 8 languages with `disabled_rules` -> `--ignore`, Rust feature/target flags, and `fixed_allowed` hints; `cargo-deslopfy` v0.5.0+ with `--changed-since HEAD`, stale-baseline deltas, and `disabled_core` reasons; `tokensave`; `anti-slop`), shared D1 `deslop-please` gate & `>= 0.3.0` doctor probe, SSOT `doctor` (deduplicated across polyglot packs) / `selftest` report renderers, `check`/`gate`/`doctor` orchestrator, and live `unsloppy selftest` defect-catching verification.
-- **Layer 1 — Language & Boundary Packs (`pack-*`)**
-  - `pack-rust`: Flagship 54-rule static scanner (`unwrap`, `panic!`, `Drop` panics, undocumented `unsafe`, BeautifulRust + Rust API Guidelines R1–R50 AST rules: `static mut`, `pub unsafe fn` `# Safety`, `get_` getters, weak library errors & `Result<_, String>`, public `Rc`/`RefCell`, `dyn Any`, check-then-unwrap, lossy `map_err(|_| ...)`, `process::exit` in libs, `&String`/`&Vec`/`&PathBuf`/`&Box` public params, `*Builder` `with_*` setters, `catch_unwind` in libs, silent `.ok();`, public `Result` missing `# Errors` docs, UTF-8 byte-slice guards, `reqwest` client timeout & unbounded `to_bytes` checks, lock-across-`.await`, blocking I/O in async, unread pipes, unbounded decompression, SQLite deferred write transactions, `#![deny(warnings)]`, `#[allow]` over `#[expect]`, `&String`/`&Vec`/`&Box` params, glob imports, poisoned lock `.into_inner()`, `mem::forget`, bare `#[ignore]`, duplicate `Cargo.lock` semver/git/feature analyzer, offline crate-context & `$CARGO_HOME/registry/src` `pub` API inspector, build timing correlator) + `RustFeatureSelection`- and `rust_target`-aligned `D1` gate (`cargo-shear` / `cargo-machete`, `deslop-please` v0.3.0+ as `rust_deslop_please` with `--ignore` & `.deslop-please.allow`, `cargo-deslopfy` v0.5.0+ as `rust_deslopfy`, + `pre-pr` `cargo-semver-checks`) + target-triggered `D2` (`rust_kani` on `pre-pr` when `#[kani::proof]` harnesses exist) + `init`/`doctor` (`rust-analyzer`, `deslop-please >= 0.3.0`, `cargo-deslopfy >= 0.5.0`, conditional `cargo-kani`, BeautifulRust `[lints]` probe, `mr-boxington` (`mbx`) `mbx doctor` & `RUSTC_WRAPPER` probes, & `kache`/`sccache`/worktree probes) + provenance capture for `deslop-please`, `cargo-deslopfy`, and `mbx`.
-  - `pack-go`: 18 static D0 rules (including background goroutine UI mutations & render-body signal writes) + self-contained `.go-arch-lint.yml` v3 import-boundary enforcement (root & nested Go modules in monorepos) + `D1` (`gofmt`, `go vet`, auto-detected `mygo vet`, conditional `go test -tags ios`, `go test -race -shuffle=on -count=1`, `golangci-lint`, `deadcode`, `go-arch-lint`, `govulncheck`, `go_deslop_please` via `deslop-please --lang go`, `pre-pr` `capslock`/`nilaway`) + `init`/`doctor` (`deslop-please >= 0.3.0`) & provenance.
-  - `pack-ts`: 11 static D0 rules (`any`, double-cast `as unknown as` laundering, `ts_layer_order` module architecture boundaries, unjustified suppressions, empty catch, fallback secrets, console, JSON deep clone, `.sort()`, async-without-await, voided promises) + `D1` (`tsc`, `oxlint`/`biome`/`eslint`, `knip`, `ts_deslop_please` via `deslop-please --lang typescript`) + target-triggered `D2` (`ts_tla` on `pre-pr` via `tla-ts` over `*.tla.{ts,tsx,mts,js,mjs}`, `*.tla`+`.cfg`, or `ts_tla_specs`, honoring `exclude_dirs` and failing loudly on missing paths) + `init`/`doctor` (`deslop-please >= 0.3.0`) & receipt provenance (`tla`, `deslop-please`).
-  - `pack-wire`: 4 cross-language contract rules (`WIRE_EXHAUSTIVE_DESTRUCTURE`, `WIRE_STRINGLY_JSON_SCRAPE`, `WIRE_RAW_RPC_CALL`, `WIRE_ORPHAN_EVENT_TOPIC`).
-- **Layer 2 — AI Cognitive Harness (`ai-harness`) & Programmatic Library (`unsloppy`)**
-  - `ai-harness`: Canonical `ai/` principles (including Two-Layer Architecture — Abstract Contracts, Not Processes, with the co-change test — and Dependency Policy), blinded eval rubric, independent `copy-clarity-reviewer` agent, 10 workflow/verification skills, copy-review packet builder, and deterministic multi-harness sync (`unsloppy ai sync [--check]`) generating `plugin.json`, `.antigravity-plugin/plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, Google Antigravity workspace discovery manifests (`.agents/rules/deslop-guardrails.md`, `.agents/skills.json`, `.agents/agents.json`), `skills/`, and `agents/`.
-  - `unsloppy` (`crates/unsloppy`): Ergonomic programmatic Rust library facade (`Unsloppy`, `CheckRequest`, `CheckOutcome`, `GateRequest`, `UnsloppyError`) for embedding static checks, verification gates, DSM layering, dependency/timing audits, hooks, and harness sync inside Rust `xtask` runners and integration tests without spawning the CLI. See [`docs/LIBRARY_API.md`](LIBRARY_API.md).
-- **Layer 3 — MCP Server (`mcp-server`)**
-  - Official `rmcp` `3.14` (`server`, `macros`, `transport-io`) stdio MCP server with `#[tool_router]`, `#[prompt_router]`, `schemars`-generated `inputSchema`/`outputSchema`, injected `&'static [&'static dyn LanguagePack]`, `annotations`, `structuredContent`, 6 prompts, and 14 `unsloppy_*` tools (waivers remain strictly human-only in the CLI).
-- **Layer 4 — CLI Entrypoint (`cli-app`, `unsloppy` binary)**
-  - Vertical-sliced CLI powered by `usage-rs` `7.6` (`#[derive(Cli, Args, Subcommands, ValueEnum, ArgGroup, Config)]`, dynamic `render_help`, runtime `spec_request`/`completion_request`, strict unknown-flag rejection, `unsloppy completions <shell>`, `unsloppy spec`/`usage` verified against `completions/unsloppy.usage.kdl`, `man/man1/unsloppy.1`, and `docs/CLI_REFERENCE.md`), `mcp-dock-lib-rs` `v0.4.0` (46 AI clients), lifecycle commands (`install`, `upgrade`, `uninstall`), and `anstream` + `anstyle` `1.0` (`--color auto|always|never`).
+`unsloppy` is organized as a **14-crate Cargo workspace** (`edition = "2024"`, `rust-version = "1.100"`, `unsafe_code = "forbid"`). Dependencies flow strictly downward across five layers (`layer_order = ["core", "pack", "ai", "mcp", "cli"]`) and strictly earlier within `crate_order` in `unsloppy.toml`—never sideways between `pack-*` siblings and never upward.
 
-## 4. Dependency Policy & Lower-Triangular DSM (`crate_order`)
+```mermaid
+flowchart TD
+  subgraph L4["Layer 4: CLI Binary (cli)"]
+    cli["cli-app (unsloppy bin · mimalloc · usage-rs 7.6 · mcp-dock-lib-rs v0.4.0)"]
+  end
 
-- **Dependencies by Evidence**: External crates (`serde`, `serde_json`, `toml`, `ignore`, `rayon`, `wait-timeout`, `syn`, `proc-macro2`, `usage-rs` + `mcp-dock-lib-rs` in `cli-app`, plus leaf-only `oxc_parser` in `pack-ts` and `tree-sitter-go` in `pack-go`) replace brittle hand-rolled parsers/walkers/polling where they deliver measurable speed or spec correctness, pass `cargo-deny` permissive-license & advisory checks, and sit at the lowest layer that actually needs them. Heavy parsers and CLI crates stay in leaf `pack-*` / `cli-app` crates and never bloat `core-contract`; `scan_manifest.rs` intentionally remains lexical so D0 findings preserve exact TOML line numbers. Workspace source keeps `unsafe_code = "forbid"` and targets the system Rust **1.100+** toolchain (`edition = "2024"`, `rustfmt.toml` `style_edition = "2024"`, no pinned `rust-toolchain.toml`).
-- **Performance & Allocator API**: The `unsloppy` binary uses `mimalloc` (`#[global_allocator]`, zero `unsafe`) and release builds enable `lto = "thin"`, `codegen-units = 1`, and `strip = "symbols"`. `core-scanner::alloc_util` exposes `std::alloc::Allocator`-parameterized `LineIndex<A>`, `collect_lines_in`, and pre-sized `read_bounded_bytes_in` (stabilized in Rust 1.100); `pack-ts` reuses a thread-local `oxc_allocator::Allocator` via `reset()` across Rayon workers (matching `pack-go`'s thread-local `tree_sitter::Parser`); and `classify_scope` + `resolve_path_layer` avoid per-file temporary heap allocations.
-- **AST + Lexical Fallback Hybrid (`pack-rust`, `pack-ts`, `pack-go`)**:
-  - `pack-rust` parses each Rust source file once via `syn::parse_file` (with `proc-macro2` `span-locations`) to drive region classification (`ast/regions`: `#[cfg(..test..)]` outside `not(...)`, `#[*::test]`, `impl Drop`), multi-line signature rules (`ast/rules`), async safety checks (`ast/async_rules`), bounded best-effort container macro descent (`ast/macro_descent`: `cfg_if!`, `select!`, `join!`, item/stmt wrappers without `cargo expand`), and public crate API extraction (`local_api/surface` with one-level `pub mod` descent). Non-container `macro_rules!` bodies and custom DSL macros remain covered only by the lexical rules.
-  - `pack-ts` parses `.ts`/`.tsx` via `oxc_parser` (`TS_EXPLICIT_ANY`, `TS_EMPTY_CATCH`, scope-bounded `TS_ASYNC_NO_AWAIT`, `TS_VOIDED_PROMISE`, `TS_CONSOLE_IN_PROD`, `TS_JSON_DEEP_CLONE`, `TS_SORT_NO_COMPARATOR`, `TS_HARDCODED_FALLBACK_SECRET`) plus raw-line `TS_SUPPRESSION_NO_REASON`.
-  - `pack-go` parses `.go` via `tree-sitter-go` (scope-accurate `GO_DEFER_IN_LOOP` and `GO_TIME_AFTER_IN_LOOP` resetting loop depth inside closures, per-function `GO_UNREAD_CMD_PIPE` and `GO_TICKER_NO_STOP`, multi-line HTTP handler `GO_BG_CONTEXT_IN_HANDLER`, `GO_IGNORED_ERROR`, `GO_PROD_PANIC`, `GO_OS_EXIT_IN_LIB`, `GO_HTTP_DEFAULT_CLIENT`, `GO_HTTP_CLIENT_NO_TIMEOUT`, `GO_UNBOUNDED_HTTP_READ`, `GO_UNBOUNDED_EXEC_COMMAND`, `GO_ERRORF_NO_WRAP`, `GO_SQL_STRING_CONCAT`, `GO_SILENT_RECOVER`).
-  - Whenever any `.rs`, `.ts`/`.tsx`, or `.go` file has syntax errors or incomplete edits, each pack transparently falls back to its line-oriented lexical scanner without aborting `D0` checks. Live `unsloppy selftest` (`101/101`) covers every `CORE_*` (11) + pack (87) rule + 3 receipt regression probes, and `.cargo/mutants.toml` (`cargo mutants`) tracks mutation coverage across trust-core and Rust AST modules.
-- **Lower-Triangular DSM & `crate_order`**: Every crate in `unsloppy.toml`'s `crate_order` must depend strictly on earlier crates so the 14×14 Dependency Structure Matrix has zero upper-triangular entries (verified via `unsloppy dsm` and enforced in `D0` by `CORE_BOUNDARY_DAG`).
+  subgraph L3["Layer 3: MCP Transport (mcp)"]
+    mcp["mcp-server (rmcp 3.14 stdio · spawn_blocking · 14 tools · 6 prompts)"]
+  end
 
-## 5. Two Foundational Invariants
+  subgraph L2["Layer 2: Cognitive Harness & Facade (ai / facade)"]
+    unsloppy["unsloppy (programmatic Rust API facade)"]
+    ai["ai-harness (ai/ catalog · sync · hooks · review_packet)"]
+  end
 
-1. **Able to fail**: Every static rule, build check, and formal property must ship with both a broken negative test proving it fails loudly on real bad code and a clean positive test proving it stays quiet on clean code.
-2. **Self-explanatory copy ("不言自明")**: Every rule specification, diagnostic (`What` / `Why` / `Fix`), CLI help page, error message, and receipt summary must tell a reader in plain language *what happened*, *why it matters*, and *the exact command or edit that fixes it*—without forcing anyone to read source code or guess next steps.
+  subgraph L1["Layer 1: Language & Boundary Packs (pack)"]
+    prust["pack-rust (54 rules · syn AST · D1/D2 · deps · timings · crate_context)"]
+    pgo["pack-go (18 rules · tree-sitter-go AST · .go-arch-lint.yml · D1/D2)"]
+    pts["pack-ts (11 rules · oxc_parser AST · ts_layer_order · tla-ts · D1/D2)"]
+    pwire["pack-wire (4 cross-language contract rules)"]
+  end
 
-### `rmcp 3.14` Stdio MCP Server Design
+  subgraph L0["Layer 0: Language-Agnostic Core (core)"]
+    runner["core-runner (LanguagePack trait · companions · selftest · orchestrator)"]
+    scanner["core-scanner (parallel walker · 11 CORE_* rules · DSM · alloc_util)"]
+    receipt["core-receipt (taint builder · inspect --diff · 8 renderers · SARIF)"]
+    ratchet["core-ratchet (monotonic debt ratchets · waiver validation)"]
+    io["core-io (atomic_write · 8 MiB bounded exec · probe_system_tool · anstream)"]
+    contract["core-contract (schemas · 6-layer config · custom_rule · FNV-1a-64 · UTC)"]
+  end
 
-`crates/mcp-server` uses the official Rust MCP SDK (`rmcp` `3.14`, `default-features = false`, features `["server", "transport-io"]`) backed by a lightweight multi-thread Tokio runtime that offloads CPU/subprocess tool invocations onto `tokio::task::spawn_blocking`. This guarantees strict MCP protocol compliance across `2024-11-05`, `2025-06-18`, and newer revisions while keeping the core `core-*` and `pack-*` crates 100% synchronous with zero async runtime leakage.
+  cli --> mcp
+  cli --> unsloppy
+  cli --> ai
+  cli --> prust
+  cli --> pgo
+  cli --> pts
+  cli --> pwire
+  cli --> runner
+
+  mcp --> ai
+  mcp --> prust
+  mcp --> runner
+  mcp --> receipt
+  mcp --> scanner
+
+  unsloppy --> ai
+  unsloppy --> prust
+  unsloppy --> pgo
+  unsloppy --> pts
+  unsloppy --> pwire
+  unsloppy --> runner
+  unsloppy --> receipt
+  unsloppy --> scanner
+
+  ai --> io
+  ai --> contract
+
+  prust --> runner
+  prust --> scanner
+  prust --> ratchet
+  prust --> io
+  prust --> contract
+
+  pgo --> runner
+  pgo --> scanner
+  pgo --> io
+  pgo --> contract
+
+  pts --> runner
+  pts --> scanner
+  pts --> ratchet
+  pts --> io
+  pts --> contract
+
+  pwire --> runner
+  pwire --> scanner
+  pwire --> contract
+
+  runner --> receipt
+  runner --> scanner
+  runner --> ratchet
+  runner --> io
+  runner --> contract
+
+  scanner --> ratchet
+  scanner --> io
+  scanner --> contract
+
+  receipt --> io
+  receipt --> contract
+
+  ratchet --> io
+  ratchet --> contract
+```
+
+### Complete 14-Crate Inventory (Exact `crate_order`)
+
+| Order | Crate | Layer | Key Types & Responsibilities | Direct Workspace Dependencies |
+|---:|---|---|---|---|
+| 1 | `core-contract` | `core` | Typed domain schemas (`Finding`, `RuleSpec`, `RuleProbe`, `Waiver`, `VerificationReceipt`, `CodeAssumptions`, `AuditSummary`, `TestCounts`, `RepoConfig`, `RustFeatureSelection`, `Phase`, `Layer`, `Lang`, `Severity`, `OutputFormat`), 6-layer config loader (`load_repo_config_with_sources`), `[[custom_rules]]` parser (`#[serde(deny_unknown_fields)]`), `fnv1a_64_hex`, UTC ISO-8601 date/expiry math. | _(none — leaf crate: `serde`, `toml`)_ |
+| 2 | `core-io` | `core` | Symlink-safe OS & process boundary: `atomic_write` (sibling temp + fsync + rename), `normalize_rel_path`, terminal ANSI/bidi sanitization (`sanitize_terminal_text`), `Style` / `Tone` / `ColorChoice` (`anstream` + `anstyle` 16-color SGR), bounded subprocess runner (`run_command_bounded`, `8 MiB` dual-pipe draining, `wait_timeout`), `probe_tool`, and `probe_system_tool`. | _(none — leaf crate: `anstream`, `anstyle`, `wait-timeout`)_ |
+| 3 | `core-ratchet` | `core` | Monotonic debt ratchet evaluator (`RatchetBaseline`, `RatchetReport`, `evaluate_ratchet`, `tighten_baseline` with stale-path failure & suspect drop-to-zero guard when tools degrade), anti-trivial-reason waiver validation (`validate_reason`, `InlineWaiver`, `apply_waivers`, `load_project_waivers` with `.unsloppy/waivers.json` + `.deslop/waivers.json` fallback). | `core-contract`, `core-io` |
+| 4 | `core-receipt` | `core` | Tamper-evident receipt builder (`ReceiptInput`, `GitDirtyState`, `build_receipt`, `collect_taint_reasons`), monotonic regression differ (`ReceiptDiff`, `diff_receipts`), finding organizer (`GroupBy`, `classify_finding`, `build_facets_summary_json`), hotspot-ranked `BatchEditHint` & `concurrency_plan`, and 8 output renderers (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif` 2.1.0, `github`). | `core-contract`, `core-io` |
+| 5 | `core-scanner` | `core` | Symlink-safe parallel file walker (`ignore::WalkBuilder`, `ScannedFile` with lazy `OnceLock` text cache, `DEFAULT_SKIP_DIRS` including `.tokensave`, `.unsloppy`, `.deslop`, `target`, `node_modules`), `alloc_util` (`LineIndex<A>`, `collect_lines_in`, `read_bounded_bytes_in`), 11 universal `CORE_*` rules (`CORE_RULES`), GitHub Actions YAML security checks (`gha`), workspace root discovery (`WorkspaceRoots`), and 14×14 `unsloppy dsm` coupling/DAG enforcement (`DsmReport`, `build_dsm`, `CrateMetrics`, `CORE_BOUNDARY_DAG`). | `core-contract`, `core-io`, `core-ratchet` |
+| 6 | `core-runner` | `core` | `LanguagePack` trait (`scan_static -> PackScan`, `run_build_steps`, `doctor_probes`, `init_actions`, `collect_provenance`), `check`/`gate`/`doctor`/`init` orchestrator (`run_check`, `run_gate`, `run_doctor`, `run_init`), unified companion ingestion (`deslop-please >= 0.3.0`, `cargo-deslopfy >= 0.5.0`, `tokensave`, `anti-slop`, Rust ecosystem & deep tools), deduplicated `doctor` & `selftest` runners (`run_selftest`, `SelftestReport`). | `core-contract`, `core-io`, `core-ratchet`, `core-receipt`, `core-scanner` |
+| 7 | `pack-rust` | `pack` | `RustPack`: flagship 54-rule static scanner (`RUST_RULES`), `syn` + `proc-macro2` AST & lexical fallback hybrid, `Cargo.toml`/`Cargo.lock` manifest & duplicate semver/git/feature analyzer (`deps`), offline `crate_context` & `$CARGO_HOME/registry/src` `pub` API extractor (`local_api`), `cargo build --timings` parser (`timings`), `RustFeatureSelection`- & `rust_target`-aligned `D1`/`D2` gate (`build_gate` + `extra_tools` + `mbx` caching), `doctor_init`, and `doctor_cache` (`mbx`, `RUSTC_WRAPPER`, `kache`/`sccache`, git worktree cache). | `core-contract`, `core-io`, `core-ratchet`, `core-scanner`, `core-runner` |
+| 8 | `pack-go` | `pack` | `GoPack`: 18 static D0 rules (`GO_RULES`), `tree-sitter-go` AST + lexical fallback hybrid (reactive UI goroutine/signal checks, HTTP handler/body/timeout checks, loop `defer`/`time.After`), `.go-arch-lint.yml` v3 import-boundary checker across root & nested Go modules, `D1`/`D2` gate (`gofmt`, `go vet`, `mygo vet`, `go test -tags ios`, `go test -race`, `golangci-lint`, `deadcode`, `go-arch-lint`, `govulncheck`, `deslop-please`, `nilaway`, `capslock`), `doctor_init`. | `core-contract`, `core-io`, `core-scanner`, `core-runner` |
+| 9 | `pack-ts` | `pack` | `TypeScriptPack`: 11 static D0 rules (`TS_RULES`), `oxc_parser` AST + `oxc_allocator` thread-local arena + lexical fallback hybrid, `ts_layer_order` module boundary checker (`arch_boundary` resolving `./`, `../`, `@/`, `~/`), `D1` (`tsc`, `oxlint`/`biome`/`eslint`, `knip`, `deslop-please`), `D2` (`tla-ts` over `*.tla.{ts,tsx,mts,js,mjs}`, `*.tla`+`.cfg`, or `ts_tla_specs`), `doctor_init`. | `core-contract`, `core-io`, `core-ratchet`, `core-scanner`, `core-runner` |
+| 10 | `pack-wire` | `pack` | `WirePack`: 4 cross-language contract rules (`WIRE_EXHAUSTIVE_DESTRUCTURE`, `WIRE_STRINGLY_JSON_SCRAPE`, `WIRE_RAW_RPC_CALL`, `WIRE_ORPHAN_EVENT_TOPIC`) enforcing DTO destructuring and RPC/event parity between Rust/Go backends and TypeScript frontends. | `core-contract`, `core-scanner`, `core-runner` |
+| 11 | `ai-harness` | `ai` | Canonical `ai/` Markdown catalog (`SKILLS`, `AGENTS`, `PRINCIPLES_MD`, `EVAL_RUBRIC_MD`, `ANTIGRAVITY_DASHBOARD_HTML`), deterministic generator & drift checker (`sync_harnesses`, `SyncMode::Write|Check`) emitting Antigravity/Claude/Codex/Cursor plugin trees and `.agents/` discovery manifests, idempotent hook installer (`install_hooks` for `claude`, `codex`, `cursor`, `antigravity`, `git`), and blinded copy-clarity packet builder (`review_packet`). | `core-contract`, `core-io` |
+| 12 | `unsloppy` | `facade` | Ergonomic programmatic Rust library API (`Unsloppy`, `CheckRequest`, `CheckOutcome`, `GateRequest`, `UnsloppyError`) bundling `ALL_PACKS` (`RustPack`, `GoPack`, `TypeScriptPack`, `WirePack`) for `xtask` runners and integration tests without spawning a subprocess. See [`docs/LIBRARY_API.md`](LIBRARY_API.md). | `ai-harness`, `core-contract`, `core-receipt`, `core-runner`, `core-scanner`, `pack-go`, `pack-rust`, `pack-ts`, `pack-wire` |
+| 13 | `mcp-server` | `mcp` | Official `rmcp` `3.14` stdio MCP server (`UnsloppyMcpServer`, `#[tool_router]`, `#[prompt_router]`, `schemars` schemas, `spawn_blocking` isolation) exposing 14 `unsloppy_*` tools and 6 guided prompts. Waivers stay strictly human-only in the CLI. | `ai-harness`, `core-contract`, `core-receipt`, `core-runner`, `core-scanner`, `pack-rust` _(dev: `pack-go`, `pack-ts`, `pack-wire`)_ |
+| 14 | `cli-app` | `cli` | `unsloppy` binary entrypoint (`#[global_allocator] static GLOBAL: mimalloc::MiMalloc`), vertical-sliced command handlers (`cmd_*`), declarative `usage-rs` `7.6` parser (`args/*`, `unknown_flags = "error"`, shell completions, man page, Usage KDL spec), `mcp-dock-lib-rs` `v0.4.0` 46-client MCP registration/drift inspector, and `install`/`upgrade`/`uninstall` lifecycle manager. | `ai-harness`, `core-contract`, `core-io`, `core-ratchet`, `core-receipt`, `core-scanner`, `core-runner`, `mcp-server`, `pack-rust`, `pack-go`, `pack-ts`, `pack-wire` |
+
+---
+
+## 4. Internal Pipelines & Performance Architecture
+
+### 4.1 Hybrid AST + Automatic Lexical Fallback Pipeline
+
+Each language pack parses source files using a real compiler-grade parser in leaf crates so comments, strings, multi-line signatures, and test-only blocks never produce naive regex false positives—while guaranteeing resilience on partially edited files:
+
+- **`pack-rust` (`syn` + `proc-macro2` `span-locations`)**:
+  - Parses each `.rs` file once via `syn::parse_file`.
+  - `ast/regions`: Classifies `#[cfg(test)]` / `#[cfg(all(test, ...))]` (excluding `not(test)`), `#[*::test]` attributes, and `impl Drop` blocks.
+  - `ast/rules`, `ast/beautiful_rust`, `ast/api_guidelines`, `ast/async_rules`: Evaluates multi-line signatures, `static mut`, `pub unsafe fn` `# Safety` docs, `get_` getters, weak library errors (`Result<_, String>`), public `Rc`/`RefCell`/`dyn Any`, `&String`/`&Vec`/`&PathBuf`/`&Box` params, `*Builder` `with_*` setters, `catch_unwind` in libs, silent `.ok();`, public `Result` missing `# Errors`, lock-across-`.await`, blocking I/O in async, and `reqwest` client timeouts/unbounded `to_bytes`.
+  - `ast/utf8_slice`: Guards byte-index slicing on `&str`/`String` against panicking mid-UTF-8 codepoints.
+  - `ast/macro_descent`: Bounded best-effort descent into container macros (`cfg_if!`, `select!`, `join!`, item/statement wrappers) without invoking `cargo expand` (non-container `macro_rules!` bodies and custom DSL macros remain covered by lexical rules).
+  - `local_api/surface`: Extracts a crate's real `pub` API surface offline (with one-level `pub mod` descent) for `unsloppy ai crate-context --crate <name>`.
+  - `scan/manifest.rs`: Intentionally stays lexical so `Cargo.toml` findings (`RUST_WILDCARD_DEP`, `RUST_MISSING_WORKSPACE_LINTS`, etc.) preserve exact TOML line numbers.
+- **`pack-ts` (`oxc_parser`)**:
+  - Parses `.ts`/`.tsx`/`.mts`/`.js`/`.jsx` into `oxc_ast` and visits nodes for `TS_EXPLICIT_ANY`, `TS_EMPTY_CATCH`, scope-bounded `TS_ASYNC_NO_AWAIT`, `TS_VOIDED_PROMISE`, `TS_CONSOLE_IN_PROD`, `TS_JSON_DEEP_CLONE`, `TS_SORT_NO_COMPARATOR`, and `TS_HARDCODED_FALLBACK_SECRET`, paired with raw-line `TS_SUPPRESSION_NO_REASON` and `arch_boundary` (`ts_layer_order`).
+- **`pack-go` (`tree-sitter-go`)**:
+  - Parses `.go` into concrete syntax trees for scope-accurate `GO_DEFER_IN_LOOP` and `GO_TIME_AFTER_IN_LOOP` (resetting loop depth inside nested closures), per-function `GO_UNREAD_CMD_PIPE` and `GO_TICKER_NO_STOP`, multi-line HTTP handler `GO_BG_CONTEXT_IN_HANDLER`, `GO_IGNORED_ERROR`, `GO_PROD_PANIC`, `GO_OS_EXIT_IN_LIB`, `GO_HTTP_DEFAULT_CLIENT`, `GO_HTTP_CLIENT_NO_TIMEOUT`, `GO_UNBOUNDED_HTTP_READ`, `GO_UNBOUNDED_EXEC_COMMAND`, `GO_ERRORF_NO_WRAP`, `GO_SQL_STRING_CONCAT`, `GO_SILENT_RECOVER`, and background goroutine UI/signal mutation checks.
+- **Automatic Lexical Fallback**: Whenever `syn::parse_file`, `oxc_parser`, or `tree-sitter-go` encounters syntax errors or incomplete edits in a work-in-progress file, the pack returns `None` from its AST pass and transparently falls back to its line-oriented lexical scanner (`scan::source` / `scan_source`) without aborting `D0` checks.
+
+### 4.2 Allocator Strategy, Arena Reuse & Release Profile
+
+- **`mimalloc` Global Allocator**: `crates/cli-app/src/main.rs` sets `#[global_allocator] static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc` (zero `unsafe` in workspace crates) for low-contention allocation across Rayon and Tokio worker threads.
+- **Rust 1.100 `std::alloc::Allocator` Arenas (`core-scanner::alloc_util`)**:
+  - `LineIndex<A: Allocator = Global>` maps UTF-8 byte offsets to 1-based line numbers using a pre-sized `Vec<usize, A>` (`AVG_BYTES_PER_LINE = 40`) via `Vec::with_capacity_in` and `partition_point`.
+  - `collect_lines_in<A: Allocator>` and `read_bounded_bytes_in<A: Allocator>` parameterize line splitting and bounded file reads (`16 MiB` source cap, `2 MiB` agnostic cap) over caller-provided allocators.
+- **Thread-Local Parser & Arena Reuse**:
+  - `pack-ts` stores a `thread_local! { static TS_ALLOCATOR: RefCell<Allocator> }` (`with_ts_allocator`), calling `alloc.reset()` before and after each file parse so Rayon workers reuse arena slabs without repeated OS allocations.
+  - `pack-go` similarly reuses a thread-local `tree_sitter::Parser` across Rayon workers.
+- **Zero-Allocation Hot Paths**: `classify_scope` and `resolve_path_layer` inspect path segments directly without temporary heap `String`/`Vec` allocations, and `ScannedFile` caches UTF-8 text lazily once via `Arc<OnceLock<Option<String>>>`.
+- **Release Profile**: Root `Cargo.toml` compiles release binaries with `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`, and `strip = "symbols"`.
+
+### 4.3 `rmcp 3.14` Stdio Server & `spawn_blocking` Isolation
+
+`crates/mcp-server` implements `rmcp::handler::server::ServerHandler` on `UnsloppyMcpServer`:
+- **Declarative Routing & Schemas**: Uses `#[tool_router]` and `#[prompt_router]` with `schemars`-generated `inputSchema` and `outputSchema` (`attach_output_schema`) plus `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`).
+- **Dual Payload Responses**: Every tool returns both human-readable text in `content[0].text` and typed JSON in `structuredContent`.
+- **Async / Blocking Isolation**: All 14 `unsloppy_*` tools perform synchronous filesystem traversal, Rayon parallel AST scanning, or bounded subprocess orchestration. `UnsloppyMcpServer::run_blocking` clones `Arc<[&'static dyn LanguagePack]>` and `Arc<[(String, String)]>` (dynamically rendered CLI help pages) and executes the tool inside `tokio::task::spawn_blocking`, keeping the `rmcp` Tokio stdio JSON-RPC transport responsive and isolating worker panics into structured `ErrorData::internal_error`.
+- **Human-Only Waivers**: `unsloppy_waive` is intentionally excluded from the MCP toolset (`waive_blocked_result` enforces human-only invocation via `unsloppy waive` in the CLI).
+
+### 4.4 System-Toolchain Probing (`probe_system_tool`) & Bounded Subprocesses
+
+- **Toolchain Isolation (`core-io::exec`)**: `probe_system_tool` removes `RUSTUP_TOOLCHAIN` and `MISE_RUST_VERSION` and spawns probes outside repository-local `rust-toolchain.toml` overrides so `unsloppy doctor` accurately inspects the system Rust toolchain (`rustc`, `cargo`, `rustfmt`, `cargo-clippy`, `cargo-shear`, `cargo-nextest`, `deslop-please`, `cargo-deslopfy`, etc.) without triggering unintended toolchain downloads.
+- **Bounded Execution (`run_command_bounded`)**: Every external tool runs with `Stdio::null()` stdin, simultaneous dual-thread stdout/stderr draining capped at `8 MiB` (`MAX_PIPE_BYTES`), strict wall-clock timeouts via `wait-timeout` (`UNSLOPPY_GATE_TIMEOUT_SECS`, default `600s` for gate steps), child process kill on timeout, and `sanitize_terminal_text` stripping ANSI/bidi control sequences.
+
+### 4.5 Receipt Tainting, Lockfile Hashes & Regression Diffing
+
+`core-receipt::builder::build_receipt` builds an atomic `.unsloppy/receipt.json` (`schema_version: 1`) capturing:
+- **Git & Provenance State**: `generated_at`, `git_head`, `git_dirty`, `toolchain_versions` (`rustc`, `cargo`, `deslop-please`, `cargo-deslopfy`, `mbx`, `go`, `bun`/`node`, `tla`, deep Rust tools), and **`lockfile_hashes`** (FNV-1a-64 hex digests of `Cargo.lock`, `go.sum`, `bun.lock`, `package-lock.json`, `pnpm-lock.yaml` across root and nested workspaces).
+- **8 Automatic Taint Triggers (`tainted: true`)**:
+  1. Non-empty `skipped_steps` (`--skip` or `--only`)
+  2. Non-empty `degraded_steps` (missing optional tool or missing config such as `deny.toml` / `.go-arch-lint.yml`)
+  3. Active waivers (`assumptions.waived_count > 0`)
+  4. Expired waivers (`assumptions.expired_waivers > 0`)
+  5. Dirty working tree (`git_dirty == true`)
+  6. Production `unsafe` blocks (`assumptions.unsafe_blocks > 0`)
+  7. Production `extern` FFI boundaries (`assumptions.ffi_externs > 0`)
+  8. Production inline assembly (`assumptions.inline_asm > 0`)
+- **Monotonic Regression Diffing (`unsloppy inspect --diff`)**: `diff_receipts` compares `base` vs. `head` and exits `2` (`regressed: true`) on any failing head step, `clean -> tainted` transition, increase in active/expired waivers, `#[allow]` attributes, `unsafe`/FFI/asm, skipped/degraded steps, audit errors/warnings, **test count shrinkage** (`head.tests.passed < base.tests.passed`), **`#[ignore]` creep** (`head.tests.ignored > base.tests.ignored`), or newly introduced runtime capability surfaces (`exec`, `network`, `ffi_cgo`, `dynamic_eval`).
+
+### 4.6 Lower-Triangular DSM & `crate_order`
+
+`core-scanner::dsm::build_dsm` parses workspace `Cargo.toml` manifests and computes a $N \times N$ Dependency Structure Matrix alongside per-crate afferent coupling ($C_a$), efferent coupling ($C_e$), and instability ($I = C_e / (C_a + C_e)$). Both `unsloppy dsm` and `D0` rule `CORE_BOUNDARY_DAG` enforce that every internal edge `matrix[i][j]` satisfies `j < i` for `crate_order` and respects `layer_order`, keeping the 14×14 matrix strictly lower-triangular with zero cycles.
+
+### 4.7 Live `101/101` Planted-Defect `selftest` & Mutation Coverage
+
+- **Live `unsloppy selftest` (`101/101`)**: `crates/core-runner/src/selftest.rs` creates an isolated scratch directory, writes paired `broken/` and `clean/` file trees for every registered rule and regression probe, runs `run_check` / `diff_receipts`, and asserts every broken tree triggers its exact `expected_check` while every clean tree passes without false positives:
+  - **11** `CORE_*` planted fixtures (`PLANTED_FIXTURES` in `selftest_fixtures.rs`)
+  - **87** pack `RuleProbe` pairs (**54** Rust + **18** Go + **11** TypeScript + **4** Wire)
+  - **3** receipt regression probes (`run_receipt_regression_probe`, `run_test_shrink_probe`, `run_capability_creep_probe`)
+- **Mutation Testing**: `.cargo/mutants.toml` configures `cargo mutants` across trust-core and Rust AST modules (`--with mutants` in `unsloppy gate`).
+
+---
+
+## 5. Dependency Policy
+
+External dependencies are selected strictly by evidence (`serde`, `serde_json`, `toml`, `ignore`, `rayon`, `wait-timeout`, `syn`, `proc-macro2`, `thiserror`, `rmcp`, `tokio`, `usage-rs`, `mcp-dock-lib-rs`, `anstream`, `anstyle`, `mimalloc`, plus leaf-only `oxc_*` in `pack-ts` and `tree-sitter`/`tree-sitter-go` in `pack-go`). Every dependency passes `cargo-deny` permissive-license and advisory checks (`deny.toml`) and sits at the lowest crate layer that needs it so heavy parsers and CLI dependencies never leak into `core-contract` or `core-scanner`.
+
+---
+
+## 6. Related Documentation
+
+- [`docs/RULES_CATALOG.md`](RULES_CATALOG.md) — Complete catalog of all 98 deterministic D0 rules (`CORE_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`)
+- [`docs/CONFIGURATION.md`](CONFIGURATION.md) — 6-layer precedence, all 18 TOML keys, `[[custom_rules]]`, and `UNSLOPPY_*` env vars
+- [`docs/RECEIPTS_AND_GATES.md`](RECEIPTS_AND_GATES.md) — All gate step IDs, `VerificationReceipt` schema, 8 taint triggers, and waiver governance
+- [`docs/MCP_SERVER.md`](MCP_SERVER.md) — `rmcp 3.14` stdio server, 14 tools, 6 prompts, and `mcp-dock-lib-rs` 46-client catalog
+- [`docs/LIBRARY_API.md`](LIBRARY_API.md) — Embedding `crates/unsloppy` in `xtask` and Rust test harnesses

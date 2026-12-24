@@ -10,14 +10,14 @@ Produce a prioritized, actionable review report without rewriting unrelated code
 
 ## 1. Establish Scope & Context First
 
-1. Run `deslop ai crate-context` to determine **edition**, **MSRV**, **library vs. application** status, and framework exemptions (for example, Bevy systems take `Res<T>`/`Query` by value and use `bevy::prelude::*`).
+1. Run `unsloppy ai crate-context` to determine **edition**, **MSRV**, **library vs. application** status, and framework exemptions (for example, Bevy systems take `Res<T>`/`Query` by value and use `bevy::prelude::*`).
 2. State clearly at the top whether the target is held to **Library** rules (strict public API, concrete error enums, `# Errors` / `# Panics` / `# Safety` docs) or **Application** rules (simplicity, concrete types, `anyhow`-style context).
 
 ## 2. Run Deterministic Checks Before Manual Audit
 
 Run the local checks first so mechanical issues are caught automatically:
 ```bash
-deslop check --strict
+unsloppy check --strict
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -57,7 +57,7 @@ Group repeated occurrences into one finding, respect documented intent, and alwa
 
 ## Must fix
 ### 1. <Title> (`path/file.rs:line`)
-**Rule:** <deslop rule ID, clippy lint, or API Guideline code>
+**Rule:** <unsloppy rule ID, clippy lint, or API Guideline code>
 **Problem:** <1-2 sentences explaining concrete failure mode>
 **Fix:** <minimal diff>
 

@@ -16,6 +16,6 @@ Delete comments that restate what syntax or naming already shows. Keep comments 
 
 ## Prose Pruning Rule
 Whenever an instruction in `AGENTS.md`, `docs/`, or skills can be enforced mechanically:
-1. Implement it as a `deslop` static rule or compiler check.
+1. Implement it as an `unsloppy` static rule or compiler check.
 2. Prove the new check fails on a broken fixture (**Able to fail**).
 3. Delete the duplicate prose instructions so agents carry minimum prompt noise.

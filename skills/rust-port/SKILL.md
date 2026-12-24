@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Idiomatic Rust Porting & Parity Gate
 
-Port observable **behavior**, not line-by-line source-language syntax. A port is only done when recorded behavior matches AND `deslop gate --strict` passes with zero stubs or escape hatches.
+Port observable **behavior**, not line-by-line source-language syntax. A port is only done when recorded behavior matches AND `unsloppy gate --strict` passes with zero stubs or escape hatches.
 
 ## 1. Map Observable Behavior & Obligations First
 
@@ -37,7 +37,7 @@ Port observable **behavior**, not line-by-line source-language syntax. A port is
 
 Before calling a port complete:
 1. Verify zero remaining `todo!()`, `unimplemented!()`, `stub`, or hardcoded lookup tables of recorded answers.
-2. Run `deslop check --strict`, `deslop gate --phase post-build --strict --receipt .deslop/receipt.json`, and `deslop selftest`.
+2. Run `unsloppy check --strict`, `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`, and `unsloppy selftest`.
 3. Write `PORTING.md` next to the ported crate documenting:
    - **API mapping** (original symbol -> Rust symbol)
    - **Test & parity coverage** (original tests / recorded cases -> Rust tests)

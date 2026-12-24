@@ -9,8 +9,8 @@ Do not patch compiler errors mechanically with `.clone()`, `Arc<Mutex<_>>`, or `
 
 ## 1. Ground Dependencies Before Writing Code
 
-1. Run `deslop ai crate-context` (or `deslop_crate_context` MCP) to read the repository's **edition**, **MSRV**, **library vs. binary** crate roles, resolved dependency versions, and active framework exemptions (e.g., `bevy::prelude::*`, Tokio async lock rules, SQLite `BEGIN IMMEDIATE`).
-2. Inspect exact public APIs and `[features]` offline with `deslop ai crate-context --crate <name>` (or `deslop_crate_context` with `crate_name`) and `deslop deps` before editing `Cargo.toml` or writing integration code.
+1. Run `unsloppy ai crate-context` (or `unsloppy_crate_context` MCP) to read the repository's **edition**, **MSRV**, **library vs. binary** crate roles, resolved dependency versions, and active framework exemptions (e.g., `bevy::prelude::*`, Tokio async lock rules, SQLite `BEGIN IMMEDIATE`).
+2. Inspect exact public APIs and `[features]` offline with `unsloppy ai crate-context --crate <name>` (or `unsloppy_crate_context` with `crate_name`) and `unsloppy deps` before editing `Cargo.toml` or writing integration code.
 3. Never guess crate APIs, feature flags, or versions from memory; verify them directly against local `$CARGO_HOME/registry/src`, `rust-analyzer`, or crates.io.
 
 ## 2. Three-Layer Cognitive Trace
