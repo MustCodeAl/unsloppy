@@ -1,30 +1,58 @@
 # Toolchain & Companion Integrations
 
-`deslop` integrates with five specialized tools across static linting, shared Rust build caching, semantic code-graph indexing, AI UI/copy slop filtering, and CLI ergonomics.
+`deslop` integrates with six specialized tools across structural architecture linting, deterministic AI-slop linting, shared Rust build caching, semantic code-graph indexing, AI UI/copy slop filtering, and CLI ergonomics.
 
 ---
 
-## 1. `deslopfy` — Deterministic AI-Slop Rust Linter
+## 1. `deslop-please` (v0.3.0+) — Multi-Language Structural Architecture Linter
 
-- **Repository**: <https://github.com/Miki000000/deslopfy>
-- **Role in `deslop`**: Runs as the `rust_deslopfy` step in the Rust `D1` verification gate (`deslop gate`), complements `clippy` and `deslop`'s D0 static rules with additional deterministic Rust slop and bug-pattern detectors, and records its version in receipt provenance.
+- **Role in `deslop`**: Users do not need to run standalone `deslop-please` separately—`deslop` runs `deslop-please` automatically inside `deslop check` (structured `--json` ingestion into `DESLOP_PLEASE_*` findings), `deslop gate` (`rust_deslop_please`, `go_deslop_please`, `ts_deslop_please`), `deslop doctor` (`>= 0.3.0` version check), and receipt provenance.
+- **Lints Covered (7)**: `module-cycle`, `tangle`, `field-leak`, `shallow-module`, `wide-directory`, `long-file`, and `time-in-test` (all mapped to `DESLOP_PLEASE_<LINT>` findings with tailored `Why`/`Fix` guidance, preserved `key` and `notes`, and `tool = "deslop-please"`).
+- **Languages Detected (8)**: Rust (`Cargo.toml`), TypeScript/JavaScript (`package.json`, `tsconfig.json`, `jsconfig.json`), Go (`go.mod`, `go.work`), Python (`pyproject.toml`, `requirements.txt`, `setup.py`, `setup.cfg`, `Pipfile`), Swift (`Package.swift`), Java/Kotlin (`pom.xml`, `build.gradle*`, `settings.gradle*`), and C++ (`CMakeLists.txt`, `compile_commands.json`, `meson.build`).
 
-### Installation
+### Installation / Upgrade
 
 ```bash
-cargo install deslopfy --locked
+cargo install deslop-please --locked
+# Upgrade from < 0.3.0:
+cargo install deslop-please --locked --force
 ```
 
 ### How `deslop` Integrates It
 
-1. **`deslop doctor`**: Probes `cargo deslopfy --version` and reports whether `cargo-deslopfy` is installed or `OPTIONAL` (with exact install instructions).
-2. **`deslop gate`**: Executes `cargo deslopfy` as the `rust_deslopfy` step during `post-build` and `pre-pr` phases. If `cargo-deslopfy` is not installed, the step is marked `DEGRADED` and the receipt is marked `TAINTED` (never silently ignored).
-3. **Receipt Provenance**: Records the `cargo-deslopfy` version string in `.deslop/receipt.json` alongside `rustc`, `cargo`, and `clippy`.
-4. **Skipping Explicitly**: If you must bypass it temporarily, pass `--skip rust_deslopfy` (which transparently marks the receipt `TAINTED`).
+1. **`deslop doctor`**: Parses `deslop-please --version` and verifies `>= 0.3.0`. Missing or `< 0.3.0` binaries are reported as `DEGRADED` with the exact install/upgrade command (`cargo install deslop-please --locked --force`).
+2. **`deslop check`**:
+   - Passes `--json`, optional `--lang`, Rust configuration flags from `deslop.toml` (`--features`, `--all-features`, `--no-default-features`, `--target`), `--ignore <lint>` for every `DESLOP_PLEASE_*` entry in `disabled_rules`, and `--allow .deslop-please.allow` when present.
+   - Surfaces stale allowlist entries (`fixed_allowed > 0`) as `DESLOP_PLEASE_FIXED_ALLOWED` warnings pointing to `deslop-please --update-allow .deslop-please.allow`.
+3. **`deslop gate`**: Runs `rust_deslop_please`, `go_deslop_please`, and `ts_deslop_please` in `D1`, honoring `disabled_rules` (`--ignore`), `.deslop-please.allow`, Rust feature/target flags, and surfacing stale-allow `note:` lines. Missing or `< 0.3.0` binaries degrade transparently (tainting the receipt instead of silently passing).
+4. **Receipt Provenance**: Records the exact `deslop-please` version string in `.deslop/receipt.json`.
 
-### Project Configuration (`deslopfy.toml`)
+---
 
-Customize rules per repository in `deslopfy.toml`:
+## 2. `deslopfy` (v0.5.0+) — Deterministic AI-Slop Rust Linter
+
+- **Repository**: <https://github.com/Miki000000/deslopfy>
+- **Role in `deslop`**: Runs inside `deslop check` (`--format json`, plus `--changed-since HEAD` when `--changed` is used in a git repo) and as the `rust_deslopfy` step in the Rust `D1` verification gate (`deslop gate`), complementing `clippy` and `deslop`'s D0 static rules with additional deterministic Rust slop and bug-pattern detectors, baseline ratchet checks, and receipt provenance.
+
+### Installation / Upgrade
+
+```bash
+cargo install deslopfy --locked
+# Upgrade from < 0.5.0:
+cargo install deslopfy --locked --force
+```
+
+### How `deslop` Integrates It
+
+1. **`deslop doctor`**: Probes `cargo-deslopfy --version` (and `cargo deslopfy --version`), checks `>= 0.5.0`, and reports active `deslopfy.toml` / `deslopfy-baseline.toml` files (marking `< 0.5.0` or missing binaries `DEGRADED` with exact upgrade/install commands).
+2. **`deslop check`**: Runs `cargo-deslopfy deslopfy --format json` (with `--changed-since HEAD` under `--changed`) whenever `Cargo.lock`, `deslopfy.toml`, or `deslopfy-baseline.toml` exists. Normalizes findings to `DESLOPFY_*` (honoring `disabled_rules`), surfaces `stale_baseline` count drops (`baseline X -> now Y`, pointing to `cargo deslopfy baseline`), and surfaces `disabled_core` entries with their configured reason.
+3. **`deslop gate`**: Executes `deslopfy` as the `rust_deslopfy` step during `post-build` and `pre-pr` phases, surfacing disabled-core warnings on pass and flagging stale `deslopfy-baseline.toml` counts on failure. Missing or `< 0.5.0` binaries mark the step `DEGRADED` and taint the receipt.
+4. **Receipt Provenance**: Records the `cargo-deslopfy` version string in `.deslop/receipt.json` alongside `rustc`, `cargo`, `deslop-please`, and `clippy`.
+5. **Skipping Explicitly**: If you must bypass it temporarily, pass `--skip rust_deslopfy` (which transparently marks the receipt `TAINTED`).
+
+### Project Configuration (`deslopfy.toml` & `deslopfy-baseline.toml`)
+
+Customize rules per repository in `deslopfy.toml` and snapshot legacy debt via `cargo deslopfy baseline` (`deslopfy-baseline.toml`):
 
 ```toml
 [rules]
@@ -35,7 +63,7 @@ another_rule = { off = "Intentional FFI layout required by C ABI" }
 
 ---
 
-## 2. `mr-boxington` (`mbx`) & `mise` — Shared Cargo Build Cache & Toolchain Management
+## 3. `mr-boxington` (`mbx`) & `mise` — Shared Cargo Build Cache & Toolchain Management
 
 - **Documentation**: <https://mr-boxington.jdx.dev/setup>
 - **Repository**: <https://github.com/jdx/mr-boxington>
@@ -44,7 +72,7 @@ another_rule = { off = "Intentional FFI layout required by C ABI" }
 ### Installation & Setup
 
 ```bash
-# Standalone Cargo (requires Rust 1.100.1+)
+# Standalone Cargo (uses system Rust 1.100+)
 cargo install mbx --locked
 mbx setup
 mbx doctor
@@ -62,7 +90,7 @@ mise use --global --tool-option mr_boxington=true rust mr-boxington
    - Probes `mbx --version` and runs `mbx doctor` to verify the Cargo integration is active and healthy.
    - **Conflict Guard**: Warns if a non-`mbx` `RUSTC_WRAPPER` (such as `sccache`) is configured alongside an active `mbx` setup, preventing double-wrapping or cache thrashing.
    - Prioritizes `mbx` alongside `kache`/`sccache` when diagnosing multi-worktree Cargo builds.
-2. **`mise` Integration (`deslop doctor` & `mise.toml`)**: Probes `mise --version`, checks for project `mise.toml` / `.mise.toml`, and reports whether `mr_boxington = true` is active in project or `~/.config/mise/config.toml`. This repository ships a root `mise.toml` pinning Rust `1.100.1` with ready-to-run tasks (`mise run ci`, `mise run pre-commit`, `mise run build`, `mise run build:release`, `mise run test`, `mise run clippy`, `mise run fmt`, `mise run check`, `mise run doctor`, `mise run deslop:ai-sync`).
+2. **`mise` Integration (`unsloppy doctor` & `mise.toml`)**: Probes `mise --version`, checks for project `mise.toml` / `.mise.toml`, and reports whether `mr_boxington = true` is active in project or `~/.config/mise/config.toml`. This repository ships a root `mise.toml` that uses your system Rust toolchain (no pinned version download) with ready-to-run tasks (`mise run ci`, `mise run pre-commit`, `mise run build`, `mise run build:release`, `mise run test`, `mise run clippy`, `mise run fmt`, `mise run check`, `mise run doctor`, `mise run deslop:ai-sync`).
 3. **Receipt Provenance**: Records the `mbx` version in `.deslop/receipt.json`.
 
 ### Useful `mbx` Diagnostics
@@ -75,7 +103,7 @@ mbx gc --dry-run     # preview disk-budgeted target/ pruning
 
 ---
 
-## 3. `tokensave` — Semantic Code-Graph CLI & MCP Companion
+## 4. `tokensave` — Semantic Code-Graph CLI & MCP Companion
 
 - **Repository**: <https://github.com/tokensave-dev/tokensave-cli>
 - **Documentation**: <https://docs.tokensave.dev>
@@ -111,7 +139,7 @@ tokensave quality-diff --base main --target HEAD --json --fail-on regression
 
 ---
 
-## 4. `anti-slop` — AI UI, Copy, Accessibility & Comment Slop Filter
+## 5. `anti-slop` — AI UI, Copy, Accessibility & Comment Slop Filter
 
 - **Repository**: <https://github.com/miqdadbadjuber/anti-slop>
 - **Role in `deslop`**: Complements `deslop`'s deterministic `D0`/`D1`/`D2` code verification with `A1` filtering for generic AI-generated UI designs (nested boxes, placebo controls, fake stats), copywriting, accessibility, mobile responsiveness, and noisy code comments. It is a filter rather than a style guide—pair it with a workspace `DESIGN.md` for visual direction.
@@ -153,14 +181,17 @@ agent plugin marketplace add https://github.com/miqdadbadjuber/anti-slop
 - `antislop-code`: Trims generic AI-slop code comments while keeping meaningful ones.
 - `antislop-pixel`: Reference measurement from screenshots/links into HTML/CSS or a measured `DESIGN.md`.
 
-### How `deslop` Integrates It
+### How `unsloppy` Integrates It
 
-1. **`deslop doctor`**: Checks project and global `anti-slop` installations (`.agents/skills/antislop/SKILL.md`, `.claude/skills/antislop/SKILL.md`, `.cursor/skills/antislop/SKILL.md`, `.codex/skills/antislop/SKILL.md`, `skills/antislop/SKILL.md`, `antislop.md`, `~/.agents/skills/antislop/SKILL.md`, `~/.config/antislop/settings.json`) and notes whether `DESIGN.md` is present for UI visual direction.
-2. **Antigravity Guardrails**: `.agents/rules/deslop-guardrails.md` pairs `anti-slop`'s Delivery Gate on UI/copy/comment tasks with `deslop`'s deterministic verification receipt.
+1. **`unsloppy doctor`**: Detects project and global `anti-slop` installations (`.agents/skills/antislop/SKILL.md`, `.claude/skills/antislop/SKILL.md`, `.cursor/skills/antislop/SKILL.md`, `.codex/skills/antislop/SKILL.md`, `skills/antislop/SKILL.md`, `antislop.md`, `~/.gemini/config/plugins/antislop/`, `~/.agents/skills/antislop/SKILL.md`, `~/.config/antislop/settings.json`), reads its `VERSION` (`v4.1.0+`), saved preference (`during`/`after`/`ask`), detects `skills/antislop-human/contrast-check.py`, and notes whether `DESIGN.md` is present.
+2. **`unsloppy check`**:
+   - Ingests unresolved `R-01..R-40` and `Delivery Gate` failures from the latest `anti-slop/audit-*.md` report as `ANTISLOP_*` findings (`Layer::AiAuditA1`), honoring `disabled_rules` in `unsloppy.toml`.
+   - Automatically detects UI/web projects (React/Next/Vue/Svelte/Astro/Vite/Tailwind/`index.html`) and emits `ANTISLOP_R_37` when `DESIGN.md` is missing (can be disabled via `disabled_rules = ["ANTISLOP_R_37"]`).
+3. **Antigravity Guardrails**: `.agents/rules/deslop-guardrails.md` pairs `anti-slop`'s Delivery Gate on UI/copy/comment tasks with `unsloppy`'s deterministic verification receipt.
 
 ---
 
-## 5. `usage-rs` — Declarative CLI, Completions & Usage KDL Spec
+## 6. `usage-rs` — Declarative CLI, Completions & Usage KDL Spec
 
 - **Documentation**: <https://usage.jdx.dev/rust/>
 - **Repository**: <https://github.com/jdx/usage>

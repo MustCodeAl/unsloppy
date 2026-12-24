@@ -4,9 +4,9 @@ use core_contract::types::RuleProbe;
 
 use super::beautiful_rust::{BEAUTIFUL_RUST_PROBES, concat_arrays};
 
-const ALL_RUST_PROBES: [RuleProbe; 47] = concat_arrays(&BASE_RUST_PROBES, &BEAUTIFUL_RUST_PROBES);
+const ALL_RUST_PROBES: [RuleProbe; 54] = concat_arrays(&BASE_RUST_PROBES, &BEAUTIFUL_RUST_PROBES);
 
-/// Able-to-fail probes covering all 47 Rust D0 rules.
+/// Able-to-fail probes covering all 54 Rust D0 rules.
 pub const RUST_PROBES: &[RuleProbe] = &ALL_RUST_PROBES;
 
 const BASE_RUST_PROBES: [RuleProbe; 39] = [

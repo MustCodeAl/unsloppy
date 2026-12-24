@@ -3,10 +3,11 @@
 use std::fs;
 use std::path::Path;
 
+use core_contract::config::resolve_state_file;
 use core_contract::time::{ExpiryCheck, check_expiry};
 use core_contract::types::{Finding, Lang, Layer, Severity, Waiver};
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::reason::validate_reason;
 
@@ -24,14 +25,12 @@ struct RawWaiver {
     expires_on: Option<String>,
 }
 
-/// Loads `.deslop/waivers.json` (if present) and validates every entry without hiding malformed data.
+/// Loads `.unsloppy/waivers.json` (falling back to `.deslop/waivers.json`) if present and validates every entry without hiding malformed data.
 #[must_use]
 pub fn load_project_waivers(root: &Path) -> (Vec<Waiver>, Vec<Finding>) {
-    let rel = ".deslop/waivers.json";
-    let path = root.join(rel);
-    if !path.is_file() {
+    let Some((rel, path)) = resolve_state_file(root, "waivers.json") else {
         return (Vec::new(), Vec::new());
-    }
+    };
     let raw = match fs::read_to_string(&path) {
         Ok(s) => s,
         Err(err) => {
@@ -39,15 +38,15 @@ pub fn load_project_waivers(root: &Path) -> (Vec<Waiver>, Vec<Finding>) {
                 Vec::new(),
                 vec![waiver_error_finding(
                     "CORE_INVALID_WAIVER_FILE",
-                    rel,
+                    &rel,
                     1,
                     format!("Could not read '{rel}': {err}."),
-                    "Fix file permissions or recreate .deslop/waivers.json with `deslop waive`.",
+                    "Fix file permissions or recreate .unsloppy/waivers.json with `unsloppy waive`.",
                 )],
             );
         }
     };
-    parse_waivers_json(&raw, rel)
+    parse_waivers_json(&raw, &rel)
 }
 
 /// Parses waivers JSON content, returning valid `Waiver` records and findings for any broken entries.
@@ -62,8 +61,8 @@ pub fn parse_waivers_json(raw: &str, rel_path: &str) -> (Vec<Waiver>, Vec<Findin
                     "CORE_INVALID_WAIVER_FILE",
                     rel_path,
                     1,
-                    format!("'.deslop/waivers.json' has invalid JSON syntax: {err}"),
-                    "Repair the JSON syntax in .deslop/waivers.json or delete invalid entries cleanly.",
+                    format!("'{rel_path}' has invalid JSON syntax: {err}"),
+                    "Repair the JSON syntax in .unsloppy/waivers.json or delete invalid entries cleanly.",
                 )],
             );
         }
@@ -177,26 +176,21 @@ pub fn parse_waivers_json(raw: &str, rel_path: &str) -> (Vec<Waiver>, Vec<Findin
 /// Converts a single `Waiver` entry into a typed JSON object.
 #[must_use]
 pub fn waiver_to_json_value(w: &Waiver) -> Value {
-    let mut obj = Map::new();
-    obj.insert("rule".to_string(), json!(w.rule));
-    obj.insert("reason".to_string(), json!(w.reason));
-    if let Some(ref f) = w.file {
-        obj.insert("file".to_string(), json!(f));
-    }
-    obj.insert("added_at".to_string(), json!(w.added_at));
-    if let Some(ref exp) = w.expires_on {
-        obj.insert("expires_on".to_string(), json!(exp));
-    }
-    Value::Object(obj)
+    serde_json::to_value(w).unwrap_or(Value::Null)
 }
 
 pub(crate) fn serialize_waivers(waivers: &[Waiver]) -> String {
-    let arr: Vec<Value> = waivers.iter().map(waiver_to_json_value).collect();
-    let root = json!({
-        "schema_version": 1,
-        "waivers": arr,
-    });
-    format!("{root:#}\n")
+    #[derive(Serialize)]
+    struct WaiversFile<'a> {
+        schema_version: u32,
+        waivers: &'a [Waiver],
+    }
+    serde_json::to_string_pretty(&WaiversFile {
+        schema_version: 1,
+        waivers,
+    })
+    .map(|s| format!("{s}\n"))
+    .unwrap_or_else(|_| "{\n  \"schema_version\": 1,\n  \"waivers\": []\n}\n".to_string())
 }
 
 fn waiver_error_finding(

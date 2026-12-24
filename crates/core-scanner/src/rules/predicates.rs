@@ -28,7 +28,7 @@ const CRYPTIC_MESSAGES: &[&str] = &[
     "internal error",
 ];
 
-/// Parses `// deslop:allow <RULE_ID> reason="..."` from a real line comment (never doc comments or strings).
+/// Parses `// unsloppy:allow <RULE_ID> reason="..."` (or legacy `// deslop:allow ...`) from a real line comment.
 #[must_use]
 pub fn parse_inline_waiver_comment(trimmed: &str) -> Option<(String, String)> {
     if trimmed.starts_with("///") || trimmed.starts_with("//!") {
@@ -38,7 +38,10 @@ pub fn parse_inline_waiver_comment(trimmed: &str) -> Option<(String, String)> {
         .strip_prefix("//")
         .or_else(|| trimmed.strip_prefix('#'))?
         .trim_start();
-    let rest = comment_body.strip_prefix("deslop:allow ")?.trim();
+    let rest = comment_body
+        .strip_prefix("unsloppy:allow ")
+        .or_else(|| comment_body.strip_prefix("deslop:allow "))?
+        .trim();
     let mut parts = rest.splitn(2, char::is_whitespace);
     let rule = parts.next()?.trim();
     if rule.is_empty() {
@@ -107,7 +110,7 @@ pub(super) fn eval_inline_waiver(
                     why: "Waivers without real explanations disable guardrails silently."
                         .to_string(),
                     fix: format!(
-                        "Update the comment to `// deslop:allow {rule} reason=\"<concrete technical reason >=12 chars>\"`."
+                        "Update the comment to `// unsloppy:allow {rule} reason=\"<concrete technical reason >=12 chars>\"`."
                     ),
                     snippet: trimmed.to_string(),
                 }))

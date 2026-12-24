@@ -59,7 +59,7 @@ fn deslop_check_returns_by_file_batch_hints_and_why() {
     let rust = RustPack;
     let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
     let args = cwd_args(&root, &[("strict", json!(true))]);
-    let res = execute_tool("deslop_check", Some(&args), &packs, &[]);
+    let res = execute_tool("unsloppy_check", Some(&args), &packs, &[]);
 
     assert!(res.is_error, "strict check on unwrap() should fail");
     assert!(res.structured.is_some());
@@ -97,7 +97,7 @@ fn deslop_check_returns_by_file_batch_hints_and_why() {
 fn deslop_waive_is_blocked_via_mcp_governance() {
     let rust = RustPack;
     let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
-    let res = execute_tool("deslop_waive", None, &packs, &[]);
+    let res = execute_tool("unsloppy_waive", None, &packs, &[]);
     assert!(res.is_error);
     assert!(res.text.contains("human-only governance"));
     assert!(res.structured.is_none());
@@ -107,7 +107,7 @@ fn deslop_waive_is_blocked_via_mcp_governance() {
 fn unknown_mcp_tool_returns_clear_error() {
     let rust = RustPack;
     let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
-    let res = execute_tool("deslop_nonexistent", None, &packs, &[]);
+    let res = execute_tool("unsloppy_nonexistent", None, &packs, &[]);
     assert!(res.is_error);
     assert!(res.text.contains("Unknown MCP tool"));
 }
@@ -133,12 +133,12 @@ fn deslop_rules_and_summary_only_check_succeed() {
     let rust = RustPack;
     let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
 
-    let rules_res = execute_tool("deslop_rules", None, &packs, &[]);
+    let rules_res = execute_tool("unsloppy_rules", None, &packs, &[]);
     assert!(!rules_res.is_error);
     assert!(rules_res.structured.is_some());
 
     let args = cwd_args(&root, &[("summary_only", json!(true))]);
-    let check_res = execute_tool("deslop_check", Some(&args), &packs, &[]);
+    let check_res = execute_tool("unsloppy_check", Some(&args), &packs, &[]);
     assert!(!check_res.is_error);
     assert!(check_res.text.starts_with("Summary:"));
 
@@ -169,7 +169,7 @@ fn deslop_check_supports_rule_and_file_filters() {
         &root,
         &[("rule", json!("NONEXISTENT_RULE")), ("strict", json!(true))],
     );
-    let res = execute_tool("deslop_check", Some(&no_match), &packs, &[]);
+    let res = execute_tool("unsloppy_check", Some(&no_match), &packs, &[]);
     assert!(
         !res.is_error,
         "filtered check with zero matches should pass"
@@ -183,7 +183,7 @@ fn deslop_check_supports_rule_and_file_filters() {
         &root,
         &[("file", json!("src/lib.rs")), ("strict", json!(true))],
     );
-    let res2 = execute_tool("deslop_check", Some(&file_match), &packs, &[]);
+    let res2 = execute_tool("unsloppy_check", Some(&file_match), &packs, &[]);
     assert!(res2.is_error, "matching file with unwrap should fail");
     if let Some(s) = res2.structured {
         assert_eq!(s["findings"][0]["priority"], "P1");

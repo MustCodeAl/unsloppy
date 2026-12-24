@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::Path;
 
+use core_contract::config::{env_flag_with_legacy, resolve_state_file};
 use core_contract::types::{Finding, Lang, Layer, Severity};
 use core_io::{probe_tool, run_command_bounded};
 use serde_json::Value;
@@ -31,10 +32,12 @@ pub(crate) fn collect_deep_companion_findings(
 
 fn collect_llvm_cov_findings(root: &Path, min_cov_lines: Option<u8>) -> Vec<Finding> {
     let threshold = f64::from(min_cov_lines.unwrap_or(80));
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/llvm-cov.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "llvm-cov.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_llvm_cov_json(root, &raw, threshold);
     }
-    if std::env::var_os("DESLOP_DEEP_FINDINGS").is_none() || !root.join("Cargo.toml").is_file() {
+    if !env_flag_with_legacy("DEEP_FINDINGS") || !root.join("Cargo.toml").is_file() {
         return Vec::new();
     }
     if probe_tool("cargo-llvm-cov", "--version", root).is_none() {
@@ -107,7 +110,9 @@ fn collect_mutants_findings(root: &Path) -> Vec<Finding> {
     if let Ok(raw) = fs::read_to_string(root.join("mutants.out/missed.txt")) {
         return parse_mutants_missed_txt(root, &raw);
     }
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/cargo-mutants-missed.txt")) {
+    if let Some((_, path)) = resolve_state_file(root, "cargo-mutants-missed.txt")
+        && let Ok(raw) = fs::read_to_string(path)
+    {
         return parse_mutants_missed_txt(root, &raw);
     }
     Vec::new()
@@ -143,7 +148,9 @@ pub(crate) fn parse_mutants_missed_txt(root: &Path, raw: &str) -> Vec<Finding> {
 }
 
 fn collect_careful_findings(root: &Path) -> Vec<Finding> {
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/cargo-careful.log")) {
+    if let Some((_, path)) = resolve_state_file(root, "cargo-careful.log")
+        && let Ok(raw) = fs::read_to_string(path)
+    {
         return parse_careful_output(root, &raw);
     }
     Vec::new()
@@ -205,13 +212,15 @@ fn extract_rust_file_line(root: &Path, line: &str) -> (String, usize) {
 }
 
 fn collect_rust_anything_findings(root: &Path) -> Vec<Finding> {
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/rust-anything.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "rust-anything.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_rust_anything_output(root, &raw);
     }
     let has_marker =
         root.join(".rust-anything").exists() || root.join("rust-anything.toml").is_file();
     if !has_marker
-        || std::env::var_os("DESLOP_DEEP_FINDINGS").is_none()
+        || !env_flag_with_legacy("DEEP_FINDINGS")
         || probe_tool("rust-anything", "--version", root).is_none()
     {
         return Vec::new();
@@ -297,13 +306,15 @@ pub(crate) fn parse_rust_anything_output(root: &Path, raw: &str) -> Vec<Finding>
 }
 
 fn collect_fast_anything_findings(root: &Path) -> Vec<Finding> {
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/fast-anything.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "fast-anything.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_fast_anything_json(root, &raw);
     }
     let has_marker =
         root.join(".fast-anything").exists() || root.join("fast-anything.json").is_file();
     if !has_marker
-        || std::env::var_os("DESLOP_DEEP_FINDINGS").is_none()
+        || !env_flag_with_legacy("DEEP_FINDINGS")
         || probe_tool("fast-anything", "--version", root).is_none()
     {
         return Vec::new();

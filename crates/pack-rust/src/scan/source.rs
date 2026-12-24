@@ -25,6 +25,7 @@ use super::test_mods::{
     has_justified_expect_attr, is_cfg_test_or_support_file, is_lazy_static_init_line,
     missing_mod_target,
 };
+use crate::ast::api_guidelines::collect_api_guidelines_findings;
 use crate::ast::async_rules::collect_async_findings;
 use crate::ast::beautiful_rust::{TargetKind, collect_beautiful_rust_findings};
 use crate::ast::regex_cache::collect_uncached_regex_findings;
@@ -168,6 +169,14 @@ fn scan_single_rust_file(
                 TargetKind::Other
             };
             collect_beautiful_rust_findings(
+                file,
+                &raw_lines,
+                &stripped,
+                ast_file,
+                target_kind,
+                &mut findings,
+            );
+            collect_api_guidelines_findings(
                 file,
                 &raw_lines,
                 &stripped,

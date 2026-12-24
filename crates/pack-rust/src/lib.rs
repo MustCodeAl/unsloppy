@@ -70,6 +70,9 @@ impl LanguagePack for RustPack {
         if let Some(cargo) = probe_tool("cargo", "--version", root) {
             tools.insert("cargo".to_string(), cargo);
         }
+        if let Some(deslop_please) = probe_tool("deslop-please", "--version", root) {
+            tools.insert("deslop-please".to_string(), deslop_please);
+        }
         if let Some(deslopfy) = probe_tool("cargo-deslopfy", "--version", root) {
             tools.insert("cargo-deslopfy".to_string(), deslopfy);
         }

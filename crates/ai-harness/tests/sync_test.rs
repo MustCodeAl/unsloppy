@@ -90,7 +90,10 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
         why: "Concrete explanation of real impact.",
         fix: "Concrete fix command for operators.",
     }];
-    let packet = build_copy_review_packet(&[("root", "usage text")], &[&sample_rule]);
+    let packet = build_copy_review_packet(
+        &[("root".to_string(), "usage text".to_string())],
+        &[&sample_rule],
+    );
     assert!(packet.contains("DEMO_RULE"));
     assert!(packet.contains("usage text"));
 
@@ -101,20 +104,20 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
 fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
     let ui = include_str!("../../../ai/ui/deslop-dashboard.html");
     for tool in [
-        "deslop_doctor",
-        "deslop_check",
-        "deslop_gate",
-        "deslop_inspect",
-        "deslop_deps",
-        "deslop_ai_sync",
-        "deslop_review_copy",
-        "deslop_selftest",
-        "deslop_crate_context",
-        "deslop_dsm",
-        "deslop_timings",
-        "deslop_rules",
-        "deslop_init",
-        "deslop_hooks_install",
+        "unsloppy_doctor",
+        "unsloppy_check",
+        "unsloppy_gate",
+        "unsloppy_inspect",
+        "unsloppy_deps",
+        "unsloppy_ai_sync",
+        "unsloppy_review_copy",
+        "unsloppy_selftest",
+        "unsloppy_crate_context",
+        "unsloppy_dsm",
+        "unsloppy_timings",
+        "unsloppy_rules",
+        "unsloppy_init",
+        "unsloppy_hooks_install",
     ] {
         assert!(
             ui.contains(tool),

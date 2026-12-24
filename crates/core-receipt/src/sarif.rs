@@ -31,7 +31,7 @@ pub(crate) fn render_check_sarif(findings: &[Finding]) -> String {
         "version": "2.1.0",
         "runs": [{
             "tool": {
-                "driver": { "name": "deslop" }
+                "driver": { "name": "unsloppy" }
             },
             "results": results,
         }],

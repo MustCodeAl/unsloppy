@@ -343,6 +343,14 @@ fn join_rel(dir: &str, child: &str) -> String {
     }
 }
 
+/// Returns `true` when `dir` is a Tauri desktop/mobile application host crate whose
+/// `src/lib.rs` serves as the app entrypoint rather than a reusable library crate.
+pub(crate) fn is_tauri_app_dir(dir: &Path) -> bool {
+    dir.join("tauri.conf.json").is_file()
+        || dir.join("tauri.conf.json5").is_file()
+        || dir.join("Tauri.toml").is_file()
+}
+
 pub(crate) fn is_library_source(
     root: &Path,
     file: &ScannedFile,
@@ -359,6 +367,14 @@ pub(crate) fn is_library_source(
     while let Some(dir_rel) = rel_cur {
         let cargo_rel = join_rel(dir_rel, "Cargo.toml");
         if path_index.contains(cargo_rel.as_str()) {
+            let is_tauri = if dir_rel.is_empty() {
+                is_tauri_app_dir(root)
+            } else {
+                is_tauri_app_dir(&root.join(dir_rel))
+            };
+            if is_tauri {
+                return false;
+            }
             let lib_rel = join_rel(dir_rel, "src/lib.rs");
             return path_index.contains(lib_rel.as_str()) || root.join(lib_rel).is_file();
         }
@@ -372,6 +388,9 @@ pub(crate) fn is_library_source(
     let mut cur = file.abs_path.parent();
     while let Some(dir) = cur {
         if dir.join("Cargo.toml").is_file() {
+            if is_tauri_app_dir(dir) {
+                return false;
+            }
             return dir.join("src/lib.rs").is_file();
         }
         if dir == root {

@@ -12,7 +12,8 @@ Run these steps in order when onboarding or verifying a repository:
    deslop doctor
    ```
    Fix any `[BLOCKING]` items (missing compilers, missing `RUSTC_WRAPPER` binary, or conflicting `RUSTC_WRAPPER` settings).
-   - For deterministic AI-slop Rust linting alongside `deslop-please`, install `deslopfy`: `cargo install deslopfy --locked`.
+   - For multi-language structural architecture linting (module cycles, tangles, field leaks, shallow modules, wide directories, long files, `time-in-test`), install `deslop-please` v0.3.0+: `cargo install deslop-please --locked`.
+   - For deterministic AI-slop Rust linting alongside `deslop-please`, install `deslopfy` v0.5.0+: `cargo install deslopfy --locked`.
    - For fast shared Rust builds across worktrees, install and set up `mr-boxington` (`mbx`):
      ```bash
      cargo install mbx --locked && mbx setup && mbx doctor

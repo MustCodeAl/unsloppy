@@ -32,9 +32,9 @@ jobs:
         run: cargo test --workspace
       - name: Run self-check and selftest
         run: |
-          cargo run --locked --bin deslop -- ai sync --check
-          cargo run --locked --bin deslop -- selftest
-          cargo run --locked --bin deslop -- check --strict
+          cargo run --locked --bin unsloppy -- ai sync --check
+          cargo run --locked --bin unsloppy -- selftest
+          cargo run --locked --bin unsloppy -- check --strict
 
   release-build:
     name: Build Release (${{ matrix.target }})
@@ -47,27 +47,50 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            ext: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: tar.gz
           - os: macos-14
             target: aarch64-apple-darwin
+            ext: tar.gz
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            ext: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binary
+      - name: Build release binary (Unix)
+        if: runner.os != 'Windows'
         env:
           TARGET: ${{ matrix.target }}
+          TAG: ${{ github.ref_name }}
         run: |
-          cargo build --release --locked --target "$TARGET" --bin deslop
+          cargo build --release --locked --target "$TARGET" --bin unsloppy
           mkdir -p dist
-          COPYFILE_DISABLE=1 tar -czf "dist/deslop-${TARGET}.tar.gz" -C "target/${TARGET}/release" deslop
+          COPYFILE_DISABLE=1 tar -czf "dist/unsloppy-${TAG}-${TARGET}.tar.gz" -C "target/${TARGET}/release" unsloppy
+      - name: Build release binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cargo build --release --locked --target $env:TARGET --bin unsloppy
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "target/$env:TARGET/release/unsloppy.exe" -DestinationPath "dist/unsloppy-$env:TAG-$env:TARGET.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: deslop-${{ matrix.target }}
-          path: dist/deslop-${{ matrix.target }}.tar.gz
+          name: unsloppy-${{ matrix.target }}
+          path: dist/unsloppy-*
 
   release-publish:
     name: Publish GitHub Release
@@ -87,6 +110,6 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          sha256sum deslop-*.tar.gz > SHA256SUMS
-          gh release create "$TAG" deslop-*.tar.gz SHA256SUMS --title "$TAG" --generate-notes || \
-            gh release upload "$TAG" deslop-*.tar.gz SHA256SUMS --clobber
+          sha256sum unsloppy-* > SHA256SUMS
+          gh release create "$TAG" unsloppy-* SHA256SUMS --title "$TAG" --generate-notes || \
+            gh release upload "$TAG" unsloppy-* SHA256SUMS --clobber

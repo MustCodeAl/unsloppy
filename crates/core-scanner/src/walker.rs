@@ -82,6 +82,7 @@ const DEFAULT_SKIP_DIRS: &[&str] = &[
     "dist",
     "build",
     "vendor",
+    ".unsloppy",
     ".deslop",
     ".ohmyrust",
     ".tokensave",

@@ -1,4 +1,4 @@
-//! Actionable, hotspot-ranked Batch-Fix Plan renderer for `deslop check`.
+//! Actionable, hotspot-ranked Batch-Fix Plan renderer for `unsloppy check`.
 
 use core_contract::types::Finding;
 use core_io::{Style, Tone, sanitize_terminal_text};

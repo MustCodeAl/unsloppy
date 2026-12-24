@@ -24,8 +24,13 @@ pub fn finding_priority(f: &Finding) -> (&'static str, u8, &'static str) {
         return ("P1", 1, "blocks check/gate and risks runtime failure");
     }
     if id.contains("TOO_LONG")
+        || id.contains("LONG_FILE")
         || id.contains("CYCLE")
+        || id.contains("TANGLE")
+        || id.contains("FIELD_LEAK")
+        || id.contains("WIDE_DIRECTORY")
         || id.contains("SHALLOW")
+        || id.contains("TIME_IN_TEST")
         || id.contains("LAYER")
         || id.contains("CLONE")
         || id.contains("DEAD")
@@ -162,10 +167,10 @@ fn classify_patch_kind(rule_id: &str) -> &'static str {
 
 fn lang_verify_cmd(lang: Lang) -> String {
     match lang {
-        Lang::Rust => "deslop check --changed --strict && cargo check --workspace --all-targets",
-        Lang::Go => "deslop check --changed --strict && go vet ./...",
-        Lang::TypeScript => "deslop check --changed --strict && npx tsc --noEmit",
-        Lang::Agnostic | Lang::CrossWire => "deslop check --changed --strict",
+        Lang::Rust => "unsloppy check --changed --strict && cargo check --workspace --all-targets",
+        Lang::Go => "unsloppy check --changed --strict && go vet ./...",
+        Lang::TypeScript => "unsloppy check --changed --strict && npx tsc --noEmit",
+        Lang::Agnostic | Lang::CrossWire => "unsloppy check --changed --strict",
     }
     .to_string()
 }

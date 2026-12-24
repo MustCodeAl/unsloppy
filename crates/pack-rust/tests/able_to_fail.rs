@@ -1,4 +1,4 @@
-//! "Able to fail" verification proof for all 47 Rust static D0 rules.
+//! "Able to fail" verification proof for all 54 Rust static D0 rules.
 //! Every rule MUST fail on its broken fixture AND stay silent on its clean counterpart.
 
 use std::collections::BTreeSet;
@@ -42,7 +42,7 @@ fn scan_fixture(files: &[(&str, &str)]) -> Result<Vec<Finding>, String> {
 }
 
 #[test]
-fn all_47_rust_rules_prove_able_to_fail_and_pass_clean() {
+fn all_54_rust_rules_prove_able_to_fail_and_pass_clean() {
     let probes = RustPack.rule_probes();
     let tested_ids: BTreeSet<&str> = probes.iter().map(|p| p.rule_id).collect();
     let catalog_ids: BTreeSet<&str> = RUST_RULES.iter().map(|r| r.id).collect();
@@ -384,4 +384,58 @@ impl Drop for Guard {
     assert!(bad_hits.iter().any(|f| f.rule_id == "RUST_BROAD_ALLOW"));
     assert!(bad_hits.iter().any(|f| f.rule_id == "RUST_PROD_UNWRAP"));
     assert!(bad_hits.iter().any(|f| f.rule_id == "RUST_DROP_PANIC"));
+}
+
+#[test]
+fn tauri_app_host_crate_is_not_misclassified_as_reusable_library() {
+    let app_lib = r#"
+pub fn run() {
+    println!("starting desktop app");
+    std::process::exit(1);
+}
+pub fn helper() -> Result<(), String> {
+    Ok(())
+}
+"#;
+    let tauri_hits = scan_fixture(&[
+        (
+            "apps/demo/src-tauri/Cargo.toml",
+            "[package]\nname = \"demo-desktop\"\n[lib]\nname = \"demo_lib\"\ncrate-type = [\"staticlib\", \"cdylib\", \"rlib\"]\n",
+        ),
+        (
+            "apps/demo/src-tauri/tauri.conf.json",
+            "{\"productName\": \"Demo\"}\n",
+        ),
+        ("apps/demo/src-tauri/src/lib.rs", app_lib),
+    ])
+    .unwrap();
+    let tauri_lib_fp: Vec<_> = tauri_hits
+        .iter()
+        .filter(|f| {
+            matches!(
+                f.rule_id.as_str(),
+                "RUST_PROCESS_EXIT_IN_LIB"
+                    | "RUST_PRINTLN_IN_LIB"
+                    | "RUST_PUBLIC_STRING_ERROR"
+                    | "RUST_PUBLIC_RESULT_NO_ERRORS_DOC"
+            )
+        })
+        .collect();
+    assert!(
+        tauri_lib_fp.is_empty(),
+        "Tauri app host crate must not trigger reusable-library rules: {tauri_lib_fp:?}"
+    );
+
+    // Without tauri.conf.json, a real library crate MUST still fire library rules.
+    let lib_hits = scan_fixture(&[
+        ("crates/mylib/Cargo.toml", "[package]\nname = \"mylib\"\n"),
+        ("crates/mylib/src/lib.rs", app_lib),
+    ])
+    .unwrap();
+    assert!(
+        lib_hits
+            .iter()
+            .any(|f| f.rule_id == "RUST_PROCESS_EXIT_IN_LIB"),
+        "expected RUST_PROCESS_EXIT_IN_LIB on regular library crate"
+    );
 }

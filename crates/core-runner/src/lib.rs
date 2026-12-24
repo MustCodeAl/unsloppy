@@ -2,7 +2,7 @@
 
 mod companion_antislop;
 mod companion_deep_tools;
-mod companion_deslop_please;
+pub mod companion_deslop_please;
 mod companion_findings;
 mod companion_rust_ecosystem;
 mod companion_tokensave;

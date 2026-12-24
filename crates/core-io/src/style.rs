@@ -1,10 +1,111 @@
-//! Terminal-native ANSI styling using standard 16-color SGR codes.
+//! Terminal-native ANSI styling powered by `anstyle` and `anstream`.
 //!
-//! Uses only standard ANSI palette codes (never hardcoded RGB/hex values) so colors
-//! naturally inherit the user's terminal theme (light or dark). Automatically respects
-//! `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `TERM=dumb`, and TTY detection.
+//! Uses only standard 16-color ANSI palette tones (never hardcoded RGB/hex values) so colors
+//! naturally inherit the user's terminal theme (light or dark). All CLI stdout/stderr writes
+//! and global color state delegate directly to `anstream` (`ColorChoice::global`,
+//! `ColorChoice::write_global`, and `anstream::AutoStream`), which natively handles
+//! `--color auto|always|never`, `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE`, `TERM=dumb`, and TTYs.
 
-use std::io::IsTerminal;
+use std::io::{self, Write as _};
+
+use anstyle::{AnsiColor, Color as AnstyleColor, Style as AnstyleStyle};
+
+/// User-selectable terminal color policy (`--color auto|always|never`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ColorChoice {
+    /// Emit ANSI colors only when writing to a color-capable TTY (respecting `NO_COLOR`/`CLICOLOR`).
+    #[default]
+    Auto,
+    /// Always emit standard ANSI color codes.
+    Always,
+    /// Never emit ANSI escape codes (strip any ANSI sequences before writing).
+    Never,
+}
+
+impl ColorChoice {
+    /// Parses a CLI `--color` option (`auto`, `always`, `never`).
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "always" => Some(Self::Always),
+            "never" => Some(Self::Never),
+            _ => None,
+        }
+    }
+
+    /// Canonical lowercase label.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+
+    /// Converts this policy into an `anstream::ColorChoice`.
+    #[must_use]
+    pub const fn to_anstream(self) -> anstream::ColorChoice {
+        match self {
+            Self::Auto => anstream::ColorChoice::Auto,
+            Self::Always => anstream::ColorChoice::Always,
+            Self::Never => anstream::ColorChoice::Never,
+        }
+    }
+
+    /// Converts an `anstream::ColorChoice` into [`ColorChoice`].
+    #[must_use]
+    pub const fn from_anstream(choice: anstream::ColorChoice) -> Self {
+        match choice {
+            anstream::ColorChoice::Auto => Self::Auto,
+            anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi => Self::Always,
+            anstream::ColorChoice::Never => Self::Never,
+        }
+    }
+}
+
+/// Sets the process-wide terminal color policy managed by `anstream`.
+pub fn set_color_choice(choice: ColorChoice) {
+    choice.to_anstream().write_global();
+}
+
+/// Returns the active process-wide terminal color policy managed by `anstream`.
+#[must_use]
+pub fn active_color_choice() -> ColorChoice {
+    ColorChoice::from_anstream(anstream::ColorChoice::global())
+}
+
+/// Writes `text` to standard output through `anstream::stdout()`, automatically stripping ANSI
+/// escape codes when piped, when `NO_COLOR` is set, or when `--color never` is active.
+///
+/// Broken-pipe (`EPIPE`) errors are treated as clean termination (`Ok(())`).
+///
+/// # Errors
+/// Returns any non-`BrokenPipe` I/O error raised while writing to standard output.
+pub fn write_stdout(text: &str) -> io::Result<()> {
+    let mut stream = anstream::stdout().lock();
+    match stream.write_all(text.as_bytes()) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+/// Writes `text` to standard error through `anstream::stderr()`, honoring the active global color choice.
+///
+/// Broken-pipe (`EPIPE`) errors are treated as clean termination (`Ok(())`).
+///
+/// # Errors
+/// Returns any non-`BrokenPipe` I/O error raised while writing to standard error.
+pub fn write_stderr(text: &str) -> io::Result<()> {
+    let mut stream = anstream::stderr().lock();
+    match stream.write_all(text.as_bytes()) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(err),
+    }
+}
 
 /// Standard terminal-native ANSI emphasis/color tones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,43 +127,58 @@ pub enum Tone {
 }
 
 impl Tone {
-    const fn sgr_code(self) -> &'static str {
+    const fn anstyle(self) -> AnstyleStyle {
         match self {
-            Self::Bold => "1",
-            Self::Dim => "2",
-            Self::Red => "31",
-            Self::RedBold => "1;31",
-            Self::Green => "32",
-            Self::GreenBold => "1;32",
-            Self::Yellow => "33",
-            Self::YellowBold => "1;33",
-            Self::Blue => "34",
-            Self::BlueBold => "1;34",
-            Self::Magenta => "35",
-            Self::MagentaBold => "1;35",
-            Self::Cyan => "36",
-            Self::CyanBold => "1;36",
+            Self::Bold => AnstyleStyle::new().bold(),
+            Self::Dim => AnstyleStyle::new().dimmed(),
+            Self::Red => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Red))),
+            Self::RedBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Red)))
+                .bold(),
+            Self::Green => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Green))),
+            Self::GreenBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Green)))
+                .bold(),
+            Self::Yellow => {
+                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
+            }
+            Self::YellowBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
+                .bold(),
+            Self::Blue => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Blue))),
+            Self::BlueBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Blue)))
+                .bold(),
+            Self::Magenta => {
+                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
+            }
+            Self::MagentaBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
+                .bold(),
+            Self::Cyan => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan))),
+            Self::CyanBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan)))
+                .bold(),
         }
     }
 }
 
-/// Lightweight ANSI styling helper bound to a stream's color capability.
+/// Lightweight ANSI styling helper bound to `anstream::AutoStream`'s color detection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
     enabled: bool,
 }
 
 impl Style {
-    /// Detects whether stdout should emit standard ANSI styling.
+    /// Detects whether stdout should emit standard ANSI styling using `anstream::AutoStream::choice`.
     #[must_use]
     pub fn stdout() -> Self {
-        let stream = if std::io::stdout().is_terminal() {
-            StreamKind::Tty
-        } else {
-            StreamKind::Pipe
-        };
+        let choice = anstream::AutoStream::choice(&io::stdout());
         Self {
-            enabled: should_color(stream),
+            enabled: matches!(
+                choice,
+                anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi
+            ),
         }
     }
 
@@ -78,11 +194,12 @@ impl Style {
         Self { enabled: true }
     }
 
-    /// Wraps `text` with a standard 16-color SGR tone when styling is enabled.
+    /// Wraps `text` with a standard 16-color `anstyle` tone when styling is enabled.
     #[must_use]
     pub fn paint(self, tone: Tone, text: &str) -> String {
         if self.enabled {
-            format!("\x1b[{}m{text}\x1b[0m", tone.sgr_code())
+            let s = tone.anstyle();
+            format!("{s}{text}{s:#}")
         } else {
             text.to_string()
         }
@@ -103,37 +220,11 @@ impl Style {
     }
 }
 
-#[derive(Clone, Copy)]
-enum StreamKind {
-    Tty,
-    Pipe,
-}
-
-fn should_color(stream: StreamKind) -> bool {
-    if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
-        return false;
-    }
-    if std::env::var("CLICOLOR").ok().as_deref() == Some("0") {
-        return false;
-    }
-    if std::env::var("TERM").ok().as_deref() == Some("dumb") {
-        return false;
-    }
-    if std::env::var("CLICOLOR_FORCE")
-        .ok()
-        .is_some_and(|v| !v.is_empty() && v != "0")
-        || std::env::var("FORCE_COLOR")
-            .ok()
-            .is_some_and(|v| !v.is_empty() && v != "0")
-    {
-        return true;
-    }
-    matches!(stream, StreamKind::Tty)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Style, Tone};
+    use std::io::Write as _;
+
+    use super::{ColorChoice, Style, Tone, active_color_choice, set_color_choice};
 
     #[test]
     fn plain_style_never_emits_escape_codes() {
@@ -145,14 +236,29 @@ mod tests {
     }
 
     #[test]
-    fn colored_style_uses_standard_16_color_ansi() {
+    fn colored_style_uses_anstyle_and_anstream_strips_under_never() {
         let s = Style::colored();
-        assert_eq!(s.paint(Tone::RedBold, "FAIL"), "\x1b[1;31mFAIL\x1b[0m");
-        assert_eq!(s.paint(Tone::GreenBold, "PASS"), "\x1b[1;32mPASS\x1b[0m");
-        assert_eq!(
-            s.paint(Tone::Cyan, "src/lib.rs:1"),
-            "\x1b[36msrc/lib.rs:1\x1b[0m"
-        );
+        let red = s.paint(Tone::RedBold, "FAIL");
+        assert!(red.contains("\x1b["));
+        assert!(red.contains("FAIL"));
         assert!(s.section("Gate").contains("\x1b[1mGate\x1b[0m"));
+
+        let mut buf = Vec::new();
+        {
+            let mut stripped =
+                anstream::AutoStream::new(&mut buf, ColorChoice::Never.to_anstream());
+            stripped.write_all(red.as_bytes()).unwrap();
+        }
+        assert_eq!(String::from_utf8(buf).unwrap(), "FAIL");
+
+        assert_eq!(ColorChoice::parse("auto"), Some(ColorChoice::Auto));
+        assert_eq!(ColorChoice::parse("always"), Some(ColorChoice::Always));
+        assert_eq!(ColorChoice::parse("never"), Some(ColorChoice::Never));
+        assert_eq!(ColorChoice::parse("bogus"), None);
+
+        set_color_choice(ColorChoice::Never);
+        assert_eq!(active_color_choice(), ColorChoice::Never);
+        set_color_choice(ColorChoice::Auto);
+        assert_eq!(active_color_choice(), ColorChoice::Auto);
     }
 }

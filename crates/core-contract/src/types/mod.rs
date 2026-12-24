@@ -250,8 +250,10 @@ pub struct RepoConfig {
     pub wire_dto_types: Vec<String>,
     /// Relative directories permitted to issue raw backend transport calls.
     pub wire_client_dirs: Vec<String>,
-    /// Mutually exclusive Cargo feature selection passed to `cargo clippy` / `test` / `doc`.
+    /// Mutually exclusive Cargo feature selection passed to `cargo clippy` / `test` / `doc` and `deslop-please`.
     pub rust_feature_selection: RustFeatureSelection,
+    /// Optional Rust target triple passed to `deslop-please --target <triple>`.
+    pub rust_target: Option<String>,
     /// Optional deep Rust verification tools enabled in `deslop gate`/`pre-pr` (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`).
     pub rust_deep_checks: Vec<String>,
     /// Optional minimum line-coverage percentage (`1..=100`) enforced via `cargo llvm-cov --fail-under-lines`.
@@ -288,6 +290,7 @@ impl Default for RepoConfig {
             wire_dto_types: Vec::new(),
             wire_client_dirs: Vec::new(),
             rust_feature_selection: RustFeatureSelection::Default,
+            rust_target: None,
             rust_deep_checks: Vec::new(),
             rust_min_coverage_lines: None,
             ts_layer_order: Vec::new(),

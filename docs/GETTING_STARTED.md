@@ -4,7 +4,7 @@ This guide walks through installing `deslop`, configuring recommended companion 
 
 ## 1. Prerequisites & Installation
 
-`deslop` requires **Rust 1.100.1 or newer** (aligned with `edition = "2024"`, `rustfmt.toml` `style_edition = "2024"`, the stabilized `std::alloc::Allocator` API, and `usage-rs` v7.6). `rust-toolchain.toml` pins `1.100.1` with `rustfmt` and `clippy` automatically when using `rustup`.
+`unsloppy` requires **Rust 1.100 or newer** (aligned with `edition = "2024"`, `rustfmt.toml` `style_edition = "2024"`, the stabilized `std::alloc::Allocator` API, and `usage-rs` v7.6). It uses your system-installed Rust toolchain directly (no pinned `rust-toolchain.toml` download), and `unsloppy doctor` probes system-installed Rust tools without being hijacked by repo-local toolchain overrides.
 
 ```bash
 # Install from a local checkout

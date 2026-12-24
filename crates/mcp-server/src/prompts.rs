@@ -1,121 +1,121 @@
-//! Guided MCP prompts (`prompts/list` and `prompts/get`) backed by canonical `ai/` skills.
+//! Guided MCP prompts routed declaratively via `rmcp` `#[prompt_router]` and `#[prompt]`.
 
 use ai_harness::catalog::SKILLS;
-use serde_json::{Map, Value, json};
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{ContentBlock, GetPromptResult, PromptMessage, Role};
+use rmcp::{ErrorData, prompt, prompt_router};
 
-struct PromptSpec {
-    name: &'static str,
-    skill_slug: &'static str,
-    description: &'static str,
-    arg_name: &'static str,
-    arg_desc: &'static str,
-}
+use crate::UnsloppyMcpServer;
+use crate::params::PromptTargetParams;
 
-const PROMPT_SPECS: &[PromptSpec] = &[
-    PromptSpec {
-        name: "rust_metacognition",
-        skill_slug: "rust-metacognition",
-        description: "Reason across Domain, Design, and Mechanics layers before editing Rust or adding `.clone()`.",
-        arg_name: "target",
-        arg_desc: "Optional file, crate, or compiler error (e.g. E0382) to analyze",
-    },
-    PromptSpec {
-        name: "rust_review",
-        skill_slug: "rust-review",
-        description: "Audit Rust code by priority (Soundness, Errors, API, Idioms, Docs/Tests) with concrete rule citations.",
-        arg_name: "target",
-        arg_desc: "Optional file, module, crate, or diff scope to review",
-    },
-    PromptSpec {
-        name: "rust_port",
-        skill_slug: "rust-port",
-        description: "Migrate C/C++/Python/Go/JS/TS modules to idiomatic Rust with behavioral-parity tests and PORTING.md.",
-        arg_name: "target",
-        arg_desc: "Optional source file, module, or service being ported to Rust",
-    },
-    PromptSpec {
-        name: "deletion_first_audit",
-        skill_slug: "deletion-first-audit",
-        description: "Identify dead code, redundant abstractions, and over-engineered knobs to delete before refactoring.",
-        arg_name: "target",
-        arg_desc: "Optional directory or module path to audit for deletion",
-    },
-    PromptSpec {
-        name: "copy_clarity_review",
-        skill_slug: "copy-clarity-review",
-        description: "Review CLI help, diagnostics, and skills for first-read self-explanatory clarity.",
-        arg_name: "target",
-        arg_desc: "Optional component or copy surface to inspect",
-    },
-];
-
-/// Renders the MCP `prompts/list` response payload.
-#[must_use]
-pub(crate) fn prompts_list() -> Value {
-    let items: Vec<Value> = PROMPT_SPECS
-        .iter()
-        .map(|spec| {
-            json!({
-                "name": spec.name,
-                "description": spec.description,
-                "arguments": [{
-                    "name": spec.arg_name,
-                    "description": spec.arg_desc,
-                    "required": false,
-                }],
-            })
-        })
-        .collect();
-    json!({ "prompts": items })
-}
-
-/// Resolves an MCP `prompts/get` request by prompt name.
-///
-/// # Errors
-/// Returns `(jsonrpc_code, message)` when `name` is missing or unknown.
-pub(crate) fn prompts_get(
-    name: &str,
-    arguments: Option<&Map<String, Value>>,
-) -> Result<Value, (i64, String)> {
-    if name.trim().is_empty() {
-        return Err((
-            -32602,
-            "Missing prompt 'name' in prompts/get params. Call `prompts/list` to see valid prompts."
-                .to_string(),
-        ));
+#[prompt_router(vis = "pub(crate)")]
+impl UnsloppyMcpServer {
+    /// Apply idiomatic Rust best practices (ownership, error design, zero borrow-checker clones, zero raw bools, `#[expect]`).
+    #[prompt(
+        name = "rust_best_practices",
+        description = "Apply idiomatic Rust best practices (ownership, error design, zero borrow-checker clones, zero raw bools, #[expect])."
+    )]
+    async fn rust_best_practices(
+        &self,
+        Parameters(args): Parameters<PromptTargetParams>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        Ok(skill_prompt(
+            "rust-metacognition",
+            "Apply idiomatic Rust best practices (ownership, error design, zero borrow-checker clones, zero raw bools, #[expect]).",
+            args.target.as_deref(),
+        ))
     }
-    let Some(spec) = PROMPT_SPECS.iter().find(|p| p.name == name) else {
-        return Err((
-            -32602,
-            format!(
-                "Unknown prompt '{name}'. Valid prompts: rust_metacognition, rust_review, rust_port, deletion_first_audit, copy_clarity_review."
-            ),
-        ));
-    };
+
+    /// Reason across Domain, Design, and Mechanics layers before editing Rust or adding `.clone()`.
+    #[prompt(
+        name = "rust_metacognition",
+        description = "Reason across Domain, Design, and Mechanics layers before editing Rust or adding `.clone()`."
+    )]
+    async fn rust_metacognition(
+        &self,
+        Parameters(args): Parameters<PromptTargetParams>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        Ok(skill_prompt(
+            "rust-metacognition",
+            "Reason across Domain, Design, and Mechanics layers before editing Rust or adding `.clone()`.",
+            args.target.as_deref(),
+        ))
+    }
+
+    /// Audit Rust code by priority (Soundness, Errors, API, Idioms, Docs/Tests) with concrete rule citations.
+    #[prompt(
+        name = "rust_review",
+        description = "Audit Rust code by priority (Soundness, Errors, API, Idioms, Docs/Tests) with concrete rule citations."
+    )]
+    async fn rust_review(
+        &self,
+        Parameters(args): Parameters<PromptTargetParams>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        Ok(skill_prompt(
+            "rust-review",
+            "Audit Rust code by priority (Soundness, Errors, API, Idioms, Docs/Tests) with concrete rule citations.",
+            args.target.as_deref(),
+        ))
+    }
+
+    /// Migrate C/C++/Python/Go/JS/TS modules to idiomatic Rust with behavioral-parity tests and `PORTING.md`.
+    #[prompt(
+        name = "rust_port",
+        description = "Migrate C/C++/Python/Go/JS/TS modules to idiomatic Rust with behavioral-parity tests and PORTING.md."
+    )]
+    async fn rust_port(
+        &self,
+        Parameters(args): Parameters<PromptTargetParams>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        Ok(skill_prompt(
+            "rust-port",
+            "Migrate C/C++/Python/Go/JS/TS modules to idiomatic Rust with behavioral-parity tests and PORTING.md.",
+            args.target.as_deref(),
+        ))
+    }
+
+    /// Identify dead code, redundant abstractions, and over-engineered knobs to delete before refactoring.
+    #[prompt(
+        name = "deletion_first_audit",
+        description = "Identify dead code, redundant abstractions, and over-engineered knobs to delete before refactoring."
+    )]
+    async fn deletion_first_audit(
+        &self,
+        Parameters(args): Parameters<PromptTargetParams>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        Ok(skill_prompt(
+            "deletion-first-audit",
+            "Identify dead code, redundant abstractions, and over-engineered knobs to delete before refactoring.",
+            args.target.as_deref(),
+        ))
+    }
+
+    /// Review CLI help, diagnostics, and skills for first-read self-explanatory clarity.
+    #[prompt(
+        name = "copy_clarity_review",
+        description = "Review CLI help, diagnostics, and skills for first-read self-explanatory clarity."
+    )]
+    async fn copy_clarity_review(
+        &self,
+        Parameters(args): Parameters<PromptTargetParams>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        Ok(skill_prompt(
+            "copy-clarity-review",
+            "Review CLI help, diagnostics, and skills for first-read self-explanatory clarity.",
+            args.target.as_deref(),
+        ))
+    }
+}
+
+fn skill_prompt(slug: &str, fallback_desc: &str, target: Option<&str>) -> GetPromptResult {
     let skill_md = SKILLS
         .iter()
-        .find(|s| s.slug == spec.skill_slug)
-        .map_or(spec.description, |s| s.markdown);
-
-    let target = arguments
-        .and_then(|a| a.get(spec.arg_name))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    let text = match target {
+        .find(|s| s.slug == slug)
+        .map_or(fallback_desc, |s| s.markdown);
+    let text = match target.map(str::trim).filter(|s| !s.is_empty()) {
         Some(t) => format!("Target scope: `{t}`\n\n{skill_md}"),
         None => skill_md.to_string(),
     };
-
-    Ok(json!({
-        "description": spec.description,
-        "messages": [{
-            "role": "user",
-            "content": {
-                "type": "text",
-                "text": text,
-            },
-        }],
-    }))
+    let msg = PromptMessage::new(Role::User, ContentBlock::text(text));
+    GetPromptResult::new(vec![msg]).with_description(fallback_desc)
 }

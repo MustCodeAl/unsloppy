@@ -7,14 +7,19 @@ use core_contract::types::{
 };
 use core_receipt::diff::diff_receipts;
 
+use serde::Serialize;
+
 /// Outcome for a single planted broken+clean verification probe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum SelftestOutcome {
     /// Broken variant was caught by its exact expected check AND clean variant passed.
+    #[serde(rename = "caught")]
     Caught,
     /// Broken variant failed to trigger the expected check.
+    #[serde(rename = "missed")]
     Missed,
     /// Broken variant was caught, but the clean counterpart falsely triggered the check.
+    #[serde(rename = "false-positive")]
     FalsePositive,
 }
 
@@ -30,8 +35,8 @@ impl SelftestOutcome {
     }
 }
 
-/// Single row in a `deslop selftest` report.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Single row in an `unsloppy selftest` report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SelftestRow {
     /// Stable test identifier.
     pub id: &'static str,

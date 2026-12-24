@@ -13,7 +13,11 @@ core-receipt.workspace = true
 core-runner.workspace = true
 core-scanner.workspace = true
 pack-rust.workspace = true
+rmcp.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 pack-go.workspace = true

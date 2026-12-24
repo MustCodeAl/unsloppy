@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use core_io::atomic_write;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{AGENTS, ANTIGRAVITY_DASHBOARD_HTML, EVAL_RUBRIC_MD, PRINCIPLES_MD, SKILLS};
@@ -19,7 +20,7 @@ pub enum SyncMode {
 }
 
 /// Summary returned by `sync_harnesses`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SyncReport {
     /// True when every generated file matches the canonical `ai/` source.
     pub in_sync: bool,
@@ -37,13 +38,7 @@ impl SyncReport {
     /// Serializes this harness sync report into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        json!({
-            "in_sync": self.in_sync,
-            "total_files": self.total_files,
-            "unchanged": self.unchanged,
-            "written": self.written,
-            "drifted": self.drifted,
-        })
+        serde_json::to_value(self).unwrap_or(Value::Null)
     }
 }
 
@@ -228,14 +223,14 @@ fn render_antigravity_manifest() -> String {
         "$schema".to_string(),
         json!("https://antigravity.google/schemas/v1/plugin.json"),
     );
-    m.insert("displayName".to_string(), json!("deslop"));
+    m.insert("displayName".to_string(), json!("unsloppy"));
     m.insert("logo".to_string(), json!("assets/logo.svg"));
     m.insert(
         "suggestedPrompts".to_string(),
         json!([
-            "Run deslop doctor and deslop check --changed --strict on this workspace",
-            "Audit crate dependencies and module layering with deslop dsm and deslop deps",
-            "Generate .deslop/crate-context.md and run the post-build verification gate"
+            "Run unsloppy doctor and unsloppy check --changed --strict on this workspace",
+            "Audit crate dependencies and module layering with unsloppy dsm and unsloppy deps",
+            "Generate .unsloppy/crate-context.md and run the post-build verification gate"
         ]),
     );
     m.insert(
@@ -247,11 +242,11 @@ fn render_antigravity_manifest() -> String {
     );
     m.insert(
         "homepage".to_string(),
-        json!("https://github.com/MustCodeAl/deslop"),
+        json!("https://github.com/MustCodeAl/unsloppy"),
     );
     m.insert(
         "repository".to_string(),
-        json!("https://github.com/MustCodeAl/deslop"),
+        json!("https://github.com/MustCodeAl/unsloppy"),
     );
     let root = Value::Object(m);
     format!("{root:#}\n")
@@ -309,7 +304,7 @@ fn render_claude_manifest() -> String {
         "$schema".to_string(),
         json!("https://json.schemastore.org/claude-code-plugin-manifest.json"),
     );
-    m.insert("displayName".to_string(), json!("deslop"));
+    m.insert("displayName".to_string(), json!("unsloppy"));
     m.insert("skills".to_string(), json!("./skills/"));
     m.insert("agents".to_string(), json!("./agents/"));
     m.insert("mcpServers".to_string(), json!("./.mcp.json"));
@@ -320,7 +315,7 @@ fn render_claude_manifest() -> String {
 
 fn render_codex_manifest() -> String {
     let mut m = common_manifest_fields();
-    m.insert("displayName".to_string(), json!("deslop"));
+    m.insert("displayName".to_string(), json!("unsloppy"));
     m.insert("skills".to_string(), json!("./skills/"));
     m.insert("agents".to_string(), json!("./agents/"));
     m.insert("mcpServers".to_string(), json!("./.mcp.json"));
@@ -331,7 +326,7 @@ fn render_codex_manifest() -> String {
 
 fn render_cursor_manifest() -> String {
     let mut m = common_manifest_fields();
-    m.insert("displayName".to_string(), json!("deslop"));
+    m.insert("displayName".to_string(), json!("unsloppy"));
     m.insert("skills".to_string(), json!("./skills/"));
     m.insert("agents".to_string(), json!("./agents/"));
     m.insert("mcpServers".to_string(), json!("./.mcp.json"));
@@ -343,8 +338,8 @@ fn render_cursor_manifest() -> String {
 fn render_mcp_manifest() -> String {
     let root = json!({
         "mcpServers": {
-            "deslop": {
-                "command": "deslop",
+            "unsloppy": {
+                "command": "unsloppy",
                 "args": ["mcp"]
             }
         }
@@ -354,17 +349,17 @@ fn render_mcp_manifest() -> String {
 
 fn common_manifest_fields() -> Map<String, Value> {
     let mut m = Map::new();
-    m.insert("name".to_string(), json!("deslop"));
+    m.insert("name".to_string(), json!("unsloppy"));
     m.insert("version".to_string(), json!(env!("CARGO_PKG_VERSION")));
     m.insert(
         "description".to_string(),
-        json!("Lean static checks, architectural layering, and honest verification receipts for Rust, Go, and TypeScript."),
+        json!("Lean static checks, BeautifulRust + API guidelines, multi-language companion orchestration, and honest verification receipts for Rust, Go, and TypeScript."),
     );
     m.insert("license".to_string(), json!("MIT"));
     m.insert(
         "keywords".to_string(),
         json!([
-            "deslop",
+            "unsloppy",
             "rust",
             "go",
             "typescript",
@@ -392,27 +387,27 @@ TARGET_CWD="$(printf '%s' "$INPUT" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"
 if [ -n "$TARGET_CWD" ] && [ -d "$TARGET_CWD" ]; then
   cd "$TARGET_CWD"
 fi
-if ! command -v deslop >/dev/null 2>&1; then
+if ! command -v unsloppy >/dev/null 2>&1; then
   printf '{}\n'
   exit 0
 fi
 case "$MODE" in
   session-start|SessionStart)
-    if [ -f ".deslop/crate-context.md" ]; then
-      printf '{"injectSteps":[{"userMessage":"deslop workspace context is ready at .deslop/crate-context.md. Prefer deslop_check/deslop_dsm MCP tools and keep parallel subagents read-only for receipts."}]}\n'
+    if [ -f ".unsloppy/crate-context.md" ] || [ -f ".deslop/crate-context.md" ]; then
+      printf '{"injectSteps":[{"userMessage":"unsloppy workspace context is ready at .unsloppy/crate-context.md. Prefer unsloppy_check/unsloppy_dsm MCP tools and keep parallel subagents read-only for receipts."}]}\n'
     else
       printf '{}\n'
     fi
     ;;
   post-edit|PostToolUse)
-    deslop check --changed >/dev/null 2>&1 || true
+    unsloppy check --changed >/dev/null 2>&1 || true
     printf '{}\n'
     ;;
   stop|Stop)
-    if deslop check --changed --strict >/dev/null 2>&1; then
+    if unsloppy check --changed --strict >/dev/null 2>&1; then
       printf '{}\n'
     else
-      printf '{"decision":"continue","reason":"deslop check --changed --strict reported findings. Run deslop check --changed --strict (or deslop_check) and fix errors before finishing."}\n'
+      printf '{"decision":"continue","reason":"unsloppy check --changed --strict reported findings. Run unsloppy check --changed --strict (or unsloppy_check) and fix errors before finishing."}\n'
     fi
     ;;
   *)
@@ -422,29 +417,29 @@ esac
 "#;
 
 const ANTIGRAVITY_PLUGIN_AGENTS_RULE: &str = "\
-# `deslop` Engineering & Swarm Guardrails
+# `unsloppy` Engineering & Swarm Guardrails
 
 1. **Explore via `tokensave` when available**: Before scanning large directories with repeated reads, prefer `tokensave_context`, `tokensave_search`, `tokensave_callers`, and `tokensave_impact` over MCP to keep context tight.
-2. **Verify after every edit**: Run `deslop check --changed --strict` (or call the `deslop_check` MCP tool) before claiming code is clean.
-3. **Require honest build receipts**: Before concluding a task, run `deslop gate --phase post-build --strict --receipt .deslop/receipt.json` (or `deslop_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
-4. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `deslop waive`.
-5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `deslop_check`, `deslop_dsm`, `deslop_deps`, `deslop_crate_context`, or delegate to `deslop-verifier`). Run `deslop gate --phase post-build --strict --receipt .deslop/receipt.json` once in the orchestrator after worker edits land.
+2. **Verify after every edit**: Run `unsloppy check --changed --strict` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
+3. **Require honest build receipts**: Before concluding a task, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` (or `unsloppy_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
+4. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
+5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, or delegate to `deslop-verifier`). Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once in the orchestrator after worker edits land.
 6. **Fast multi-worktree Rust builds**: In parallel Rust worktrees or swarms, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
-7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `deslop` receipt.
+7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` receipt.
 ";
 
 const ANTIGRAVITY_RUST_RULE: &str = "\
 ---
 trigger: glob
 globs: \"**/*.rs, **/Cargo.toml\"
-description: Enforce deslop Rust soundness, workspace layering, crate-context lookup, and zero-slop conventions.
+description: Enforce unsloppy Rust soundness, BeautifulRust + API guidelines, workspace layering, crate-context lookup, and zero-slop conventions.
 ---
 
-# Rust Guardrails (`deslop`)
+# Rust Guardrails (`unsloppy`)
 
-- Read `.deslop/crate-context.md` (or run `deslop ai crate-context --write`) before adding dependencies or editing crate boundaries so you match the repo's exact edition, MSRV, enabled features, and `crate_order`.
-- Avoid `unwrap()`, `expect()`, `panic!()`, `todo!()`, and ad-hoc `#[allow(...)]` in production Rust code; propagate typed errors instead.
-- Keep production Rust source files cohesive (`<= 500` lines) and respect lower-triangular crate dependencies (`deslop dsm`).
+- Read `.unsloppy/crate-context.md` (or run `unsloppy ai crate-context --write`) before adding dependencies or editing crate boundaries so you match the repo's exact edition, MSRV, enabled features, and `crate_order`.
+- Avoid `unwrap()`, `expect()`, `panic!()`, `todo!()`, `process::exit` in libraries, and ad-hoc `#[allow(...)]` in production Rust code; propagate typed errors instead.
+- Keep production Rust source files cohesive (`<= 500` lines) and respect lower-triangular crate dependencies (`unsloppy dsm`).
 - Prefer `mbx` (`mr-boxington`) in multi-worktree/swarm Rust sessions to avoid Cargo target lock contention.
 ";
 
@@ -452,29 +447,29 @@ const ANTIGRAVITY_GO_TS_RULE: &str = "\
 ---
 trigger: glob
 globs: \"**/*.go, **/*.ts, **/*.tsx, **/*.js, **/*.jsx\"
-description: Enforce deslop Go and TypeScript error handling, typing, and fast static verification.
+description: Enforce unsloppy Go and TypeScript error handling, typing, and fast static verification.
 ---
 
-# Go & TypeScript Guardrails (`deslop`)
+# Go & TypeScript Guardrails (`unsloppy`)
 
-- In Go, handle returned errors explicitly, avoid empty `catch`/discarded errors, and verify architecture boundaries with `deslop check --lang go --strict`.
-- In TypeScript/JavaScript, avoid `any`, debug `console.log` noise, and silent catch blocks; verify with `deslop check --lang ts --strict`.
-- After cross-language API or schema edits, run `deslop check --lang wire --strict`.
+- In Go, handle returned errors explicitly, avoid empty `catch`/discarded errors, and verify architecture boundaries with `unsloppy check --lang go --strict`.
+- In TypeScript/JavaScript, avoid `any`, debug `console.log` noise, and silent catch blocks; verify with `unsloppy check --lang ts --strict`.
+- After cross-language API or schema edits, run `unsloppy check --lang wire --strict`.
 ";
 
 const ANTIGRAVITY_GUARDRAILS_RULE: &str = "\
 ---
 trigger: always_on
-description: \"Enforce deslop verification honesty, fast static checks, swarm/subagent hygiene, tokensave code-graph exploration, and human-only waivers.\"
+description: \"Enforce unsloppy verification honesty, fast static checks, swarm/subagent hygiene, tokensave code-graph exploration, and human-only waivers.\"
 ---
 
-# `deslop` Engineering & Swarm Guardrails
+# `unsloppy` Engineering & Swarm Guardrails
 
 1. **Explore via `tokensave` when available**: Before scanning directories with repeated grep/glob/file reads, prefer `tokensave_context`, `tokensave_search`, `tokensave_callers`, and `tokensave_impact` over MCP to keep context tight and accurate.
-2. **Verify after every edit**: Run `deslop check --changed --strict` (or call the `deslop_check` MCP tool) before claiming code is clean.
-3. **Require honest build receipts**: Before concluding a task, run `deslop gate --phase post-build --strict --receipt .deslop/receipt.json` (or `deslop_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
-4. **Subagent, swarm & workflow coordination**: Parallel subagents and swarm workers should use read-only MCP checks (`deslop_check`, `deslop_dsm`, `deslop_deps`, `deslop_crate_context`) or delegate to `deslop-verifier`; run the final `deslop gate --receipt` once in the orchestrator after edits merge.
-5. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `deslop waive`.
+2. **Verify after every edit**: Run `unsloppy check --changed --strict` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
+3. **Require honest build receipts**: Before concluding a task, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` (or `unsloppy_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
+4. **Subagent, swarm & workflow coordination**: Parallel subagents and swarm workers should use read-only MCP checks (`unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`) or delegate to `deslop-verifier`; run the final `unsloppy gate --receipt` once in the orchestrator after edits merge.
+5. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
 6. **Fast Rust builds across worktrees**: In multi-worktree or swarm Rust sessions, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
-7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed for UI, copy, accessibility, or comment tasks alongside `DESIGN.md`, pair its Delivery Gate with a clean `deslop` verification receipt.
+7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed for UI, copy, accessibility, or comment tasks alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` verification receipt.
 ";

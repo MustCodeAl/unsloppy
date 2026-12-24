@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use core_io::probe_tool;
+use core_runner::companion_deslop_please::probe_deslop_please;
 use core_runner::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel};
 
 /// Probes installed Go toolchain binaries concurrently.
@@ -64,8 +65,17 @@ pub fn probe_go_environment(root: &Path) -> Vec<DoctorCheck> {
                 "go install honnef.co/go/tools/cmd/staticcheck@latest",
             )
         });
+        let h_deslop_please = scope.spawn(|| probe_deslop_please(root));
 
-        for h in [h_go, h_lint, h_arch, h_vuln, h_deadcode, h_staticcheck] {
+        for h in [
+            h_go,
+            h_lint,
+            h_arch,
+            h_vuln,
+            h_deadcode,
+            h_staticcheck,
+            h_deslop_please,
+        ] {
             if let Ok(c) = h.join() {
                 checks.push(c);
             }

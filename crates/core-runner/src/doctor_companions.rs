@@ -1,12 +1,20 @@
 //! Companion toolchain & agent probes for `deslop doctor` (`mise`, `tokensave`, `anti-slop`).
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use core_contract::types::{Layer, Phase, RepoConfig, Status, StepResult};
 
+use crate::companion_antislop::detect_antislop_install;
 use crate::pack::{DoctorCheck, FailFastMode, ProbeLevel, missing_tool_step};
 use crate::step_exec::{run_bounded_step, should_skip_step};
+
+/// Deduplicates doctor checks by tool `name`, preserving first-seen order across polyglot packs.
+pub(crate) fn dedup_doctor_checks(checks: &mut Vec<DoctorCheck>) {
+    let mut seen = BTreeSet::new();
+    checks.retain(|c| seen.insert(c.name.clone()));
+}
 
 /// Probes optional workspace companions (`mise`, `tokensave`, and `anti-slop`).
 #[must_use]
@@ -106,48 +114,40 @@ fn probe_tokensave(root: &Path) -> DoctorCheck {
 }
 
 fn probe_antislop(root: &Path) -> DoctorCheck {
-    let project_markers = [
-        ".agents/skills/antislop/SKILL.md",
-        ".claude/skills/antislop/SKILL.md",
-        ".cursor/skills/antislop/SKILL.md",
-        ".codex/skills/antislop/SKILL.md",
-        "skills/antislop/SKILL.md",
-        "antislop.md",
-    ];
-    if let Some(found) = project_markers.iter().find(|rel| root.join(rel).is_file()) {
-        let design_note = if root.join("DESIGN.md").is_file() {
-            "DESIGN.md present"
+    let has_design = root.join("DESIGN.md").is_file()
+        || root.join("design.md").is_file()
+        || root.join("docs/DESIGN.md").is_file();
+    if let Some(inst) = detect_antislop_install(root) {
+        let mut details = Vec::new();
+        if let Some(ver) = inst.version {
+            details.push(format!("v{ver}"));
+        }
+        details.push(format!("{} ({})", inst.scope, inst.location));
+        if let Some(mode) = inst.saved_mode {
+            details.push(format!("mode={mode}"));
+        }
+        if inst.contrast_script.is_some() {
+            details.push("contrast-check.py ready".to_string());
+        }
+        details.push(if has_design {
+            "DESIGN.md present".to_string()
         } else {
-            "add DESIGN.md for UI visual direction"
-        };
+            "add DESIGN.md for UI direction".to_string()
+        });
+        details.extend(inst.warnings);
         return DoctorCheck {
             name: "anti-slop".to_string(),
             level: ProbeLevel::Healthy,
-            observation: format!("installed in project ({found}; {design_note})"),
+            observation: details.join("; "),
             action: String::new(),
         };
-    }
-
-    if let Some(home) = home_dir() {
-        let global_markers = [
-            home.join(".agents/skills/antislop/SKILL.md"),
-            home.join(".config/antislop/settings.json"),
-        ];
-        if let Some(found) = global_markers.iter().find(|p| p.is_file()) {
-            return DoctorCheck {
-                name: "anti-slop".to_string(),
-                level: ProbeLevel::Healthy,
-                observation: format!("installed globally ({})", found.display()),
-                action: String::new(),
-            };
-        }
     }
 
     DoctorCheck {
         name: "anti-slop".to_string(),
         level: ProbeLevel::Degraded,
         observation: "not installed".to_string(),
-        action: "Install `anti-slop` for AI UI, copy, accessibility, and code-comment filtering: `npx antislop-ai` or `agy plugin install https://github.com/miqdadbadjuber/anti-slop`.".to_string(),
+        action: "Install `anti-slop` (40 rules R-01..R-40 + WCAG contrast checker) via `npx antislop-ai` or `agy plugin install https://github.com/miqdadbadjuber/anti-slop`.".to_string(),
     }
 }
 

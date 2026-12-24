@@ -1,4 +1,4 @@
-//! Human-readable and quiet-mode terminal renderers for `deslop check`.
+//! Human-readable and quiet-mode terminal renderers for `unsloppy check`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -112,8 +112,10 @@ pub(crate) fn render_check_human(
         summary.warnings,
         &format!("{}/100", summary.score),
     );
+    let score_bar =
+        crate::render::score_meter_bar(style, summary.score, summary.errors, summary.warnings);
     out.push_str(&format!(
-        "{verdict}  {counts}{fp_part}{waived_part} · {} files · {} ms · score {score_str}\n",
+        "{verdict}  {counts}{fp_part}{waived_part} · {} files · {} ms · score {score_str} {score_bar}\n",
         style.paint(Tone::Cyan, &summary.files_scanned.to_string()),
         style.paint(Tone::Dim, &summary.duration_ms.to_string()),
     ));
@@ -123,7 +125,7 @@ pub(crate) fn render_check_human(
             style.paint(Tone::Dim, "Waive:"),
             style.paint(
                 Tone::Cyan,
-                "deslop waive <RULE_ID> --reason \"<concrete invariant >= 12 chars>\""
+                "unsloppy waive <RULE_ID> --reason \"<concrete invariant >= 12 chars>\""
             )
         ));
     }
@@ -209,7 +211,7 @@ fn render_rule_entry(
         Severity::Error => style.paint(Tone::RedBold, "ERROR"),
         Severity::Warning => style.paint(Tone::YellowBold, "WARN"),
     };
-    let meta_summary = if fac.tool != "deslop" {
+    let meta_summary = if fac.tool != "unsloppy" {
         format!("{} · {} · {}", group.len(), fac.complexity, fac.tool)
     } else {
         format!("{} · {}", group.len(), fac.complexity)
@@ -275,6 +277,21 @@ fn render_rule_entry(
             "{indent}  - {loc}{fp_mark} — {}\n",
             sanitize_terminal_text(clean_what.trim()),
         ));
+        if f.severity == Severity::Error && !f.snippet.trim().is_empty() {
+            let trimmed = sanitize_terminal_text(f.snippet.trim());
+            let preview = if trimmed.chars().count() > 110 {
+                let head: String = trimmed.chars().take(107).collect();
+                format!("{head}…")
+            } else {
+                trimmed
+            };
+            out.push_str(&format!(
+                "{indent}      {} {} {}\n",
+                style.paint(Tone::Dim, &format!("{:>4} │", f.line)),
+                style.paint(Tone::Red, "▸"),
+                style.paint(Tone::Dim, &preview),
+            ));
+        }
         if !shared_why && !f.why.trim().is_empty() {
             out.push_str(&format!(
                 "{indent}      {} {}\n",

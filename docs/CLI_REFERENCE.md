@@ -1,203 +1,917 @@
-# CLI & Configuration Reference
+# `unsloppy`
+- **Version:** 0.6.0
 
-`deslop` uses a strict, self-explanatory CLI powered by `usage-rs`. Every command follows consistent exit-code conventions and supports `--help`.
+Catches AI-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop-please (v0.3.0+), cargo-deslopfy (v0.5.0+), anti-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server.
 
-## Global Exit Codes
 
-| Exit Code | Meaning |
-|---|---|
-| `0` | Success (clean check/gate, zero regressions in `inspect --diff`, or zero drift in `ai sync --check`). |
-| `1` | Usage error (unknown flag, invalid phase/argument, trivial waiver reason, or unreadable/missing file). |
-| `2` | Verification failure (static findings, failed gate step, tainted receipt under `--require-untainted`, receipt regression in `inspect --diff`, DSM violation, or `ai sync --check` drift). |
+- **Usage:** `unsloppy [--color <COLOR>] [SUBCOMMAND]`
 
----
+## Global Flags
+- **`--color <COLOR>`** — Control terminal ANSI color output (honors NO_COLOR / CLICOLOR / TTY).
 
-## Commands
+  **Choices:** `auto`, `always`, `never`
 
-### `deslop doctor`
-Diagnose local toolchains, compiler-cache conflicts, and companion integrations (`init` phase).
+  **Environment Variable:** `UNSLOPPY_COLOR`
 
-```bash
-deslop doctor [--cwd <dir>] [--json]
+## Flags
+- **`-h --help`** — Print help
+- **`-V --version`** — Print version
+
+## `unsloppy doctor`
+
+- **Usage:** `unsloppy doctor [--cwd <CWD>] [--json]`
+
+Diagnose local toolchains, companions (`deslop-please`, `deslopfy`, `anti-slop`), `tokensave`, and build-cache conflicts.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit machine-readable JSON output.
+- **`-h --help`** — Print help
+
+## `unsloppy init`
+
+- **Usage:** `unsloppy init [FLAGS]`
+- **Effect:** modifies state
+
+Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--apply`** — Write missing config files and hook scripts atomically.
+- **`--dry-run`** — Preview planned changes without modifying disk (default).
+- **`--json`** — Emit JSON action plan.
+- **`-h --help`** — Print help
+
+### Examples
+
+Write starter guardrails and hooks atomically
+
+```
+unsloppy init --apply
 ```
 
-Checks Rust (`rustc`, `cargo`, `rustfmt`, `clippy`, `cargo-deny`, `cargo-shear`/`machete`, `deslop-please`, `cargo-deslopfy`, `rust-analyzer`, `mbx`/`mr-boxington` build cache (`mbx doctor`), `kache`/`sccache`/worktree conflicts, `RUSTC_WRAPPER`), `tokensave`, `anti-slop`, Go (`go`, `golangci-lint`, `go-arch-lint`, `govulncheck`), and TypeScript (`bun`, `node`, `tsc`, `oxlint`, `biome`, `knip`).
+## `unsloppy install`
 
----
+- **Usage:** `unsloppy install [FLAGS]`
+- **Effect:** modifies state
 
-### `deslop init`
-Preview or atomically write starter guardrails (`clippy.toml`, `deny.toml`, `deslop.toml`, and git hooks).
+Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.
 
-```bash
-deslop init [--dry-run | --apply] [--cwd <dir>] [--json]
+### Flags
+- **`--cwd <CWD>`** — Target repository directory for optional `--hooks` (default: `.`).
+
+  **Default:** `.`
+- **`--method <METHOD>`** — Installation method.
+
+  **Choices:** `auto`, `mise`, `cargo`, `archive`
+
+  **Default:** `auto`
+- **`--version <VERSION>`** — Specific release version or tag (e.g. `v0.6.0`).
+- **`--hooks`** — Also install verification hooks for detected AI clients and git.
+- **`--mcp`** — Also register the `unsloppy` MCP server across supported clients.
+- **`--all`** — Shorthand for `--hooks --mcp`.
+- **`--dry-run`** — Preview planned steps without modifying the machine.
+- **`--json`** — Emit structured JSON report.
+- **`-h --help`** — Print help
+
+### Examples
+
+Install binary, agent/git hooks, and MCP registrations in one step
+
+```
+unsloppy install --all
 ```
 
-Defaults to `--dry-run`. Existing files are never overwritten.
+## `unsloppy upgrade`
 
----
+- **Usage:** `unsloppy upgrade [FLAGS]`
+- **Aliases:** `update`
+- **Effect:** modifies state
 
-### `deslop check`
-Run sub-second `D0` static checks without invoking a compiler or AI (`pre-commit` phase).
+Check for updates or upgrade `unsloppy` to the latest release (alias: `update`).
 
-```bash
-deslop check [--changed] [--strict] [--lang rust|go|typescript|ts|wire] \
-             [--format human|json|sarif|github] [--json | --sarif | --github] \
-             [--cwd <dir>]
+### Flags
+- **`--cwd <CWD>`** — Working directory for update checks (default: `.`).
+
+  **Default:** `.`
+- **`--method <METHOD>`** — Override auto-detected install method.
+
+  **Choices:** `auto`, `mise`, `cargo`, `archive`
+
+  **Default:** `auto`
+- **`--version <VERSION>`** — Target release version or tag (defaults to latest GitHub release).
+- **`--check`** — Check for updates without installing.
+- **`--force`** — Reinstall even when already at the target version.
+- **`--dry-run`** — Preview planned upgrade commands without running them.
+- **`--json`** — Emit structured JSON report.
+- **`-h --help`** — Print help
+
+### Examples
+
+Check if a newer unsloppy release is available
+
+```
+unsloppy upgrade --check
 ```
 
-- `--changed`: Scan only git-modified and untracked files (plus workspace manifests).
-- `--strict`: Treat warnings as failing exit code `2`.
-- `--format sarif` / `--sarif`: Emit SARIF 2.1.0 for GitHub Code Scanning and IDE integrations.
-- `--format github` / `--github`: Emit GitHub Actions `::error`/`::warning` annotations.
+## `unsloppy uninstall`
 
----
+- **Usage:** `unsloppy uninstall [FLAGS]`
+- **Effect:** destructive — may delete or irreversibly overwrite
 
-### `deslop gate`
-Run `D0` static checks + `D1`/`D2` compiler/toolchain verification and emit an auditable receipt (`post-build` / `pre-pr` phase).
+Uninstall `unsloppy` and optionally remove user-scope MCP registrations.
 
-```bash
-deslop gate [--phase pre-commit|post-build|pre-pr] [--strict] [--require-untainted] \
-            [--fail-fast] [--skip <step1,step2>] [--receipt [path]] \
-            [--lang rust|go|typescript|ts|wire] [--cwd <dir>] [--json]
+### Flags
+- **`--cwd <CWD>`** — Working directory (default: `.`).
+
+  **Default:** `.`
+- **`--method <METHOD>`** — Override auto-detected install method.
+
+  **Choices:** `auto`, `mise`, `cargo`, `archive`
+
+  **Default:** `auto`
+- **`--mcp`** — Also remove `unsloppy` MCP registrations (user scope).
+- **`--all`** — Remove binary and all user-scope MCP registrations.
+- **`--dry-run`** — Preview planned removal without modifying disk.
+- **`--json`** — Emit structured JSON report.
+- **`-h --help`** — Print help
+
+### Examples
+
+Preview what uninstall would remove
+
+```
+unsloppy uninstall --dry-run
 ```
 
-- `--require-untainted`: Fail (`exit 2`) if the receipt is `TAINTED` (dirty git tree, active/expired waivers, skipped steps, missing optional tools, or unverified `unsafe`).
-- `--skip <csv>`: Explicitly skip named steps (e.g., `--skip rust_deslopfy,rust_deny`); always marks the receipt `TAINTED`.
-- `--receipt [path]`: Write receipt JSON atomically (defaults to `.deslop/receipt.json`).
+## `unsloppy config`
 
----
+- **Usage:** `unsloppy config [--cwd <CWD>] [--json]`
 
-### `deslop inspect`
-Inspect a single receipt or diff a base receipt against a PR head receipt (`pre-pr` phase).
+Show the resolved layered configuration (`global < mise < project < local < env`).
 
-```bash
-deslop inspect [path] [--cwd <dir>] [--json]
-deslop inspect --diff <base-receipt.json> <head-receipt.json> [--cwd <dir>] [--json]
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit machine-readable JSON output.
+- **`-h --help`** — Print help
+
+## `unsloppy check`
+
+- **Usage:** `unsloppy check [FLAGS]`
+- **Effect:** read-only
+
+Run sub-second static D0 checks and companion findings without compiling or invoking AI.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--changed`** — Scan only files changed/untracked in git (plus manifests).
+- **`--strict`** — Treat warnings (not only errors) as a failing exit code (2).
+- **`--lang <LANG>`** — Filter to a specific language pack.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
+- **`--format <FORMAT>`** — Output format (mutually exclusive with shorthand format flags).
+
+  **Choices:** `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
+- **`--json`** — Shorthand for `--format json`.
+- **`--jsonl`** — Shorthand for `--format jsonl` (1 JSON finding per line).
+- **`--md`** — Shorthand for `--format md` (grouped Markdown tables).
+- **`--tsv`** — Shorthand for `--format tsv` (token-efficient tab-separated values).
+- **`--compact`** — Shorthand for `--format compact` (ultra-dense pipe-delimited records).
+- **`--sarif`** — Shorthand for `--format sarif`.
+- **`--github`** — Shorthand for `--format github`.
+- **`-o --out <OUT>`** — Write rendered output atomically to a file (auto-infers format from extension when `--format` is omitted).
+- **`--group-by <GROUP_BY>`** — Organize findings by dimension.
+
+  **Choices:** `type`, `file`, `directory`, `workspace`, `tool`, `severity`, `language`, `complexity`, `stage`, `certainty`, `false-positive`, `priority`, `rule`
+- **`-q --quiet`** — Short/quiet token-saving output (1 line per finding; minimal JSON keys).
+- **`-v --verbose`** — Verbose diagnostic output (includes Why, Code snippets, full facets, FP notes, concurrency summary).
+- **`--fields <FIELDS>`** — Comma-separated JSON finding fields to emit (e.g. `rule_id,file,line,fix,certainty`).
+- **`--sections <SECTIONS>`** — Comma-separated top-level JSON sections to emit (e.g. `summary,facets,organized,findings`).
+- **`--rule <RULE>`** — Filter to an exact rule ID (case-insensitive).
+- **`--file <FILE>`** — Filter to files whose path contains this substring.
+- **`--directory <DIRECTORY>`** — Filter to files inside this directory prefix.
+- **`--workspace <WORKSPACE>`** — Filter to a workspace member / crate / package root (e.g. `crates/api`).
+- **`--tool <TOOL>`** — Filter by analyzer/tool.
+
+  **Choices:** `unsloppy`, `tokensave`, `deslopfy`, `deslop-please`, `antislop`, `custom-rule`
+- **`--severity <SEVERITY>`** — Filter by severity.
+
+  **Choices:** `error`, `warning`
+- **`--type <TYPE>`** — Filter by semantic finding type.
+
+  **Choices:** `security`, `waiver`, `architecture`, `complexity`, `reliability`, `dead-code`, `hygiene`
+- **`--complexity <COMPLEXITY>`** — Filter by fix complexity.
+
+  **Choices:** `trivial`, `moderate`, `structural`
+- **`--stage <STAGE>`** — Filter by pipeline stage.
+
+  **Choices:** `pre-commit`, `post-build`, `pre-pr`, `review`
+- **`--certainty <CERTAINTY>`** — Filter by certainty.
+
+  **Choices:** `high`, `medium`, `low`
+- **`--false-positives <FALSE_POSITIVES>`** — Possible false-positive policy.
+
+  **Choices:** `include`, `only`, `exclude`
+- **`-h --help`** — Print help
+
+### Exit Status
+
+| Code | Meaning |
+| ---- | ------- |
+| `0` | all static checks passed |
+| `2` | static errors or strict warnings detected |
+
+### Examples
+
+Verify only changed files strictly
+
+```
+unsloppy check --changed --strict
 ```
 
-In `--diff` mode, exits `2` on any regression: failing steps, clean→tainted flip, shrinking test counts, rising ignored tests, new waivers/suppressions, new `unsafe`/FFI/asm, or new static findings.
+## `unsloppy pre-commit`
 
----
+- **Usage:** `unsloppy pre-commit [FLAGS]`
+- **Effect:** read-only
 
-### `deslop waive`
-Record a human-authored, justified exception in `.deslop/waivers.json`.
+Lifecycle shortcut: fast D0 pre-commit verification.
 
-```bash
-deslop waive <RULE_ID> --reason "<technical justification >= 12 chars>" \
-             [--file <relpath>] [--expires <YYYY-MM-DD>] [--cwd <dir>] [--json]
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--changed`** — Scan only uncommitted/untracked files.
+- **`--strict`** — Fail on warnings as well as errors.
+- **`--lang <LANG>`** — Language filter.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
+- **`--format <FORMAT>`** — Output format.
+
+  **Choices:** `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
+- **`--json`** — Shorthand for `--format json`.
+- **`-q --quiet`** — Short/quiet 1-line output.
+- **`-v --verbose`** — Verbose diagnostic output.
+- **`-h --help`** — Print help
+
+### Examples
+
+Fast D0 static check before committing
+
+```
+unsloppy pre-commit --changed --strict
 ```
 
-Trivial or placeholder reasons (`"fix"`, `"todo"`, `"temporary workaround"`) are rejected with exit code `1`. Active waivers taint receipts until resolved.
+## `unsloppy post-build`
 
----
+- **Usage:** `unsloppy post-build [FLAGS]`
+- **Effect:** read-only
 
-### `deslop deps`
-Analyze `Cargo.lock` and workspace `Cargo.toml` manifests for duplicate crate versions, git dependencies, native-TLS crates, and declared features.
+Lifecycle shortcut: D0 + D1 post-build verification gate.
 
-```bash
-deslop deps [--cwd <dir>] [--json]
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--strict`** — Treat warnings or degraded optional steps as failure.
+- **`--fail-on-taint`** — Fail if the resulting receipt is TAINTED.
+- **`--fail-fast`** — Stop at the first failing verification step.
+- **`--lang <LANG>`** — Language filter.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
+- **`--skip <SKIP>`** — Comma-separated step names to skip (marks receipt TAINTED).
+- **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
+- **`--receipt <RECEIPT>`** — Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`).
+- **`--json`** — Emit structured JSON receipt.
+- **`-h --help`** — Print help
+
+## `unsloppy pre-pr`
+
+- **Usage:** `unsloppy pre-pr [FLAGS]`
+- **Effect:** read-only
+
+Lifecycle shortcut: full pre-PR gate with receipt generation.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--strict`** — Treat warnings or degraded optional steps as failure.
+- **`--fail-on-taint`** — Fail if the resulting receipt is TAINTED.
+- **`--fail-fast`** — Stop at the first failing verification step.
+- **`--lang <LANG>`** — Language filter.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
+- **`--skip <SKIP>`** — Comma-separated step names to skip (marks receipt TAINTED).
+- **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
+- **`--receipt <RECEIPT>`** — Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`).
+- **`--json`** — Emit structured JSON receipt.
+- **`-h --help`** — Print help
+
+## `unsloppy gate`
+
+- **Usage:** `unsloppy gate [FLAGS]`
+- **Effect:** read-only
+
+Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--phase <PHASE>`** — Verification phase.
+
+  **Choices:** `pre-commit`, `post-build`, `pre-pr`
+
+  **Default:** `post-build`
+- **`--strict`** — Fail (exit 2) on warnings or degraded steps when optional tools are missing.
+- **`--require-untainted`** — Fail (exit 2) if the resulting receipt is TAINTED.
+- **`--fail-fast`** — Stop running later build steps after the first failing step.
+- **`--lang <LANG>`** — Filter language pack.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
+- **`--skip <SKIP>`** — Comma-separated step names to skip (always marks receipt TAINTED).
+- **`--only <ONLY>`** — Comma-separated step names to run exclusively (always marks receipt TAINTED).
+- **`--timeout <TIMEOUT>`** — Per-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_SECS`).
+
+  **Environment Variable:** `UNSLOPPY_GATE_TIMEOUT_SECS`
+
+  **Deprecated Environment Variables:** `DESLOP_GATE_TIMEOUT_SECS`
+- **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
+- **`--receipt [RECEIPT]`** — Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `--receipt` is given).
+- **`--json`** — Emit structured JSON output.
+- **`-h --help`** — Print help
+
+### Exit Status
+
+| Code | Meaning |
+| ---- | ------- |
+| `0` | all gate steps passed cleanly |
+| `1` | invalid flags or receipt I/O error |
+| `2` | gate failed, degraded under --strict, or tainted under --require-untainted |
+
+### Examples
+
+Run build gate and write .unsloppy/receipt.json
+
+```
+unsloppy gate --phase post-build --strict --receipt
 ```
 
----
+Run full pre-PR gate with deep Rust security, unsafe, coverage, UB, and mutation checks
 
-### `deslop dsm`
-Render the workspace Dependency Structure Matrix (DSM) and enforce strictly lower-triangular `crate_order`.
-
-```bash
-deslop dsm [--cwd <dir>] [--json]
+```
+unsloppy gate --phase pre-pr --with audit,geiger,llvm-cov,careful,mutants
 ```
 
-Exits `2` if any upper-triangular or cyclic crate dependency exists.
+## `unsloppy selftest`
 
----
+- **Usage:** `unsloppy selftest [--keep] [--json]`
 
-### `deslop timings`
-Rank slowest crates and duplicate builds from `cargo build --timings` HTML reports.
+Plant broken and clean fixtures to prove rules and receipt diffs catch real defects.
 
-```bash
-deslop timings [--file <path>] [--cwd <dir>] [--json]
+### Flags
+- **`--keep`** — Preserve the temporary scratch directory on disk for manual inspection.
+- **`--json`** — Emit structured JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy status`
+
+- **Usage:** `unsloppy status [FLAGS]`
+- **Effect:** read-only
+
+Unified repo health snapshot (doctor, static score, receipt, waivers, AI sync).
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit structured JSON status snapshot.
+- **`--md`** — Emit GitHub-flavored Markdown status summary.
+- **`-q --quiet`** — Short/quiet 1-line output.
+- **`-v --verbose`** — Verbose diagnostic output.
+- **`-h --help`** — Print help
+
+### Examples
+
+Unified doctor + check + receipt + waivers + sync snapshot
+
+```
+unsloppy status --json
 ```
 
----
+## `unsloppy plan`
 
-### `deslop selftest`
-Plant real broken and clean fixtures in a scratch directory to prove every `deslop` rule and receipt regression guard catches real defects without false positives.
+- **Usage:** `unsloppy plan [FLAGS]`
+- **Effect:** read-only
 
-```bash
-deslop selftest [--keep] [--json]
+Prioritized concurrency wave and batch-edit schedule for parallel agents.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--changed`** — Plan only for changed/untracked files.
+- **`--lang <LANG>`** — Language filter.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
+- **`--group-by <GROUP_BY>`** — Grouping dimension for organized buckets.
+
+  **Choices:** `type`, `file`, `directory`, `workspace`, `tool`, `severity`, `language`, `complexity`, `stage`, `certainty`, `false-positive`, `priority`, `rule`
+- **`--json`** — Emit structured JSON plan (`concurrency_plan`, `batch_hints`, `facets`, `organized`).
+- **`--md`** — Emit Markdown plan.
+- **`-q --quiet`** — Short/quiet 1-line output.
+- **`-v --verbose`** — Verbose diagnostic output.
+- **`-h --help`** — Print help
+
+### Examples
+
+Emit prioritized concurrency waves and batch-edit schedule
+
+```
+unsloppy plan --json
 ```
 
----
+## `unsloppy rules`
 
-### `deslop ai`
-Sync multi-agent harness files, inspect crate APIs offline, or build a blind copy-clarity review packet.
+- **Usage:** `unsloppy rules [FLAGS] [SUBCOMMAND]`
+- **Effect:** read-only
 
-```bash
-deslop ai sync [--check] [--out <dir> | --cwd <dir>] [--json]
-deslop ai crate-context [--crate <name>] [--write] [--cwd <dir>] [--json]
-deslop ai review-copy [--json]
+Search, list, or inspect deterministic rules (`list`, `show <RULE_ID>`).
+
+### Flags
+- **`--lang <LANG>`** — Language filter when listing rules directly (`unsloppy rules --lang rust`).
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `agnostic`, `ts`
+- **`--query <QUERY>`** — Case-insensitive keyword filter.
+- **`--json`** — Emit JSON catalog.
+- **`--md`** — Emit Markdown table.
+- **`-h --help`** — Print help
+
+## `unsloppy rules list`
+
+- **Usage:** `unsloppy rules list [FLAGS]`
+
+List deterministic rules (filterable by `--lang` and `--query`).
+
+### Flags
+- **`--lang <LANG>`** — Language filter.
+
+  **Choices:** `rust`, `go`, `typescript`, `wire`, `agnostic`, `ts`
+- **`--query <QUERY>`** — Case-insensitive keyword filter.
+- **`--json`** — Emit JSON catalog.
+- **`--md`** — Emit Markdown table.
+- **`-h --help`** — Print help
+
+## `unsloppy rules show`
+
+- **Usage:** `unsloppy rules show [--json] <RULE_ID>`
+
+Show complete details, rationale, and fix for one rule ID.
+
+### Arguments
+- **`<RULE_ID>`** — Exact rule ID (case-insensitive).
+
+### Flags
+- **`--json`** — Emit JSON rule record.
+- **`-h --help`** — Print help
+
+## `unsloppy waivers`
+
+- **Usage:** `unsloppy waivers [--cwd <CWD>] [--json] [SUBCOMMAND]`
+- **Effect:** read-only
+
+List or validate project waivers (`list`, `check`).
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit structured JSON.
+- **`-h --help`** — Print help
+
+## `unsloppy waivers list`
+
+- **Usage:** `unsloppy waivers list [--cwd <CWD>] [--json]`
+
+List active, expired, and stale waivers from `.unsloppy/waivers.json`.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit structured JSON.
+- **`-h --help`** — Print help
+
+## `unsloppy waivers check`
+
+- **Usage:** `unsloppy waivers check [--cwd <CWD>] [--json]`
+
+Verify zero expired or stale waivers (exits 2 if any exist).
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit structured JSON.
+- **`-h --help`** — Print help
+
+## `unsloppy inspect`
+
+- **Usage:** `unsloppy inspect [FLAGS] [PATHS]…`
+
+Read a receipt or diff base vs. head receipts to block silent regressions.
+
+### Arguments
+- **`[PATHS]…`** — Receipt path (or `<base> <head>` when `--diff` is set).
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--diff`** — Compare `<base-receipt.json>` vs. `<head-receipt.json>` and fail on regressions.
+- **`--json`** — Emit structured JSON output.
+- **`-h --help`** — Print help
+
+### Examples
+
+Block silent regressions between two verification receipts
+
+```
+unsloppy inspect --diff base.json .unsloppy/receipt.json
 ```
 
----
+## `unsloppy waive`
 
-### `deslop mcp`
-Run the stdio JSON-RPC 2.0 MCP server or manage client registrations across Claude Code, Codex, Cursor, and Google Antigravity.
+- **Usage:** `unsloppy waive <FLAGS> <RULE>`
+- **Effect:** modifies state
 
-```bash
-deslop mcp [serve]
-deslop mcp print [--client claude|codex|cursor|antigravity|all] [--with-tokensave]
-deslop mcp status [--json]
-deslop mcp install --provider claude|codex|antigravity|all [--scope user|project|local] [--dry-run] [--json]
-deslop mcp uninstall --provider claude|codex|antigravity|all [--scope user|project|local] [--dry-run] [--json]
+Record an explicit, justified rule waiver in `.unsloppy/waivers.json`.
+
+### Arguments
+- **`<RULE>`** — Rule ID to waive (for example `RUST_CLONE_DENSITY`).
+
+### Flags
+- **`--reason <REASON>`** — Technical justification explaining why this exception is safe (>= 12 chars).
+- **`--file <FILE>`** — Limit waiver to a single workspace-relative POSIX file path.
+- **`--expires <EXPIRES>`** — Expiration date (`YYYY-MM-DD`) after which `CORE_EXPIRED_WAIVER` fails.
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--json`** — Emit JSON record.
+- **`-h --help`** — Print help
+
+### Examples
+
+Record a justified exception in .unsloppy/waivers.json
+
+```
+unsloppy waive RUST_CLONE_DENSITY --reason "Verified non-empty invariant above"
 ```
 
----
+## `unsloppy deps`
 
-### `deslop completions` & `deslop spec`
-Powered by `usage-rs`:
+- **Usage:** `unsloppy deps [--cwd <CWD>] [--json]`
 
-```bash
-deslop completions <bash|zsh|fish|powershell|elvish>
-deslop spec
-```
+Inspect `Cargo.lock` duplicate versions, git sources, native TLS, and workspace features.
 
----
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
 
-## `deslop.toml` Configuration Reference
+  **Default:** `.`
+- **`--json`** — Emit machine-readable JSON output.
+- **`-h --help`** — Print help
 
-Place `deslop.toml` at the repository root to configure file-size budgets, crate/module layering, exclusions, and custom static rules:
+## `unsloppy dsm`
 
-```toml
-# Maximum lines per production source file (global default + per-language overrides)
-max_prod_file_lines = 500
+- **Usage:** `unsloppy dsm [--cwd <CWD>] [--json]`
 
-[max_prod_file_lines_by_lang]
-rust = 500
-go = 600
-ts = 450
+Render workspace Dependency Structure Matrix (DSM) and verify crate layering.
 
-# Additional directory names excluded from D0 scanning
-exclude_dirs = ["generated", "vendor"]
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
 
-# Strictly lower-triangular Rust workspace crate order (enforced by CORE_BOUNDARY_DAG & `deslop dsm`)
-crate_order = [
-  "core-contract",
-  "core-io",
-  "pack-rust",
-  "cli-app",
-]
+  **Default:** `.`
+- **`--json`** — Emit machine-readable JSON output.
+- **`-h --help`** — Print help
 
-# Optional TypeScript module layer ordering (enforced by TS_LAYER_BOUNDARY)
-ts_layer_order = ["domain", "services", "ui"]
+## `unsloppy timings`
 
-# Optional workspace-relative TLA+ specs for `ts_tla` D2 verification
-ts_tla_specs = ["specs/protocol.tla.ts"]
+- **Usage:** `unsloppy timings [FLAGS]`
 
-# Optional custom static regex rules
-[[custom_rules]]
-id = "CUSTOM_NO_PRINTLN"
-severity = "warning"
-pattern = "println!\\("
-message = "Use structured tracing macros instead of println! in production code."
-fix = "Replace println! with tracing::info! or tracing::debug!."
-```
+Parse `cargo build --timings` HTML and highlight slow duplicate crates.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--file <FILE>`** — Explicit path to `cargo-timing*.html`.
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy ai`
+
+- **Usage:** `unsloppy ai <SUBCOMMAND>`
+
+Sync multi-agent harnesses, inspect offline crate APIs, build copy-review packets, or install hooks.
+
+### Flags
+- **`-h --help`** — Print help
+
+## `unsloppy ai sync`
+
+- **Usage:** `unsloppy ai sync [FLAGS]`
+
+Generate or drift-check Antigravity, Claude Code, Codex, and Cursor plugin files.
+
+### Flags
+- **`--out <OUT>`** — Output repository directory (default: current directory `.`).
+- **`--cwd <CWD>`** — Alias for `--out`.
+- **`--check`** — Verify generated files match canonical `ai/` sources without modifying disk.
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy ai review-copy`
+
+- **Usage:** `unsloppy ai review-copy [--json]`
+
+Build a blinded copy-clarity review packet across help, rules, principles, and skills.
+
+### Flags
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy ai crate-context`
+
+- **Usage:** `unsloppy ai crate-context [FLAGS]`
+
+Generate offline crate-context guidance or inspect a cached crate's `pub` API.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--crate <CRATE>`** — Inspect a workspace or cached `$CARGO_HOME` dependency's `pub` API offline.
+- **`--write`** — Write generated project context to `.unsloppy/crate-context.md`.
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy ai hooks`
+
+- **Usage:** `unsloppy ai hooks [FLAGS]`
+- **Effect:** modifies state
+
+Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--provider <PROVIDER>`** — Target client provider.
+
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `git`, `all`, `agy`
+
+  **Default:** `all`
+- **`--dry-run`** — Preview hook changes without writing to disk.
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy mcp`
+
+- **Usage:** `unsloppy mcp [SUBCOMMAND]`
+
+Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations.
+
+### Flags
+- **`-h --help`** — Print help
+
+## `unsloppy mcp serve`
+
+- **Usage:** `unsloppy mcp serve`
+
+Run the `rmcp 3.14` stdio MCP server.
+
+### Flags
+- **`-h --help`** — Print help
+
+## `unsloppy mcp print`
+
+- **Usage:** `unsloppy mcp print [--client <CLIENT>] [--with-tokensave]`
+
+Print ready-to-paste MCP client configuration snippets.
+
+### Flags
+- **`--client <CLIENT>`** — Target client config format.
+
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `all`, `agy`
+
+  **Default:** `all`
+- **`--with-tokensave`** — Also include the companion `tokensave` MCP server block in printed configs.
+- **`-h --help`** — Print help
+
+## `unsloppy mcp status`
+
+- **Usage:** `unsloppy mcp status [--json]`
+
+Check MCP registration and `tokensave` status across clients.
+
+### Flags
+- **`--json`** — Emit structured JSON output.
+- **`-h --help`** — Print help
+
+## `unsloppy mcp install`
+
+- **Usage:** `unsloppy mcp install <FLAGS>`
+
+Register `unsloppy` MCP server with Claude Code, Codex, Cursor, or Antigravity.
+
+### Flags
+- **`--provider <PROVIDER>`** — Target provider to register or remove.
+
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `all`, `agy`
+- **`--scope <SCOPE>`** — Registration scope.
+
+  **Choices:** `user`, `project`, `local`
+
+  **Default:** `user`
+- **`--dry-run`** — Preview exact commands or config edits without modifying disk.
+- **`--json`** — Emit structured JSON output.
+- **`-h --help`** — Print help
+
+## `unsloppy mcp uninstall`
+
+- **Usage:** `unsloppy mcp uninstall <FLAGS>`
+
+Remove `unsloppy` MCP server registration from Claude Code, Codex, Cursor, or Antigravity.
+
+### Flags
+- **`--provider <PROVIDER>`** — Target provider to register or remove.
+
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `all`, `agy`
+- **`--scope <SCOPE>`** — Registration scope.
+
+  **Choices:** `user`, `project`, `local`
+
+  **Default:** `user`
+- **`--dry-run`** — Preview exact commands or config edits without modifying disk.
+- **`--json`** — Emit structured JSON output.
+- **`-h --help`** — Print help
+
+## `unsloppy completions`
+
+- **Usage:** `unsloppy completions <SHELL>`
+
+Generate shell completion scripts via `usage-rs`.
+
+### Arguments
+- **`<SHELL>`** — Target shell for completion script generation.
+
+  **Choices:** `bash`, `zsh`, `fish`, `powershell`, `elvish`, `pwsh`
+
+### Flags
+- **`-h --help`** — Print help
+
+## `unsloppy spec`
+
+- **Usage:** `unsloppy spec`
+- **Aliases:** `usage`
+
+Emit the portable Usage KDL specification for `unsloppy` (alias: `usage`).
+
+### Flags
+- **`-h --help`** — Print help
+
+## Configuration
+
+Read from, in ascending precedence — the last one that names a setting wins:
+
+- `unsloppy.toml` — and in every parent directory
+- `deslop.toml` — and in every parent directory
+
+
+### `crate_order`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Enforced topological crate ordering for `unsloppy dsm`.
+
+### `disabled_rules`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Rule IDs disabled across the repository.
+
+### `exclude_dirs`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Directory prefixes excluded from scanning.
+
+### `gate_timeout_secs`
+
+- **Type:** `uint`
+- **Default:** `600`
+- **Set with:** `UNSLOPPY_GATE_TIMEOUT_SECS`
+
+Per-step gate timeout in seconds.
+
+### `languages`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Enabled language packs (`rust`, `go`, `typescript`, `wire`).
+
+### `layer_order`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Enforced architectural layer ordering.
+
+### `max_prod_file_lines`
+
+- **Type:** `option<uint>`
+- **Optional:** true
+
+Default line cap for production source files.
+
+### `rust_all_features`
+
+- **Type:** `option<bool>`
+- **Optional:** true
+
+Enable `--all-features` during Rust gate checks.
+
+### `rust_deep_checks`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Deep Rust checks enabled automatically (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
+
+### `rust_features`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Cargo feature names enabled during Rust gate checks.
+
+### `rust_min_coverage_lines`
+
+- **Type:** `option<uint>`
+- **Optional:** true
+
+Minimum required line-coverage percentage when `llvm-cov` runs.
+
+### `rust_no_default_features`
+
+- **Type:** `option<bool>`
+- **Optional:** true
+
+Pass `--no-default-features` during Rust gate checks.
+
+### `rust_target`
+
+- **Type:** `option<string>`
+- **Optional:** true
+
+Target triple passed to Cargo during Rust gate checks.
+
+### `ts_layer_order`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Enforced TypeScript module layer ordering.
+
+### `ts_tla_specs`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Workspace-relative paths to TLA+ specs for TypeScript formal checks.
+
+### `wire_client_dirs`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Cross-language client directories checked by the wire contract pack.
+
+### `wire_dto_types`
+
+- **Type:** `option<list<string>>`
+- **Optional:** true
+
+Cross-language DTO type names checked by the wire contract pack.

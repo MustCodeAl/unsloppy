@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use core_io::normalize_rel_path;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Metadata for a single workspace crate extracted from its `Cargo.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct CrateNode {
 pub type WorkspaceGraph = BTreeMap<String, CrateNode>;
 
 /// Coupling and instability metrics for a single workspace crate.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CrateMetrics {
     /// Crate package name.
     pub name: String,
@@ -112,29 +112,29 @@ impl DsmReport {
     /// Serializes this DSM report into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        let violations: Vec<Value> = self
-            .upper_violations
-            .iter()
-            .map(|(from, to)| json!({ "from": from, "to": to }))
-            .collect();
-        let metrics: Vec<Value> = self
-            .metrics
-            .iter()
-            .map(|m| {
-                json!({
-                    "name": m.name,
-                    "fan_in": m.fan_in,
-                    "fan_out": m.fan_out,
-                    "instability_milli": m.instability_milli,
-                })
-            })
-            .collect();
-        json!({
-            "order": self.order,
-            "matrix": self.matrix,
-            "upper_violations": violations,
-            "metrics": metrics,
-        })
+        #[derive(Serialize)]
+        struct EdgeRef<'a> {
+            from: &'a str,
+            to: &'a str,
+        }
+        #[derive(Serialize)]
+        struct DsmPayload<'a> {
+            order: &'a [String],
+            matrix: &'a [Vec<bool>],
+            upper_violations: Vec<EdgeRef<'a>>,
+            metrics: &'a [CrateMetrics],
+        }
+        let payload = DsmPayload {
+            order: &self.order,
+            matrix: &self.matrix,
+            upper_violations: self
+                .upper_violations
+                .iter()
+                .map(|(from, to)| EdgeRef { from, to })
+                .collect(),
+            metrics: &self.metrics,
+        };
+        serde_json::to_value(payload).unwrap_or(Value::Null)
     }
 }
 

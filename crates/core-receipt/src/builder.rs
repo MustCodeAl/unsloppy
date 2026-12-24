@@ -111,31 +111,31 @@ fn collect_taint_reasons(input: &ReceiptInput, degraded_steps: &[String]) -> Vec
     let mut reasons = Vec::new();
     if !input.skipped_steps.is_empty() {
         reasons.push(format!(
-            "Skipped required or optional checks ({}). Re-run `deslop gate` without `--skip` before merging.",
+            "Skipped required or optional checks ({}). Re-run `unsloppy gate` without `--skip` before merging.",
             input.skipped_steps.join(", ")
         ));
     }
     if !degraded_steps.is_empty() {
         reasons.push(format!(
-            "Missing optional verification tools caused degraded steps ({}). Install the missing tools shown by `deslop doctor` so checks actually run.",
+            "Missing optional verification tools caused degraded steps ({}). Install the missing tools shown by `unsloppy doctor` so checks actually run.",
             degraded_steps.join(", ")
         ));
     }
     if input.assumptions.waived_count > 0 {
         reasons.push(format!(
-            "{} active rule waiver(s) suppress static checks. Review .deslop/waivers.json or inline `deslop:allow` comments.",
+            "{} active rule waiver(s) suppress static checks. Review .unsloppy/waivers.json or inline `unsloppy:allow` comments.",
             input.assumptions.waived_count
         ));
     }
     if input.assumptions.expired_waivers > 0 {
         reasons.push(format!(
-            "{} rule waiver(s) have expired past their deadline. Fix the underlying finding and delete the entry from .deslop/waivers.json (or update expires_on / re-run `deslop waive`).",
+            "{} rule waiver(s) have expired past their deadline. Fix the underlying finding and delete the entry from .unsloppy/waivers.json (or update expires_on / re-run `unsloppy waive`).",
             input.assumptions.expired_waivers
         ));
     }
     if input.git_dirty == GitDirtyState::Dirty {
         reasons.push(
-            "Working tree has uncommitted edits — commit your changes and re-run `deslop gate` before relying on this receipt."
+            "Working tree has uncommitted edits — commit your changes and re-run `unsloppy gate` before relying on this receipt."
                 .to_string(),
         );
     }

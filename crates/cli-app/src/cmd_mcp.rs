@@ -1,19 +1,32 @@
-//! CLI handlers for `deslop mcp` (`serve`, `print`, `status`, `install`, `uninstall`).
+//! CLI handlers for `unsloppy mcp` (`serve`, `print`, `status`, `install`, `uninstall`)
+//! backed by the generic `mcp-dock-lib-rs` library (46 AI clients: IDEs, JetBrains, Neovim,
+//! editors, terminals, extensions, CLIs, and desktop apps).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use core_io::{Style, Tone, probe_tool, run_command_bounded};
+use core_io::{Style, Tone, probe_tool};
 use core_runner::pack::LanguagePack;
-use serde_json::{Map, Value, json};
+use mcp_dock_lib_rs::{Client, Entry, Env, Job, LaunchSpec, Scope, Status as DockStatus, Task};
+use serde_json::{Value, json};
 
 use crate::args::{
     CliOutput, McpAction, McpClientFilter, McpDryRun, McpProvider, McpScope, McpTokensaveMode,
+    all_help_pages,
 };
-use crate::cmd_mcp_config::{McpMutateOp, check_json_mcp_status, home_dir, mutate_json_config};
-use crate::help::all_help_pages;
 use crate::io_out::{write_err, write_out};
 
-pub(crate) fn handle_mcp_action(action: McpAction, packs: &[&dyn LanguagePack]) -> i32 {
+/// Whether an MCP mutation installs or removes a registration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpOp {
+    Install,
+    Uninstall,
+}
+
+pub(crate) fn handle_mcp_action(
+    action: McpAction,
+    packs: &'static [&'static dyn LanguagePack],
+) -> i32 {
     match action {
         McpAction::Serve => match mcp_server::run_stdio_server(packs, all_help_pages()) {
             Ok(()) => 0,
@@ -29,149 +42,210 @@ pub(crate) fn handle_mcp_action(action: McpAction, packs: &[&dyn LanguagePack]) 
             scope,
             dry_run,
             output,
-        } => handle_mcp_mutate(provider, scope, McpMutateOp::Install, dry_run, output),
+        } => handle_mcp_mutate(provider, scope, McpOp::Install, dry_run, output),
         McpAction::Uninstall {
             provider,
             scope,
             dry_run,
             output,
-        } => handle_mcp_mutate(provider, scope, McpMutateOp::Uninstall, dry_run, output),
+        } => handle_mcp_mutate(provider, scope, McpOp::Uninstall, dry_run, output),
     }
 }
 
+/// Quiet helper used by `unsloppy install --mcp` and `unsloppy uninstall --mcp`.
+pub(crate) fn handle_mcp_mutate_quiet(provider: McpProvider, scope: McpScope, op: McpOp) -> i32 {
+    let Ok(env) = Env::detect() else {
+        return 1;
+    };
+    let entries = unsloppy_entries(McpTokensaveMode::DeslopOnly);
+    let targets = resolve_targets(provider, &env);
+    let job = Job {
+        env: &env,
+        scope: to_dock_scope(scope),
+        dry_run: false,
+    };
+    let names = vec!["unsloppy".to_owned()];
+    let task = match op {
+        McpOp::Uninstall => Task::Uninstall { names: &names },
+        McpOp::Install => Task::Install {
+            entries: &entries,
+            force: true,
+        },
+    };
+    let reports: Vec<_> = targets
+        .into_iter()
+        .map(|client| mcp_dock_lib_rs::perform(&job, client, &task))
+        .collect();
+    mcp_dock_lib_rs::exit_code(&reports)
+}
+
 fn resolved_exe_path() -> String {
-    std::env::current_exe()
+    mcp_dock_lib_rs::registration_binary()
         .ok()
         .and_then(|p| p.to_str().map(ToString::to_string))
-        .unwrap_or_else(|| "deslop".to_string())
+        .unwrap_or_else(|| "unsloppy".to_string())
+}
+
+fn unsloppy_entries(tokensave: McpTokensaveMode) -> Vec<Entry> {
+    let mut entries = vec![Entry {
+        name: "unsloppy".to_owned(),
+        spec: LaunchSpec {
+            command: resolved_exe_path(),
+            args: vec!["mcp".to_owned()],
+            env: BTreeMap::new(),
+        },
+    }];
+    if tokensave == McpTokensaveMode::WithTokensave {
+        entries.push(Entry {
+            name: "tokensave".to_owned(),
+            spec: LaunchSpec {
+                command: "tokensave".to_owned(),
+                args: vec!["serve".to_owned()],
+                env: BTreeMap::new(),
+            },
+        });
+    }
+    entries
+}
+
+const fn to_dock_scope(scope: McpScope) -> Scope {
+    match scope {
+        McpScope::User => Scope::User,
+        McpScope::Project | McpScope::Local => Scope::Project,
+    }
+}
+
+fn resolve_targets(provider: McpProvider, env: &Env) -> Vec<Client> {
+    match provider {
+        McpProvider::Claude => vec![Client::ClaudeCode],
+        McpProvider::Codex => vec![Client::Codex],
+        McpProvider::Cursor => vec![Client::Cursor],
+        McpProvider::Antigravity => vec![Client::Antigravity],
+        McpProvider::All => Client::ALL
+            .into_iter()
+            .filter(|c| c.detected(env))
+            .collect(),
+    }
+}
+
+fn write_client_header(client: Client) {
+    let paths = match Env::detect() {
+        Ok(env) => match (client.user_path(&env), client.project_path(&env)) {
+            (Some(u), Some(p)) => format!(" ({} | {})", u.display(), p.display()),
+            (Some(u), None) => format!(" ({})", u.display()),
+            (None, Some(p)) => format!(" ({})", p.display()),
+            (None, None) => String::new(),
+        },
+        Err(_) => String::new(),
+    };
+    write_out(&format!("# {}{paths}\n", client.title()));
 }
 
 fn handle_mcp_print(client: McpClientFilter, tokensave: McpTokensaveMode) -> i32 {
-    let exe = resolved_exe_path();
-    let json_snippet = render_json_mcp_snippet(&exe, tokensave);
-    let codex_snippet = render_codex_mcp_snippet(&exe, tokensave);
-
+    let entries = unsloppy_entries(tokensave);
     match client {
         McpClientFilter::Claude => {
-            write_out("# Claude Code (.mcp.json or ~/.claude.json)\n");
-            write_out(&json_snippet);
+            write_client_header(Client::ClaudeCode);
+            write_out(&mcp_dock_lib_rs::render_snippet(
+                Client::ClaudeCode,
+                &entries,
+            ));
         }
         McpClientFilter::Cursor => {
-            write_out("# Cursor (.cursor/mcp.json or ~/.cursor/mcp.json)\n");
-            write_out(&json_snippet);
+            write_client_header(Client::Cursor);
+            write_out(&mcp_dock_lib_rs::render_snippet(Client::Cursor, &entries));
         }
         McpClientFilter::Antigravity => {
-            write_out(
-                "# Google Antigravity (~/.gemini/config/mcp_config.json global or .agents/mcp_config.json workspace)\n",
-            );
-            write_out(&json_snippet);
+            write_client_header(Client::Antigravity);
+            write_out(&mcp_dock_lib_rs::render_snippet(
+                Client::Antigravity,
+                &entries,
+            ));
         }
         McpClientFilter::Codex => {
-            write_out("# OpenAI Codex (~/.codex/config.toml)\n");
-            write_out(&codex_snippet);
+            write_client_header(Client::Codex);
+            write_out(&mcp_dock_lib_rs::render_snippet(Client::Codex, &entries));
         }
         McpClientFilter::All => {
-            write_out(
-                "# Claude Code (.mcp.json) / Cursor (.cursor/mcp.json) / Google Antigravity (~/.gemini/config/mcp_config.json or .agents/mcp_config.json)\n",
-            );
-            write_out(&json_snippet);
-            write_out("\n# OpenAI Codex (~/.codex/config.toml)\n");
-            write_out(&codex_snippet);
+            for target in [
+                Client::Antigravity,
+                Client::ClaudeCode,
+                Client::Codex,
+                Client::Cursor,
+                Client::Jetbrains,
+                Client::McphubNvim,
+                Client::Raycast,
+                Client::Vscode,
+                Client::Windsurf,
+                Client::Zed,
+            ] {
+                write_client_header(target);
+                write_out(&mcp_dock_lib_rs::render_snippet(target, &entries));
+                write_out("\n");
+            }
         }
     }
     0
 }
 
-fn render_json_mcp_snippet(exe: &str, tokensave: McpTokensaveMode) -> String {
-    let mut servers = Map::new();
-    servers.insert(
-        "deslop".to_string(),
-        json!({
-            "type": "stdio",
-            "command": exe,
-            "args": ["mcp"],
-        }),
-    );
-    if tokensave == McpTokensaveMode::WithTokensave {
-        servers.insert(
-            "tokensave".to_string(),
-            json!({
-                "type": "stdio",
-                "command": "tokensave",
-                "args": ["serve"],
-            }),
-        );
-    }
-    let doc = json!({ "mcpServers": Value::Object(servers) });
-    format!("{doc:#}\n")
-}
-
-fn render_codex_mcp_snippet(exe: &str, tokensave: McpTokensaveMode) -> String {
-    let mut out = format!("[mcp_servers.deslop]\ncommand = \"{exe}\"\nargs = [\"mcp\"]\n");
-    if tokensave == McpTokensaveMode::WithTokensave {
-        out.push_str("\n[mcp_servers.tokensave]\ncommand = \"tokensave\"\nargs = [\"serve\"]\n");
-    }
-    out
-}
-
 fn handle_mcp_status(output: CliOutput) -> i32 {
     let cwd = Path::new(".");
     let style = Style::stdout();
-    let cli_providers = [
-        ("claude", &["mcp", "get", "deslop"][..]),
-        ("codex", &["mcp", "get", "deslop"][..]),
-    ];
+    let entries = unsloppy_entries(McpTokensaveMode::DeslopOnly);
     let mut rows = Vec::new();
     let mut text = style.section("MCP Registration Status");
 
-    for (cli, args) in cli_providers {
-        let installed = probe_tool(cli, "--version", cwd).is_some();
-        let (state, detail) = if !installed {
-            ("cli-missing", format!("`{cli}` CLI not found on PATH"))
-        } else {
-            match run_command_bounded(cli, args, cwd, 5_000) {
-                Ok(out) if out.exit_code == Some(0) => {
-                    ("registered", "deslop MCP server is registered".to_string())
-                }
-                Ok(_) => (
-                    "not-registered",
-                    format!("not registered (run `deslop mcp install --provider {cli}`)"),
-                ),
-                Err(err) => ("error", err),
+    match Env::detect() {
+        Ok(env) => {
+            let job = Job {
+                env: &env,
+                scope: Scope::User,
+                dry_run: true,
+            };
+            let detected: Vec<Client> = Client::ALL
+                .into_iter()
+                .filter(|c| c.detected(&env))
+                .collect();
+            for status in mcp_dock_lib_rs::inspect_all(&job, &detected, &entries) {
+                let (state, detail) = if let Some(err) = status.error {
+                    ("error", err)
+                } else if let Some(entry) = status.entries.first() {
+                    match entry.state {
+                        mcp_dock_lib_rs::EntryState::Registered => (
+                            "registered",
+                            status.config_path.map_or_else(
+                                || "configured".to_owned(),
+                                |p| p.display().to_string(),
+                            ),
+                        ),
+                        mcp_dock_lib_rs::EntryState::Drifted => (
+                            "drifted",
+                            format!(
+                                "entry differs from current binary (run `unsloppy mcp install --provider {}`)",
+                                status.id
+                            ),
+                        ),
+                        mcp_dock_lib_rs::EntryState::NotRegistered => {
+                            ("not-registered", "not registered".to_owned())
+                        }
+                    }
+                } else {
+                    ("unknown", String::new())
+                };
+                push_status_row(&mut text, &mut rows, style, status.id, state, &detail);
             }
-        };
-        push_status_row(&mut text, &mut rows, style, cli, state, &detail);
+        }
+        Err(err) => {
+            push_status_row(
+                &mut text,
+                &mut rows,
+                style,
+                "mcp-dock-lib-rs",
+                "error",
+                &err.to_string(),
+            );
+        }
     }
-
-    let (cur_state, cur_detail) = check_json_mcp_status(
-        "cursor",
-        &cwd.join(".cursor/mcp.json"),
-        home_dir().map(|h| h.join(".cursor/mcp.json")).as_deref(),
-    );
-    push_status_row(
-        &mut text,
-        &mut rows,
-        style,
-        "cursor",
-        cur_state,
-        &cur_detail,
-    );
-
-    let (agy_state, agy_detail) = check_json_mcp_status(
-        "antigravity",
-        &cwd.join(".agents/mcp_config.json"),
-        home_dir()
-            .map(|h| h.join(".gemini/config/mcp_config.json"))
-            .as_deref(),
-    );
-    push_status_row(
-        &mut text,
-        &mut rows,
-        style,
-        "antigravity",
-        agy_state,
-        &agy_detail,
-    );
 
     let (ts_state, ts_detail) = check_tokensave_status(cwd);
     push_status_row(
@@ -202,12 +276,14 @@ fn push_status_row(
 ) {
     let badge = match state {
         "registered" | "ready" => style.paint(Tone::GreenBold, &format!("{state:<14}")),
-        "not-registered" | "unindexed" => style.paint(Tone::Yellow, &format!("{state:<14}")),
+        "not-registered" | "unindexed" | "drifted" => {
+            style.paint(Tone::Yellow, &format!("{state:<14}"))
+        }
         "error" => style.paint(Tone::RedBold, &format!("{state:<14}")),
         _ => style.paint(Tone::Dim, &format!("{state:<14}")),
     };
     text.push_str(&format!(
-        "  {:<12} {badge}  {}\n",
+        "  {:<16} {badge}  {}\n",
         style.paint(Tone::Bold, provider),
         style.paint(Tone::Dim, detail)
     ));
@@ -239,51 +315,70 @@ fn check_tokensave_status(cwd: &Path) -> (&'static str, String) {
 fn handle_mcp_mutate(
     provider: McpProvider,
     scope: McpScope,
-    op: McpMutateOp,
+    op: McpOp,
     dry_run: McpDryRun,
     output: CliOutput,
 ) -> i32 {
-    let exe = resolved_exe_path();
-    let cwd = Path::new(".");
-    let style = Style::stdout();
-    let targets: &[&str] = match provider {
-        McpProvider::Claude => &["claude"],
-        McpProvider::Codex => &["codex"],
-        McpProvider::Cursor => &["cursor"],
-        McpProvider::Antigravity => &["antigravity"],
-        McpProvider::All => &["claude", "codex", "cursor", "antigravity"],
-    };
-
-    let mut results = Vec::new();
-    let mut any_error = false;
-    let mut text = String::new();
-
-    for &target in targets {
-        let (status, rendered_cmd, detail, errored) = match target {
-            "antigravity" => mutate_json_config(
-                &exe,
-                cwd,
-                scope,
-                op,
-                dry_run,
-                ".gemini/config/mcp_config.json",
-                ".agents/mcp_config.json",
-            ),
-            "cursor" => mutate_json_config(
-                &exe,
-                cwd,
-                scope,
-                op,
-                dry_run,
-                ".cursor/mcp.json",
-                ".cursor/mcp.json",
-            ),
-            _ => mutate_cli_provider(target, &exe, cwd, scope, op, dry_run),
-        };
-        if errored {
-            any_error = true;
+    let env = match Env::detect() {
+        Ok(env) => env,
+        Err(err) => {
+            write_err(&format!("MCP environment error: {err}\n"));
+            return 1;
         }
-        let badge = match status {
+    };
+    let entries = unsloppy_entries(McpTokensaveMode::DeslopOnly);
+    let targets = resolve_targets(provider, &env);
+    let job = Job {
+        env: &env,
+        scope: to_dock_scope(scope),
+        dry_run: dry_run == McpDryRun::DryRun,
+    };
+    let names = vec!["unsloppy".to_owned()];
+    let task = match op {
+        McpOp::Uninstall => Task::Uninstall { names: &names },
+        McpOp::Install => Task::Install {
+            entries: &entries,
+            force: true,
+        },
+    };
+    let style = Style::stdout();
+    let mut results = Vec::new();
+    let mut text = String::new();
+    let mut reports = Vec::with_capacity(targets.len());
+
+    for client in targets {
+        let report = mcp_dock_lib_rs::perform(&job, client, &task);
+        let (status_label, detail) = if let Some(problem) = &report.problem {
+            match problem {
+                mcp_dock_lib_rs::Problem::Refused { reason, .. } => ("skipped", reason.clone()),
+                mcp_dock_lib_rs::Problem::Failed(reason) => ("failed", reason.clone()),
+            }
+        } else if let Some(entry) = report.entries.first() {
+            let word = match entry.status {
+                DockStatus::Added => "added",
+                DockStatus::Replaced => "replaced",
+                DockStatus::Unchanged => "unchanged",
+                DockStatus::Conflict => "conflict",
+                DockStatus::Removed => "removed",
+                DockStatus::Absent => "absent",
+            };
+            let loc = if report.location.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{word} ({})", report.location)
+            };
+            (
+                if dry_run == McpDryRun::DryRun {
+                    "dry-run"
+                } else {
+                    "ok"
+                },
+                loc,
+            )
+        } else {
+            ("ok", report.location.clone())
+        };
+        let badge = match status_label {
             "ok" => style.paint(Tone::GreenBold, "[ok]"),
             "dry-run" => style.paint(Tone::CyanBold, "[dry-run]"),
             "skipped" => style.paint(Tone::Yellow, "[skipped]"),
@@ -291,14 +386,19 @@ fn handle_mcp_mutate(
         };
         text.push_str(&format!(
             "{badge} {}: {detail}\n",
-            style.paint(Tone::Bold, target)
+            style.paint(Tone::Bold, report.client.id())
         ));
+        for warn in &report.warnings {
+            text.push_str(&format!("      note: {warn}\n"));
+        }
         results.push(json!({
-            "provider": target,
-            "status": status,
-            "command": rendered_cmd,
+            "provider": report.client.id(),
+            "status": status_label,
+            "location": report.location,
             "detail": detail,
+            "warnings": report.warnings,
         }));
+        reports.push(report);
     }
 
     if output == CliOutput::Json {
@@ -310,73 +410,5 @@ fn handle_mcp_mutate(
     } else {
         write_out(&text);
     }
-    if any_error { 1 } else { 0 }
-}
-
-fn mutate_cli_provider(
-    cli: &str,
-    exe: &str,
-    cwd: &Path,
-    scope: McpScope,
-    op: McpMutateOp,
-    dry_run: McpDryRun,
-) -> (&'static str, String, String, bool) {
-    let cmd_args: Vec<String> = match (cli, op) {
-        ("claude", McpMutateOp::Install) => vec![
-            "mcp".to_string(),
-            "add".to_string(),
-            "--scope".to_string(),
-            scope.as_str().to_string(),
-            "deslop".to_string(),
-            "--".to_string(),
-            exe.to_string(),
-            "mcp".to_string(),
-        ],
-        ("claude", McpMutateOp::Uninstall) => vec![
-            "mcp".to_string(),
-            "remove".to_string(),
-            "--scope".to_string(),
-            scope.as_str().to_string(),
-            "deslop".to_string(),
-        ],
-        ("codex", McpMutateOp::Install) => vec![
-            "mcp".to_string(),
-            "add".to_string(),
-            "deslop".to_string(),
-            "--".to_string(),
-            exe.to_string(),
-            "mcp".to_string(),
-        ],
-        _ => vec![
-            "mcp".to_string(),
-            "remove".to_string(),
-            "deslop".to_string(),
-        ],
-    };
-    let rendered_cmd = format!("{cli} {}", cmd_args.join(" "));
-    if dry_run == McpDryRun::DryRun {
-        return ("dry-run", rendered_cmd.clone(), rendered_cmd, false);
-    }
-    if probe_tool(cli, "--version", cwd).is_none() {
-        return (
-            "skipped",
-            rendered_cmd.clone(),
-            format!("`{cli}` CLI not found on PATH (command would be: `{rendered_cmd}`)"),
-            false,
-        );
-    }
-    let refs: Vec<&str> = cmd_args.iter().map(String::as_str).collect();
-    match run_command_bounded(cli, &refs, cwd, 10_000) {
-        Ok(out) if out.exit_code == Some(0) => ("ok", rendered_cmd.clone(), rendered_cmd, false),
-        Ok(out) => {
-            let msg = out.stderr.trim();
-            let detail = if msg.is_empty() {
-                format!("`{rendered_cmd}` exited with {:?}", out.exit_code)
-            } else {
-                msg.to_string()
-            };
-            ("failed", rendered_cmd, detail, true)
-        }
-        Err(err) => ("failed", rendered_cmd, err, true),
-    }
+    mcp_dock_lib_rs::exit_code(&reports)
 }

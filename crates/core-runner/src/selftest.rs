@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use core_contract::types::{Lang, RuleProbe};
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::pack::LanguagePack;
 use crate::runner::{CheckOptions, run_check};
@@ -27,7 +28,7 @@ pub enum SelftestKeepMode {
 }
 
 /// Complete report returned by `run_selftest`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SelftestReport {
     /// True only when every planted row achieved `SelftestOutcome::Caught`.
     pub passed: bool,
@@ -38,6 +39,7 @@ pub struct SelftestReport {
     /// Number of scenarios that missed or false-fired.
     pub failed: usize,
     /// Preserved scratch path when `SelftestKeepMode::Keep` was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub scratch_dir: Option<String>,
     /// Detailed per-scenario results.
     pub rows: Vec<SelftestRow>,
@@ -47,36 +49,14 @@ impl SelftestReport {
     /// Serializes this `selftest` report into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        let rows: Vec<Value> = self
-            .rows
-            .iter()
-            .map(|r| {
-                json!({
-                    "id": r.id,
-                    "lang": r.lang,
-                    "expected_check": r.expected_check,
-                    "outcome": r.outcome.as_str(),
-                    "detail": r.detail,
-                })
-            })
-            .collect();
-        let mut obj = Map::new();
-        obj.insert("passed".to_string(), json!(self.passed));
-        obj.insert("total".to_string(), json!(self.total));
-        obj.insert("caught".to_string(), json!(self.caught));
-        obj.insert("failed".to_string(), json!(self.failed));
-        if let Some(ref dir) = self.scratch_dir {
-            obj.insert("scratch_dir".to_string(), json!(dir));
-        }
-        obj.insert("rows".to_string(), Value::Array(rows));
-        Value::Object(obj)
+        serde_json::to_value(self).unwrap_or(Value::Null)
     }
 
     /// Renders this `selftest` report as human-readable terminal text.
     #[must_use]
     pub fn render_human(&self) -> String {
         let mut out = format!(
-            "=== deslop selftest: {} ({}/{} caught, {} failed) ===\n",
+            "=== unsloppy selftest: {} ({}/{} caught, {} failed) ===\n",
             if self.passed { "PASS" } else { "FAIL" },
             self.caught,
             self.total,

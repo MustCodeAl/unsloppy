@@ -63,6 +63,9 @@ impl LanguagePack for TypeScriptPack {
         if let Some(node) = probe_tool("node", "--version", root) {
             tools.insert("node".to_string(), node);
         }
+        if let Some(deslop_please) = probe_tool("deslop-please", "--version", root) {
+            tools.insert("deslop-please".to_string(), deslop_please);
+        }
         if tla::repo_has_tla_specs(root)
             && let Some((_bin, ver)) = tla::resolve_tla_binary_in_workspace(root)
         {

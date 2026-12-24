@@ -84,7 +84,13 @@ pub fn record_project_waiver(
     waivers.push(entry.clone());
 
     let serialized = serialize_waivers(&waivers);
-    let target = root.join(".deslop/waivers.json");
+    let target = if root.join(".deslop/waivers.json").is_file()
+        && !root.join(".unsloppy/waivers.json").is_file()
+    {
+        root.join(".deslop/waivers.json")
+    } else {
+        root.join(".unsloppy/waivers.json")
+    };
     atomic_write(&target, serialized.as_bytes()).map_err(|err| {
         format!(
             "Failed to write '{}': {err}. Check directory permissions.",
@@ -125,7 +131,7 @@ pub fn apply_waivers(
                 lang: Lang::Agnostic,
                 layer: Layer::StaticD0,
                 severity: Severity::Error,
-                file: w.file.clone().unwrap_or_else(|| ".deslop/waivers.json".to_string()),
+                file: w.file.clone().unwrap_or_else(|| ".unsloppy/waivers.json".to_string()),
                 line: 1,
                 what: format!(
                     "Waiver for rule '{}' expired on {exp_date} (today is {today_ymd}).",
@@ -133,7 +139,7 @@ pub fn apply_waivers(
                 ),
                 why: "Expired waivers hide debt past its agreed deadline instead of forcing resolution or explicit renewal.".to_string(),
                 fix: format!(
-                    "Fix the underlying '{}' issue and delete the expired entry from .deslop/waivers.json, or update its `expires_on` date (YYYY-MM-DD) in .deslop/waivers.json with a concrete justification.",
+                    "Fix the underlying '{}' issue and delete the expired entry from .unsloppy/waivers.json, or update its `expires_on` date (YYYY-MM-DD) in .unsloppy/waivers.json with a concrete justification.",
                     w.rule
                 ),
                 snippet: format!("waiver rule={} expires_on={exp_date}", w.rule),
@@ -207,11 +213,11 @@ pub fn apply_waivers(
                 lang: Lang::Agnostic,
                 layer: Layer::StaticD0,
                 severity: Severity::Warning,
-                file: ".deslop/waivers.json".to_string(),
+                file: ".unsloppy/waivers.json".to_string(),
                 line: 1,
                 what: detail,
                 why: "Stale waivers clutter review receipts and can accidentally hide unrelated future issues if a file path is recreated.".to_string(),
-                fix: "Remove this unused waiver entry from .deslop/waivers.json.".to_string(),
+                fix: "Remove this unused waiver entry from .unsloppy/waivers.json.".to_string(),
                 snippet: format!("waiver rule={} file={}", w.rule, w.file.as_deref().unwrap_or("*")),
             });
         }

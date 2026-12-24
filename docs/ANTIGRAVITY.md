@@ -113,29 +113,29 @@ This writes a named `"deslop-guard"` hook group with `SessionStart`, `PostToolUs
 
 ## 5. Subagents, Swarms (`/swarm`) & Dynamic Workflows (`/run-workflow`)
 
-- **Generate offline context once**: Run `deslop ai crate-context --write` so `.deslop/crate-context.md` captures edition, MSRV, pinned toolchain, workspace lints, enforced `crate_order`, internal crate edges, enabled dependency features, and ecosystem guides. The `SessionStart` hook surfaces it automatically.
-- **Keep parallel workers read-only for receipts**: Swarm and workflow workers should call `deslop_check`, `deslop_dsm`, `deslop_deps`, and `deslop_crate_context` (or delegate to `deslop-verifier`) instead of writing `.deslop/receipt.json` concurrently.
-- **Run the final build gate once in the orchestrator**: After parallel edits merge, run `deslop gate --phase post-build --strict --receipt .deslop/receipt.json` once and inspect the receipt.
+- **Generate offline context once**: Run `unsloppy ai crate-context --write` so `.unsloppy/crate-context.md` captures edition, MSRV, pinned toolchain, workspace lints, enforced `crate_order`, internal crate edges, enabled dependency features, and ecosystem guides. The `SessionStart` hook surfaces it automatically.
+- **Keep parallel workers read-only for receipts**: Swarm and workflow workers should call `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, and `unsloppy_crate_context` (or delegate to `deslop-verifier`) instead of writing `.unsloppy/receipt.json` concurrently.
+- **Run the final build gate once in the orchestrator**: After parallel edits merge, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once and inspect the receipt.
 - **Avoid Rust build lock contention**: In multi-worktree swarms, use `mr-boxington` (`mbx`) so workers share cached artifacts safely.
 
 ## 6. Recommended Policy Allowlist
 
-All 14 `deslop` MCP tools (`deslop_doctor`, `deslop_check`, `deslop_gate`, `deslop_inspect`, `deslop_deps`, `deslop_ai_sync`, `deslop_review_copy`, `deslop_selftest`, `deslop_crate_context`, `deslop_dsm`, `deslop_timings`, `deslop_rules`, `deslop_init`, `deslop_hooks_install`) keep waivers strictly human-only via the `deslop waive` CLI.
+All 14 `unsloppy` MCP tools (`unsloppy_doctor`, `unsloppy_check`, `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_deps`, `unsloppy_ai_sync`, `unsloppy_review_copy`, `unsloppy_selftest`, `unsloppy_crate_context`, `unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`, `unsloppy_hooks_install`) keep waivers strictly human-only via the `unsloppy waive` CLI.
 
-In Antigravity permission settings, allowlist `deslop` using Antigravity's `mcp(...)` syntax:
+In Antigravity permission settings, allowlist `unsloppy` using Antigravity's `mcp(...)` syntax:
 
-- Allow all `deslop` verification tools: `mcp(deslop/*)`
-- Allow specific fast read-only checks only: `mcp(deslop/deslop_check)`, `mcp(deslop/deslop_dsm)`, `mcp(deslop/deslop_doctor)`, `mcp(deslop/deslop_crate_context)`
+- Allow all `unsloppy` verification tools: `mcp(unsloppy/*)`
+- Allow specific fast read-only checks only: `mcp(unsloppy/unsloppy_check)`, `mcp(unsloppy/unsloppy_dsm)`, `mcp(unsloppy/unsloppy_doctor)`, `mcp(unsloppy/unsloppy_crate_context)`
 - If paired with `tokensave`: `mcp(tokensave/*)`
 
-## 7. Pairing Antigravity with `tokensave` + `anti-slop` + `deslop`
+## 7. Pairing Antigravity with `tokensave` + `anti-slop` + `unsloppy`
 
-Install `anti-slop` directly as an Antigravity plugin alongside `deslop`:
+Install `anti-slop` directly as an Antigravity plugin alongside `unsloppy`:
 
 ```bash
 agy plugin install https://github.com/miqdadbadjuber/anti-slop
 ```
 
 1. **`tokensave`** answers *"Where is this symbol defined, who calls it, and what is its schema?"* using the local `.tokensave/` semantic graph instead of grepping large files into context.
-2. **`deslop`** answers *"Did my edit introduce slop, violate crate/module layering, break tests, or taint the verification receipt?"* via `deslop_check`, `deslop_dsm`, `deslop_gate`, and `deslop_inspect`.
+2. **`unsloppy`** answers *"Did my edit introduce slop, violate crate/module layering, break tests, or taint the verification receipt?"* via `unsloppy_check`, `unsloppy_dsm`, `unsloppy_gate`, and `unsloppy_inspect`.
 3. **`anti-slop`** (paired with `DESIGN.md`) filters out generic AI UI patterns, nested boxes, placebo controls, hype copy, accessibility regressions, and noisy code comments via its Delivery Gate.

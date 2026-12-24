@@ -43,12 +43,19 @@ pub(crate) fn handle_inspect(
         return if result.regressed { 2 } else { 0 };
     }
 
-    let path = root.join(receipt_rel);
+    let path = if receipt_rel == Path::new(".unsloppy/receipt.json")
+        && !root.join(receipt_rel).is_file()
+        && root.join(".deslop/receipt.json").is_file()
+    {
+        root.join(".deslop/receipt.json")
+    } else {
+        root.join(receipt_rel)
+    };
     let raw = match fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
             write_err(&format!(
-                "Could not read receipt '{}': {e}. Run `deslop gate --receipt` first.\n",
+                "Could not read receipt '{}': {e}. Run `unsloppy gate --receipt` first.\n",
                 path.display()
             ));
             return 1;
@@ -58,7 +65,7 @@ pub(crate) fn handle_inspect(
         Ok(r) => r,
         Err(e) => {
             write_err(&format!(
-                "Malformed receipt: {e} Generate a valid receipt with `deslop gate --receipt <path>`.\n"
+                "Malformed receipt: {e} Generate a valid receipt with `unsloppy gate --receipt <path>`.\n"
             ));
             return 1;
         }
@@ -77,13 +84,13 @@ fn read_receipt(
 ) -> Result<core_contract::types::VerificationReceipt, String> {
     let raw = fs::read_to_string(path).map_err(|e| {
         format!(
-            "Could not read {label} '{}': {e}. Generate a valid receipt with `deslop gate --receipt <path>`.\n",
+            "Could not read {label} '{}': {e}. Generate a valid receipt with `unsloppy gate --receipt <path>`.\n",
             path.display()
         )
     })?;
     receipt_from_json(&raw).map_err(|e| {
         format!(
-            "Invalid {label}: {e} Generate a valid receipt with `deslop gate --receipt <path>`.\n"
+            "Invalid {label}: {e} Generate a valid receipt with `unsloppy gate --receipt <path>`.\n"
         )
     })
 }
@@ -101,7 +108,7 @@ pub(crate) fn handle_waive(
     let known_pack = packs.iter().any(|p| p.rules().iter().any(|r| r.id == rule));
     if !known_core && !known_pack {
         write_err(&format!(
-            "Unknown rule '{rule}'. Run `deslop check` to see exact rule IDs emitted for your codebase.\n"
+            "Unknown rule '{rule}'. Run `unsloppy check` to see exact rule IDs emitted for your codebase.\n"
         ));
         return 1;
     }
@@ -113,7 +120,7 @@ pub(crate) fn handle_waive(
                 write_out(&format!("{val:#}\n"));
             } else {
                 write_out(&format!(
-                    "Recorded waiver for '{}' in .deslop/waivers.json.\nNote: active waivers mark verification receipts TAINTED until resolved.\n",
+                    "Recorded waiver for '{}' in .unsloppy/waivers.json.\nNote: active waivers mark verification receipts TAINTED until resolved.\n",
                     entry.rule
                 ));
             }

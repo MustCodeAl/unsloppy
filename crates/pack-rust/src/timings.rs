@@ -6,12 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use core_io::run_command_bounded;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::deps::analyze_cargo_lock;
 
 /// Slow build unit extracted from `cargo-timing*.html`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TimingUnit {
     /// Crate/package name.
     pub name: String,
@@ -24,7 +25,7 @@ pub struct TimingUnit {
 }
 
 /// Ranked report of the slowest compiled units.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TimingsReport {
     /// HTML timing file path parsed.
     pub source_file: String,
@@ -36,22 +37,7 @@ impl TimingsReport {
     /// Serializes this timing report into a typed JSON object.
     #[must_use]
     pub fn into_json_value(self) -> Value {
-        let units: Vec<Value> = self
-            .slowest_units
-            .into_iter()
-            .map(|u| {
-                json!({
-                    "name": u.name,
-                    "target": u.target,
-                    "duration_ms": u.duration_ms,
-                    "is_duplicate_in_lock": u.is_duplicate_in_lock,
-                })
-            })
-            .collect();
-        json!({
-            "source_file": self.source_file,
-            "slowest_units": units,
-        })
+        serde_json::to_value(self).unwrap_or(Value::Null)
     }
 
     /// Formats a human-readable summary of the slowest build units.

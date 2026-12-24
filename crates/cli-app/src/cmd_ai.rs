@@ -8,8 +8,7 @@ use ai_harness::sync::{SyncMode, sync_harnesses};
 use pack_rust::crate_context::{build_crate_context, inspect_crate_surface, write_crate_context};
 use serde_json::json;
 
-use crate::args::{CliOutput, CrateContextMode};
-use crate::help::all_help_pages;
+use crate::args::{CliOutput, CrateContextMode, all_help_pages};
 use crate::io_out::{write_err, write_out};
 
 pub(crate) fn handle_ai_sync(out_dir: &Path, mode: SyncMode, output: CliOutput) -> i32 {
@@ -29,7 +28,7 @@ pub(crate) fn handle_ai_sync(out_dir: &Path, mode: SyncMode, output: CliOutput) 
                     for d in &rep.drifted {
                         write_out(&format!("  - {d}\n"));
                     }
-                    write_out("Run `deslop ai sync` to regenerate them cleanly.\n");
+                    write_out("Run `unsloppy ai sync` to regenerate them cleanly.\n");
                 }
             } else {
                 write_out(&format!(
@@ -49,8 +48,9 @@ pub(crate) fn handle_ai_sync(out_dir: &Path, mode: SyncMode, output: CliOutput) 
 }
 
 pub(crate) fn handle_ai_review_copy(output: CliOutput) -> i32 {
+    let helps = all_help_pages();
     let packet = build_copy_review_packet(
-        all_help_pages(),
+        &helps,
         &[
             core_scanner::rules::CORE_RULES,
             pack_rust::rules_catalog::RUST_RULES,

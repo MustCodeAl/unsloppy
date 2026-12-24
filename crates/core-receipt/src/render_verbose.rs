@@ -1,4 +1,4 @@
-//! Full per-finding verbose terminal renderer for `deslop check -v` / `--verbose`.
+//! Full per-finding verbose terminal renderer for `unsloppy check -v` / `--verbose`.
 
 use core_contract::types::{Finding, Severity};
 use core_io::{Style, Tone, sanitize_terminal_text};
@@ -96,9 +96,10 @@ fn render_verbose_finding(out: &mut String, style: Style, f: &Finding, indent: &
     ));
     if !f.snippet.trim().is_empty() {
         out.push_str(&format!(
-            "{indent}    {} {}\n",
+            "{indent}    {} {} {}\n",
             style.paint(Tone::Dim, "Code:"),
-            style.paint(Tone::Dim, &sanitize_terminal_text(f.snippet.trim()))
+            style.paint(Tone::Dim, &format!("{:>4} │", f.line)),
+            style.paint(Tone::Cyan, &sanitize_terminal_text(f.snippet.trim()))
         ));
     }
 }

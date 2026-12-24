@@ -1,10 +1,10 @@
 {
-  "agents": "./agents/",
-  "description": "Lean static checks, architectural layering, and honest verification receipts for Rust, Go, and TypeScript.",
-  "displayName": "deslop",
-  "hooks": "./.cursor/hooks.json",
+  "name": "unsloppy",
+  "version": "0.6.0",
+  "description": "Lean static checks, BeautifulRust + API guidelines, multi-language companion orchestration, and honest verification receipts for Rust, Go, and TypeScript.",
+  "license": "MIT",
   "keywords": [
-    "deslop",
+    "unsloppy",
     "rust",
     "go",
     "typescript",
@@ -13,9 +13,9 @@
     "mcp",
     "receipts"
   ],
-  "license": "MIT",
-  "mcpServers": "./.mcp.json",
-  "name": "deslop",
+  "displayName": "unsloppy",
   "skills": "./skills/",
-  "version": "0.5.0"
+  "agents": "./agents/",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./.cursor/hooks.json"
 }

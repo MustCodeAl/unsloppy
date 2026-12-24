@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use core_io::atomic_write;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 /// Target client(s) for verification hook installation.
@@ -62,7 +63,7 @@ pub enum HookMode {
 }
 
 /// Action taken (or planned) for a single client hook file.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HookAction {
     /// Target client identifier.
     pub provider: String,
@@ -75,7 +76,7 @@ pub struct HookAction {
 }
 
 /// Structured report returned by `install_hooks`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HookInstallReport {
     /// True when no files were written to disk.
     pub dry_run: bool,
@@ -87,31 +88,16 @@ impl HookInstallReport {
     /// Serializes this report into a JSON value for CLI and MCP responses.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        let rows: Vec<Value> = self
-            .actions
-            .iter()
-            .map(|a| {
-                json!({
-                    "provider": a.provider,
-                    "path": a.path,
-                    "status": a.status,
-                    "detail": a.detail,
-                })
-            })
-            .collect();
-        json!({
-            "dry_run": self.dry_run,
-            "actions": rows,
-        })
+        serde_json::to_value(self).unwrap_or(Value::Null)
     }
 
     /// Renders a concise human-readable summary of installed or planned hooks.
     #[must_use]
     pub fn render_human(&self) -> String {
         let mut out = if self.dry_run {
-            "=== deslop hooks (dry-run preview) ===\n".to_string()
+            "=== unsloppy hooks (dry-run preview) ===\n".to_string()
         } else {
-            "=== deslop hooks installed ===\n".to_string()
+            "=== unsloppy hooks installed ===\n".to_string()
         };
         for action in &self.actions {
             out.push_str(&format!(
@@ -123,7 +109,7 @@ impl HookInstallReport {
     }
 }
 
-/// Installs or previews `deslop` verification hooks for the selected client(s).
+/// Installs or previews `unsloppy` verification hooks for the selected client(s).
 ///
 /// # Errors
 /// Returns a descriptive error if an existing JSON config cannot be parsed or if writing fails.
@@ -152,7 +138,7 @@ pub fn install_hooks(
                 "claude",
                 ".claude/settings.json",
                 claude_hooks_patch(),
-                "PostToolUse + SubagentStop + Stop -> deslop check --changed",
+                "PostToolUse + SubagentStop + Stop -> unsloppy check --changed",
                 mode,
             )?,
             HookProvider::Codex => install_json_hook(
@@ -160,7 +146,7 @@ pub fn install_hooks(
                 "codex",
                 ".codex/hooks.json",
                 codex_hooks_patch(),
-                "after_file_edit + on_stop -> deslop check --changed",
+                "after_file_edit + on_stop -> unsloppy check --changed",
                 mode,
             )?,
             HookProvider::Cursor => install_json_hook(
@@ -168,7 +154,7 @@ pub fn install_hooks(
                 "cursor",
                 ".cursor/hooks.json",
                 cursor_hooks_patch(),
-                "afterFileEdit + stop -> deslop check --changed",
+                "afterFileEdit + stop -> unsloppy check --changed",
                 mode,
             )?,
             HookProvider::Antigravity => install_json_hook(
@@ -176,7 +162,7 @@ pub fn install_hooks(
                 "antigravity",
                 ".agents/hooks.json",
                 antigravity_hooks_patch(),
-                "deslop-guard: SessionStart + PostToolUse + Stop -> deslop check --changed --strict",
+                "unsloppy-guard: SessionStart + PostToolUse + Stop -> unsloppy check --changed --strict",
                 mode,
             )?,
             HookProvider::Git => install_git_pre_commit(root, mode)?,
@@ -215,7 +201,7 @@ fn install_json_hook(
     let mut merged = match &existing_raw {
         Some(raw) if !raw.trim().is_empty() => serde_json::from_str::<Value>(raw).map_err(|err| {
             format!(
-                "Existing hook file '{}' is not valid JSON ({err}); fix it before running `deslop ai hooks install`.",
+                "Existing hook file '{}' is not valid JSON ({err}); fix it before running `unsloppy ai hooks install`.",
                 full.display()
             )
         })?,
@@ -271,12 +257,15 @@ fn install_git_pre_commit(root: &Path, mode: HookMode) -> Result<HookAction, Str
 
     let full = root.join(rel_path);
     let existed = full.is_file();
-    if existed && fs::read_to_string(&full).is_ok_and(|raw| raw.contains("deslop check")) {
+    if existed
+        && fs::read_to_string(&full)
+            .is_ok_and(|raw| raw.contains("unsloppy check") || raw.contains("deslop check"))
+    {
         return Ok(HookAction {
             provider: "git".to_string(),
             path: rel_path.to_string(),
             status: "unchanged".to_string(),
-            detail: "Git pre-commit hook already invokes `deslop check`.".to_string(),
+            detail: "Git pre-commit hook already invokes `unsloppy check`.".to_string(),
         });
     }
 
@@ -285,7 +274,7 @@ fn install_git_pre_commit(root: &Path, mode: HookMode) -> Result<HookAction, Str
             provider: "git".to_string(),
             path: rel_path.to_string(),
             status: "planned".to_string(),
-            detail: "pre-commit -> deslop check --changed --strict".to_string(),
+            detail: "pre-commit -> unsloppy check --changed --strict".to_string(),
         });
     }
 
@@ -297,9 +286,9 @@ fn install_git_pre_commit(root: &Path, mode: HookMode) -> Result<HookAction, Str
             )
         })?;
         let sep = if existing.ends_with('\n') { "" } else { "\n" };
-        format!("{existing}{sep}deslop check --changed --strict\n")
+        format!("{existing}{sep}unsloppy check --changed --strict\n")
     } else {
-        "#!/usr/bin/env sh\nset -e\ndeslop check --changed --strict\n".to_string()
+        "#!/usr/bin/env sh\nset -e\nunsloppy check --changed --strict\n".to_string()
     };
     atomic_write(&full, script.as_bytes()).map_err(|err| {
         format!(
@@ -323,7 +312,7 @@ fn install_git_pre_commit(root: &Path, mode: HookMode) -> Result<HookAction, Str
         provider: "git".to_string(),
         path: rel_path.to_string(),
         status: if existed { "updated" } else { "created" }.to_string(),
-        detail: "pre-commit -> deslop check --changed --strict".to_string(),
+        detail: "pre-commit -> unsloppy check --changed --strict".to_string(),
     })
 }
 
@@ -353,19 +342,19 @@ fn claude_hooks_patch() -> Value {
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "deslop check --changed"
+                            "command": "unsloppy check --changed"
                         }
                     ]
                 }
             ],
             "SubagentStop": [
                 {
-                    "hooks": [{ "type": "command", "command": "deslop check --changed" }]
+                    "hooks": [{ "type": "command", "command": "unsloppy check --changed" }]
                 }
             ],
             "Stop": [
                 {
-                    "hooks": [{ "type": "command", "command": "deslop check --changed --strict" }]
+                    "hooks": [{ "type": "command", "command": "unsloppy check --changed --strict" }]
                 }
             ]
         }
@@ -378,12 +367,12 @@ fn codex_hooks_patch() -> Value {
         "hooks": {
             "after_file_edit": [
                 {
-                    "command": "deslop check --changed"
+                    "command": "unsloppy check --changed"
                 }
             ],
             "on_stop": [
                 {
-                    "command": "deslop check --changed --strict"
+                    "command": "unsloppy check --changed --strict"
                 }
             ]
         }
@@ -396,12 +385,12 @@ fn cursor_hooks_patch() -> Value {
         "hooks": {
             "afterFileEdit": [
                 {
-                    "command": "deslop check --changed"
+                    "command": "unsloppy check --changed"
                 }
             ],
             "stop": [
                 {
-                    "command": "deslop check --changed --strict"
+                    "command": "unsloppy check --changed --strict"
                 }
             ]
         }
@@ -410,11 +399,11 @@ fn cursor_hooks_patch() -> Value {
 
 fn antigravity_hooks_patch() -> Value {
     json!({
-        "deslop-guard": {
+        "unsloppy-guard": {
             "enabled": true,
             "SessionStart": [{
                 "type": "command",
-                "command": r#"sh -c 'if [ -f .deslop/crate-context.md ]; then printf "{\"injectSteps\":[{\"userMessage\":\"Read .deslop/crate-context.md before editing Rust crates.\"}]}\n"; else printf "{}\n"; fi'"#,
+                "command": r#"sh -c 'if [ -f .unsloppy/crate-context.md ]; then printf "{\"injectSteps\":[{\"userMessage\":\"Read .unsloppy/crate-context.md before editing Rust crates.\"}]}\n"; elif [ -f .deslop/crate-context.md ]; then printf "{\"injectSteps\":[{\"userMessage\":\"Read .deslop/crate-context.md before editing Rust crates.\"}]}\n"; else printf "{}\n"; fi'"#,
                 "timeout": 5
             }],
             "PostToolUse": [
@@ -423,7 +412,7 @@ fn antigravity_hooks_patch() -> Value {
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "sh -c 'deslop check --changed >/dev/null 2>&1 || true; printf \"{}\\n\"'",
+                            "command": "sh -c 'unsloppy check --changed >/dev/null 2>&1 || true; printf \"{}\\n\"'",
                             "timeout": 15
                         }
                     ]
@@ -432,7 +421,7 @@ fn antigravity_hooks_patch() -> Value {
             "Stop": [
                 {
                     "type": "command",
-                    "command": "sh -c 'if deslop check --changed --strict >/dev/null 2>&1; then printf \"{}\\n\"; else printf \"{\\\"decision\\\":\\\"continue\\\",\\\"reason\\\":\\\"deslop check --changed --strict failed; fix findings before finishing.\\\"}\\n\"; fi'",
+                    "command": "sh -c 'if unsloppy check --changed --strict >/dev/null 2>&1; then printf \"{}\\n\"; else printf \"{\\\"decision\\\":\\\"continue\\\",\\\"reason\\\":\\\"unsloppy check --changed --strict failed; fix findings before finishing.\\\"}\\n\"; fi'",
                     "timeout": 30
                 }
             ]
@@ -471,9 +460,9 @@ mod tests {
         let agy_json: Value =
             serde_json::from_str(&fs::read_to_string(dir.join(".agents/hooks.json")).unwrap())
                 .unwrap();
-        assert_eq!(agy_json["deslop-guard"]["enabled"], true);
-        assert!(agy_json["deslop-guard"]["PostToolUse"].is_array());
-        assert!(agy_json["deslop-guard"]["Stop"].is_array());
+        assert_eq!(agy_json["unsloppy-guard"]["enabled"], true);
+        assert!(agy_json["unsloppy-guard"]["PostToolUse"].is_array());
+        assert!(agy_json["unsloppy-guard"]["Stop"].is_array());
 
         // Verify existing git pre-commit hook is preserved and appended, not overwritten.
         fs::create_dir_all(dir.join(".git/hooks")).unwrap();
@@ -486,7 +475,7 @@ mod tests {
         assert_eq!(git_upd.actions[0].status, "updated");
         let hook_body = fs::read_to_string(dir.join(".git/hooks/pre-commit")).unwrap();
         assert!(hook_body.contains("echo custom"));
-        assert!(hook_body.contains("deslop check --changed --strict"));
+        assert!(hook_body.contains("unsloppy check --changed --strict"));
 
         let second = install_hooks(&dir, HookProvider::All, HookMode::Apply).unwrap();
         assert!(second.actions.iter().all(|a| a.status == "unchanged"));

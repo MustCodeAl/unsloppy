@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use core_io::probe_tool;
+use core_runner::companion_deslop_please::probe_deslop_please;
 use core_runner::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel};
 
 /// Probes Node/Bun runtimes and TS static tooling concurrently.
@@ -17,8 +18,9 @@ pub fn probe_ts_environment(root: &Path) -> Vec<DoctorCheck> {
         let h_biome =
             scope.spawn(|| probe_opt("biome", "--version", root, "bun add -d @biomejs/biome"));
         let h_knip = scope.spawn(|| probe_opt("knip", "--version", root, "bun add -d knip"));
+        let h_deslop_please = scope.spawn(|| probe_deslop_please(root));
 
-        for h in [h_bun, h_node, h_tsc, h_ox, h_biome, h_knip] {
+        for h in [h_bun, h_node, h_tsc, h_ox, h_biome, h_knip, h_deslop_please] {
             if let Ok(c) = h.join() {
                 checks.push(c);
             }
@@ -43,13 +45,13 @@ pub fn probe_ts_environment(root: &Path) -> Vec<DoctorCheck> {
     checks
 }
 
-/// Proposes starter `deslop.toml` settings when initializing a TypeScript repo without one.
+/// Proposes starter `unsloppy.toml` settings when initializing a TypeScript repo without one.
 #[must_use]
 pub fn plan_ts_init(root: &Path) -> Vec<InitAction> {
-    let exists = root.join("deslop.toml").is_file();
+    let exists = root.join("unsloppy.toml").is_file() || root.join("deslop.toml").is_file();
     vec![InitAction {
-        rel_path: "deslop.toml".to_string(),
-        purpose: "Configures deslop TypeScript checks, production line budget, and wire contracts.".to_string(),
+        rel_path: "unsloppy.toml".to_string(),
+        purpose: "Configures unsloppy TypeScript checks, production line budget, and wire contracts.".to_string(),
         disposition: if exists {
             "keep".to_string()
         } else {

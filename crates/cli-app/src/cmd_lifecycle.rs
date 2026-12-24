@@ -58,7 +58,14 @@ pub(crate) fn handle_status(
         Err(_) => (0, 0, 0, 0, 0),
     };
 
-    let receipt_status = match fs::read_to_string(root.join(".deslop/receipt.json")) {
+    let receipt_path = if root.join(".unsloppy/receipt.json").is_file()
+        || !root.join(".deslop/receipt.json").is_file()
+    {
+        root.join(".unsloppy/receipt.json")
+    } else {
+        root.join(".deslop/receipt.json")
+    };
+    let receipt_status = match fs::read_to_string(receipt_path) {
         Ok(raw) => match receipt_from_json(&raw) {
             Ok(rec) if rec.tainted => format!("{} (tainted)", rec.status.as_str()),
             Ok(rec) => format!("{} (clean)", rec.status.as_str()),
@@ -102,7 +109,7 @@ pub(crate) fn handle_status(
         write_out(&format!("{val:#}\n"));
     } else if format == OutputFormat::Markdown {
         write_out(&format!(
-            "## deslop status\n\n| Dimension | Value |\n|---|---|\n| Doctor | {doc_ok} ok · {doc_degraded} degraded · {doc_blocking} blocking |\n| Static D0 | score {score}/100 ({errors} errors · {warnings} warnings · {files_scanned} files) |\n| Receipt | {receipt_status} |\n| Waivers | {} active ({expired_waivers} expired) |\n| AI Sync | {sync_state} |\n",
+            "## unsloppy status\n\n| Dimension | Value |\n|---|---|\n| Doctor | {doc_ok} ok · {doc_degraded} degraded · {doc_blocking} blocking |\n| Static D0 | score {score}/100 ({errors} errors · {warnings} warnings · {files_scanned} files) |\n| Receipt | {receipt_status} |\n| Waivers | {} active ({expired_waivers} expired) |\n| AI Sync | {sync_state} |\n",
             waivers.len()
         ));
     } else if verbosity == Verbosity::Quiet {
@@ -114,7 +121,7 @@ pub(crate) fn handle_status(
         ));
     } else {
         let style = Style::stdout();
-        let mut out = style.section("deslop status");
+        let mut out = style.section("unsloppy status");
         out.push_str(&format!(
             "  {} {} ok · {} degraded · {} blocking\n",
             style.paint(Tone::Dim, "Doctor  :"),

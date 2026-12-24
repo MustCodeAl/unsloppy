@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::Path;
 
+use core_contract::config::{env_flag_with_legacy, resolve_state_file};
 use core_contract::types::{Finding, Lang, Layer, Severity};
 use core_io::{probe_tool, run_command_bounded};
 use serde_json::Value;
@@ -32,10 +33,12 @@ fn collect_cargo_audit_findings(root: &Path) -> Vec<Finding> {
     if !root.join("Cargo.lock").is_file() {
         return Vec::new();
     }
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/cargo-audit.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "cargo-audit.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_cargo_audit_json(&raw);
     }
-    if std::env::var_os("DESLOP_DEEP_FINDINGS").is_none()
+    if !env_flag_with_legacy("DEEP_FINDINGS")
         || probe_tool("cargo-audit", "--version", root).is_none()
     {
         return Vec::new();
@@ -160,10 +163,12 @@ fn collect_cargo_vet_findings(root: &Path) -> Vec<Finding> {
     if !root.join("supply-chain/config.toml").is_file() {
         return Vec::new();
     }
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/cargo-vet.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "cargo-vet.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_cargo_vet_json(&raw);
     }
-    if std::env::var_os("DESLOP_DEEP_FINDINGS").is_none()
+    if !env_flag_with_legacy("DEEP_FINDINGS")
         || probe_tool("cargo-vet", "--version", root).is_none()
     {
         return Vec::new();
@@ -233,7 +238,7 @@ fn collect_cargo_hakari_findings(root: &Path) -> Vec<Finding> {
     if !root.join(".config/hakari.toml").is_file() {
         return Vec::new();
     }
-    if std::env::var_os("DESLOP_DEEP_FINDINGS").is_none()
+    if !env_flag_with_legacy("DEEP_FINDINGS")
         || probe_tool("cargo-hakari", "--version", root).is_none()
     {
         return Vec::new();
@@ -267,10 +272,12 @@ fn collect_cargo_hakari_findings(root: &Path) -> Vec<Finding> {
 }
 
 fn collect_cargo_geiger_findings(root: &Path) -> Vec<Finding> {
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/cargo-geiger.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "cargo-geiger.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_cargo_geiger_json(&raw);
     }
-    if std::env::var_os("DESLOP_DEEP_FINDINGS").is_none() {
+    if !env_flag_with_legacy("DEEP_FINDINGS") {
         return Vec::new();
     }
     if probe_tool("cargo-geiger", "--version", root).is_none() {
@@ -340,10 +347,12 @@ pub(crate) fn parse_cargo_geiger_json(stdout: &str) -> Vec<Finding> {
 }
 
 fn collect_cargo_anneal_findings(root: &Path) -> Vec<Finding> {
-    if let Ok(raw) = fs::read_to_string(root.join(".deslop/cargo-anneal.json")) {
+    if let Some((_, p)) = resolve_state_file(root, "cargo-anneal.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
         return parse_cargo_anneal_output(root, &raw);
     }
-    if !root.join("anneal.toml").is_file() || std::env::var_os("DESLOP_DEEP_FINDINGS").is_none() {
+    if !root.join("anneal.toml").is_file() || !env_flag_with_legacy("DEEP_FINDINGS") {
         return Vec::new();
     }
     if probe_tool("cargo-anneal", "--version", root).is_none() {

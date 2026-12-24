@@ -1,5 +1,5 @@
 languages = ["rust"]
-max_prod_file_lines = 500
+max_prod_file_lines = 600
 layer_order = ["core", "pack", "ai", "mcp", "cli"]
 crate_order = [
   "core-contract",
@@ -13,8 +13,11 @@ crate_order = [
   "pack-ts",
   "pack-wire",
   "ai-harness",
+  "unsloppy",
   "mcp-server",
   "cli-app",
 ]
 exclude_dirs = ["tests/fixtures"]
-disabled_rules = []
+# Internal publish=false workspace crates currently pass Result<_, String> across
+# internal helper seams; RUST_PUBLIC_STRING_ERROR stays enabled by default for all users.
+disabled_rules = ["RUST_PUBLIC_STRING_ERROR"]

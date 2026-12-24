@@ -13,9 +13,6 @@ drop-call-result = 2
 ["crates/cli-app/src/cmd_receipt.rs"]
 flattened-error = 2
 
-["crates/cli-app/src/io_out.rs"]
-swallowed-error = 2
-
 ["crates/cli-app/tests/cli_e2e.rs"]
 drop-call-result = 8
 
@@ -43,7 +40,7 @@ flattened-error = 1
 flattened-error = 2
 
 ["crates/core-runner/src/companion_antislop.rs"]
-swallowed-error = 1
+fixed-temp-path = 1
 
 ["crates/core-runner/src/runner.rs"]
 flattened-error = 3

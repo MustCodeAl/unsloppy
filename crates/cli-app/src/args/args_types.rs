@@ -12,6 +12,7 @@ use core_runner::runner::{ApplyMode, ScanScope};
 use core_runner::selftest::SelftestKeepMode;
 use usage_rs::complete::Shell;
 
+use super::args_manage::InstallMethodArg;
 use super::args_mcp::{CliOutput, McpAction, TaintPolicy};
 
 /// Whether `deslop ai crate-context` prints only or writes `.deslop/crate-context.md`.
@@ -24,18 +25,50 @@ pub(crate) enum CrateContextMode {
 /// Parsed command ready for execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
-    /// Print top-level or subcommand help.
-    Help(Option<String>),
+    /// Print `usage-rs`-rendered top-level or subcommand help.
+    Help(String),
     /// Print binary version.
     Version,
     /// Check local tools and configuration conflicts (`deslop doctor`).
     Doctor { root: PathBuf, output: CliOutput },
-    /// Preview or create starter guardrails (`deslop init`).
+    /// Preview or create starter guardrails (`unsloppy init`).
     Init {
         root: PathBuf,
         apply: ApplyMode,
         output: CliOutput,
     },
+    /// Install `unsloppy` binary plus optional hooks and MCP setup (`unsloppy install`).
+    Install {
+        root: PathBuf,
+        method: InstallMethodArg,
+        version: Option<String>,
+        hooks: bool,
+        mcp: bool,
+        all: bool,
+        dry_run: bool,
+        output: CliOutput,
+    },
+    /// Upgrade `unsloppy` to latest or target release (`unsloppy upgrade`).
+    Upgrade {
+        root: PathBuf,
+        method: InstallMethodArg,
+        version: Option<String>,
+        check: bool,
+        force: bool,
+        dry_run: bool,
+        output: CliOutput,
+    },
+    /// Uninstall `unsloppy` and optionally remove MCP registrations (`unsloppy uninstall`).
+    Uninstall {
+        root: PathBuf,
+        method: InstallMethodArg,
+        mcp: bool,
+        all: bool,
+        dry_run: bool,
+        output: CliOutput,
+    },
+    /// Inspect resolved layered configuration (`unsloppy config`).
+    Config { root: PathBuf, output: CliOutput },
     /// Run sub-second static D0 checks (`deslop check`).
     Check {
         root: PathBuf,

@@ -1,9 +1,10 @@
-//! Post-build D1 TypeScript checks (`tsc --noEmit`, `oxlint`/`biome`/`eslint`, `knip`) and target-triggered `pre-pr` D2 `ts_tla` across root and nested monorepo projects.
+//! Post-build D1 TypeScript checks (`tsc --noEmit`, `oxlint`/`biome`/`eslint`, `knip`, `deslop-please`) and target-triggered `pre-pr` D2 `ts_tla` across root and nested monorepo projects.
 
 use std::path::{Path, PathBuf};
 
 use core_contract::types::{Phase, Status, StepResult};
 use core_io::probe_tool;
+use core_runner::companion_deslop_please::run_deslop_please_gate_step;
 use core_runner::pack::{FailFastMode, GateContext, missing_tool_step};
 use core_runner::step_exec::{qualify_step_name, run_bounded_step, should_skip_step};
 use core_scanner::workspace_roots::WorkspaceRoots;
@@ -45,6 +46,22 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             }
             let mut res = func(target_root);
             res.name = qualified;
+            let failed = res.status == Status::Fail;
+            steps.push(res);
+            if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
+                return steps;
+            }
+        }
+
+        let dp_name = qualify_step_name("ts_deslop_please", sub);
+        if !should_skip_step(ctx.skip_steps, "ts_deslop_please", &dp_name) {
+            let mut res = run_deslop_please_gate_step(
+                "ts_deslop_please",
+                "typescript",
+                target_root,
+                ctx.config,
+            );
+            res.name = dp_name;
             let failed = res.status == Status::Fail;
             steps.push(res);
             if failed && ctx.fail_fast == FailFastMode::StopOnFailure {

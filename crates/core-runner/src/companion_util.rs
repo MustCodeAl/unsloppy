@@ -12,6 +12,18 @@ pub(crate) enum WorkspaceFiles {
     Empty,
 }
 
+pub(crate) fn parse_json_value(stdout: &str) -> Option<Value> {
+    if let Ok(val) = serde_json::from_str::<Value>(stdout) {
+        return Some(val);
+    }
+    let start = stdout.find(['{', '['])?;
+    let end = stdout.rfind(['}', ']'])?;
+    if end < start {
+        return None;
+    }
+    serde_json::from_str::<Value>(&stdout[start..=end]).ok()
+}
+
 pub(crate) fn extract_items_array<'a>(val: &'a Value, keys: &[&str]) -> Option<&'a Vec<Value>> {
     if let Some(arr) = val.as_array() {
         return Some(arr);
@@ -100,13 +112,19 @@ pub(crate) fn parse_severity(raw: &str) -> Severity {
 pub(crate) fn infer_lang_from_path(rel: &str) -> Lang {
     if rel.ends_with(".rs") || rel.ends_with("Cargo.toml") {
         Lang::Rust
-    } else if rel.ends_with(".go") || rel.ends_with("go.mod") {
+    } else if rel.ends_with(".go") || rel.ends_with("go.mod") || rel.ends_with("go.work") {
         Lang::Go
     } else if rel.ends_with(".ts")
         || rel.ends_with(".tsx")
+        || rel.ends_with(".mts")
+        || rel.ends_with(".cts")
         || rel.ends_with(".js")
         || rel.ends_with(".jsx")
+        || rel.ends_with(".mjs")
+        || rel.ends_with(".cjs")
         || rel.ends_with("package.json")
+        || rel.ends_with("tsconfig.json")
+        || rel.ends_with("jsconfig.json")
     {
         Lang::TypeScript
     } else {

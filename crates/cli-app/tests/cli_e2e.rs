@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static CLI_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn bin_path() -> &'static str {
-    env!("CARGO_BIN_EXE_deslop")
+    env!("CARGO_BIN_EXE_unsloppy")
 }
 
 fn temp_repo(label: &str) -> std::path::PathBuf {
@@ -22,7 +22,7 @@ fn cli_help_and_unknown_flag_rejection() {
     let help = Command::new(bin_path()).arg("--help").output().unwrap();
     assert!(help.status.success());
     let stdout = String::from_utf8_lossy(&help.stdout);
-    assert!(stdout.contains("deslop"));
+    assert!(stdout.contains("unsloppy"));
     assert!(stdout.contains("check"));
     assert!(stdout.contains("gate"));
 
@@ -351,7 +351,7 @@ fn cli_selftest_crate_context_and_mcp_setup() {
     let ctx_out = String::from_utf8_lossy(&ctx.stdout);
     assert!(ctx_out.contains("Project Crate Context"));
     assert!(ctx_out.contains("tokio"));
-    assert!(dir.join(".deslop/crate-context.md").is_file());
+    assert!(dir.join(".unsloppy/crate-context.md").is_file());
 
     let api_inspect = Command::new(bin_path())
         .args([
@@ -374,7 +374,7 @@ fn cli_selftest_crate_context_and_mcp_setup() {
     assert_eq!(mcp_print.status.code(), Some(0));
     let mp_out = String::from_utf8_lossy(&mcp_print.stdout);
     assert!(mp_out.contains("\"mcpServers\""));
-    assert!(mp_out.contains("[mcp_servers.deslop]"));
+    assert!(mp_out.contains("[mcp_servers.unsloppy]"));
 
     let mcp_dry = Command::new(bin_path())
         .args(["mcp", "install", "--provider", "all", "--dry-run", "--json"])
@@ -489,16 +489,23 @@ fn cli_usage_rs_completions_spec_and_antigravity_tokensave_mcp() {
     assert_eq!(comp.status.code(), Some(0));
     let comp_out = String::from_utf8_lossy(&comp.stdout);
     assert!(
-        comp_out.contains("deslop"),
-        "expected bash completion for deslop, got: {comp_out}"
+        comp_out.contains("unsloppy"),
+        "expected bash completion for unsloppy, got: {comp_out}"
     );
 
     let spec = Command::new(bin_path()).arg("spec").output().unwrap();
     assert_eq!(spec.status.code(), Some(0));
     let spec_out = String::from_utf8_lossy(&spec.stdout);
     assert!(
-        spec_out.contains("deslop"),
-        "expected KDL spec for deslop, got: {spec_out}"
+        spec_out.contains("bin \"unsloppy\"") || spec_out.contains("unsloppy"),
+        "expected KDL spec for unsloppy, got: {spec_out}"
+    );
+    let usage_alias = Command::new(bin_path()).arg("usage").output().unwrap();
+    assert_eq!(usage_alias.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&usage_alias.stdout),
+        spec_out,
+        "`usage` alias should match `spec` output"
     );
 
     let agy_print = Command::new(bin_path())
@@ -540,4 +547,73 @@ fn cli_usage_rs_completions_spec_and_antigravity_tokensave_mcp() {
     let agy_inst_out = String::from_utf8_lossy(&agy_install.stdout);
     assert!(agy_inst_out.contains("antigravity"), "got: {agy_inst_out}");
     assert!(agy_inst_out.contains("dry-run"), "got: {agy_inst_out}");
+}
+
+#[test]
+fn cli_usage_spec_file_all_shells_and_color_flag_behavior() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let comp = Command::new(bin_path())
+            .args(["completions", shell])
+            .output()
+            .unwrap();
+        assert_eq!(
+            comp.status.code(),
+            Some(0),
+            "completions {shell} failed: {}",
+            String::from_utf8_lossy(&comp.stderr)
+        );
+        let text = String::from_utf8_lossy(&comp.stdout);
+        assert!(
+            text.contains("unsloppy"),
+            "completions {shell} missing binary name"
+        );
+    }
+
+    let spec = Command::new(bin_path()).arg("spec").output().unwrap();
+    assert_eq!(spec.status.code(), Some(0));
+    let committed_kdl = include_str!("../../../completions/unsloppy.usage.kdl");
+    assert_eq!(
+        String::from_utf8_lossy(&spec.stdout),
+        committed_kdl,
+        "completions/unsloppy.usage.kdl drifted from live `unsloppy spec`; regenerate it"
+    );
+
+    let dir = temp_repo("color-policy");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"colordemo\"\n").unwrap();
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() { let _x = Some(1).unwrap(); }\n",
+    )
+    .unwrap();
+
+    let always = Command::new(bin_path())
+        .args([
+            "--color",
+            "always",
+            "check",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    assert_eq!(always.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&always.stdout).contains('\u{1b}'),
+        "expected ANSI escape codes with `--color always`"
+    );
+
+    let never = Command::new(bin_path())
+        .args(["--color", "never", "check", "--cwd", &dir.to_string_lossy()])
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(never.status.code(), Some(2));
+    assert!(
+        !String::from_utf8_lossy(&never.stdout).contains('\u{1b}'),
+        "expected zero ANSI escape codes with `--color never`"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

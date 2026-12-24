@@ -185,10 +185,10 @@ impl FindingFilter {
             .workspace
             .as_deref()
             .is_none_or(|w| facets.workspace.eq_ignore_ascii_case(w));
-        let tool_ok = self
-            .tool
-            .as_deref()
-            .is_none_or(|t| facets.tool.eq_ignore_ascii_case(t));
+        let tool_ok = self.tool.as_deref().is_none_or(|t| {
+            facets.tool.eq_ignore_ascii_case(t)
+                || (facets.tool == "unsloppy" && t.eq_ignore_ascii_case("deslop"))
+        });
         let sev_ok = self.severity.is_none_or(|s| finding.severity == s);
         let type_ok = self
             .finding_type

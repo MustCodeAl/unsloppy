@@ -1,0 +1,871 @@
+name unsloppy
+bin unsloppy
+version "0.6.0"
+about "Layered code-slop, architecture, security, and verification-honesty harness"
+long_about "Catches AI-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop-please (v0.3.0+), cargo-deslopfy (v0.5.0+), anti-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server."
+unknown_flags error
+args_override_self #false
+flagset check-triage-args {
+    flag --group-by help="Organize findings by dimension." {
+        arg <GROUP_BY> {
+            choices ignore_case=#true {
+                choice type help="Semantic category (security, architecture, reliability, etc.)."
+                choice file help="Relative source file path."
+                choice directory help="Parent directory prefix."
+                choice workspace help="Workspace member or package root."
+                choice tool help="Analyzer or companion tool."
+                choice severity help="Finding severity (error or warning)."
+                choice language help="Target language pack."
+                choice complexity help="Fix complexity band."
+                choice stage help="Lifecycle stage."
+                choice certainty help="Heuristic confidence tier."
+                choice false-positive help="Possible false-positive status."
+                choice priority help="Remediation priority tier (P0-P3)."
+                choice rule help="Exact rule ID."
+            }
+        }
+    }
+    flag "-q --quiet" help="Short/quiet token-saving output (1 line per finding; minimal JSON keys)."
+    flag "-v --verbose" help="Verbose diagnostic output (includes Why, Code snippets, full facets, FP notes, concurrency summary)."
+    flag --fields help="Comma-separated JSON finding fields to emit (e.g. `rule_id,file,line,fix,certainty`)." var=#true delimiter=, {
+        arg <FIELDS>
+    }
+    flag --sections help="Comma-separated top-level JSON sections to emit (e.g. `summary,facets,organized,findings`)." var=#true delimiter=, {
+        arg <SECTIONS>
+    }
+    flag --rule help="Filter to an exact rule ID (case-insensitive)." {
+        arg <RULE>
+    }
+    flag --file help="Filter to files whose path contains this substring." {
+        arg <FILE>
+    }
+    flag --directory help="Filter to files inside this directory prefix." {
+        alias --dir hide=#true
+        arg <DIRECTORY>
+    }
+    flag --workspace help="Filter to a workspace member / crate / package root (e.g. `crates/api`)." {
+        arg <WORKSPACE>
+    }
+    flag --tool help="Filter by analyzer/tool." {
+        arg <TOOL> {
+            choices ignore_case=#true {
+                choice unsloppy
+                choice tokensave
+                choice deslopfy
+                choice deslop-please
+                choice antislop
+                choice custom-rule
+            }
+        }
+    }
+    flag --severity help="Filter by severity." {
+        arg <SEVERITY> {
+            choices ignore_case=#true {
+                choice error help="Error-severity findings."
+                choice warning help="Warning-severity findings."
+            }
+        }
+    }
+    flag --type help="Filter by semantic finding type." {
+        arg <TYPE> {
+            choices ignore_case=#true {
+                choice security
+                choice waiver
+                choice architecture
+                choice complexity
+                choice reliability
+                choice dead-code
+                choice hygiene
+            }
+        }
+    }
+    flag --complexity help="Filter by fix complexity." {
+        arg <COMPLEXITY> {
+            choices ignore_case=#true {
+                choice trivial
+                choice moderate
+                choice structural
+            }
+        }
+    }
+    flag --stage help="Filter by pipeline stage." {
+        arg <STAGE> {
+            choices ignore_case=#true {
+                choice pre-commit
+                choice post-build
+                choice pre-pr
+                choice review
+            }
+        }
+    }
+    flag --certainty help="Filter by certainty." {
+        arg <CERTAINTY> {
+            choices ignore_case=#true {
+                choice high
+                choice medium
+                choice low
+            }
+        }
+    }
+    flag --false-positives help="Possible false-positive policy." {
+        arg <FALSE_POSITIVES> {
+            choices ignore_case=#true {
+                choice include
+                choice only
+                choice exclude
+            }
+        }
+    }
+}
+flagset verbosity-flags {
+    flag "-q --quiet" help="Short/quiet 1-line output." conflicts=--verbose {
+        alias --short hide=#true
+    }
+    flag "-v --verbose" help="Verbose diagnostic output." conflicts=--quiet
+}
+flagset lifecycle-json-flag {
+    flag --json help="Emit structured JSON receipt."
+}
+flagset gate-output-args {
+    flag --json help="Emit structured JSON output."
+}
+flag --color help="Control terminal ANSI color output (honors NO_COLOR / CLICOLOR / TTY)." global=#true env=UNSLOPPY_COLOR {
+    arg <COLOR> {
+        choices ignore_case=#true {
+            choice auto help="Emit ANSI colors only when writing to a color-capable TTY."
+            choice always help="Always emit standard 16-color ANSI codes."
+            choice never help="Never emit ANSI escape codes."
+        }
+    }
+}
+flag "-h --help" help="Print help" action=help builtin=#true
+flag "-V --version" help="Print version" action=version builtin=#true
+cmd doctor help_heading="Setup & diagnostics" help="Diagnose local toolchains, companions (`deslop-please`, `deslopfy`, `anti-slop`), `tokensave`, and build-cache conflicts." args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit machine-readable JSON output."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+}
+cmd init help_heading="Setup & diagnostics" help="Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks." effect=write args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --apply help="Write missing config files and hook scripts atomically." conflicts=--dry-run
+    flag --dry-run help="Preview planned changes without modifying disk (default)." conflicts=--apply
+    flag --json help="Emit JSON action plan."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    example "unsloppy init --apply" help="Write starter guardrails and hooks atomically"
+}
+cmd install help_heading="Setup & diagnostics" help="Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup." effect=write args_override_self=#false {
+    flag --cwd help="Target repository directory for optional `--hooks` (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --method help="Installation method." default=auto {
+        arg <METHOD> {
+            choices ignore_case=#true {
+                choice auto help="Auto-detect (`mise` if installed, else `cargo` / active binary location)."
+                choice mise help="Manage via `mise` prebuilt releases (`github:MustCodeAl/unsloppy`)."
+                choice cargo help="Build/install via Cargo using your system `rustc` (no pinned toolchain download)."
+                choice archive help="Install/remove standalone prebuilt GitHub release tarball (`scripts/install.sh`)."
+            }
+        }
+    }
+    flag --version help="Specific release version or tag (e.g. `v0.6.0`)." {
+        arg <VERSION>
+    }
+    flag --hooks help="Also install verification hooks for detected AI clients and git."
+    flag --mcp help="Also register the `unsloppy` MCP server across supported clients."
+    flag --all help="Shorthand for `--hooks --mcp`."
+    flag --dry-run help="Preview planned steps without modifying the machine."
+    flag --json help="Emit structured JSON report."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete version type=none
+    example "unsloppy install --all" help="Install binary, agent/git hooks, and MCP registrations in one step"
+}
+cmd upgrade help_heading="Setup & diagnostics" help="Check for updates or upgrade `unsloppy` to the latest release (alias: `update`)." effect=write args_override_self=#false {
+    alias update
+    flag --cwd help="Working directory for update checks (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --method help="Override auto-detected install method." default=auto {
+        arg <METHOD> {
+            choices ignore_case=#true {
+                choice auto help="Auto-detect (`mise` if installed, else `cargo` / active binary location)."
+                choice mise help="Manage via `mise` prebuilt releases (`github:MustCodeAl/unsloppy`)."
+                choice cargo help="Build/install via Cargo using your system `rustc` (no pinned toolchain download)."
+                choice archive help="Install/remove standalone prebuilt GitHub release tarball (`scripts/install.sh`)."
+            }
+        }
+    }
+    flag --version help="Target release version or tag (defaults to latest GitHub release)." {
+        arg <VERSION>
+    }
+    flag --check help="Check for updates without installing."
+    flag --force help="Reinstall even when already at the target version."
+    flag --dry-run help="Preview planned upgrade commands without running them."
+    flag --json help="Emit structured JSON report."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete version type=none
+    example "unsloppy upgrade --check" help="Check if a newer unsloppy release is available"
+}
+cmd uninstall help_heading="Setup & diagnostics" help="Uninstall `unsloppy` and optionally remove user-scope MCP registrations." effect=destructive args_override_self=#false {
+    flag --cwd help="Working directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --method help="Override auto-detected install method." default=auto {
+        arg <METHOD> {
+            choices ignore_case=#true {
+                choice auto help="Auto-detect (`mise` if installed, else `cargo` / active binary location)."
+                choice mise help="Manage via `mise` prebuilt releases (`github:MustCodeAl/unsloppy`)."
+                choice cargo help="Build/install via Cargo using your system `rustc` (no pinned toolchain download)."
+                choice archive help="Install/remove standalone prebuilt GitHub release tarball (`scripts/install.sh`)."
+            }
+        }
+    }
+    flag --mcp help="Also remove `unsloppy` MCP registrations (user scope)."
+    flag --all help="Remove binary and all user-scope MCP registrations."
+    flag --dry-run help="Preview planned removal without modifying disk."
+    flag --json help="Emit structured JSON report."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    example "unsloppy uninstall --dry-run" help="Preview what uninstall would remove"
+}
+cmd config help_heading="Setup & diagnostics" help="Show the resolved layered configuration (`global < mise < project < local < env`)." args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit machine-readable JSON output."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+}
+cmd check help_heading=Verification help="Run sub-second static D0 checks and companion findings without compiling or invoking AI." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --changed help="Scan only files changed/untracked in git (plus manifests)."
+    flag --strict help="Treat warnings (not only errors) as a failing exit code (2)."
+    flag --lang help="Filter to a specific language pack." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust source, Cargo manifests, and workspace checks."
+                choice go help="Go source, modules, and architecture boundary checks."
+                choice typescript help="TypeScript / frontend checks." {
+                    alias ts
+                }
+                choice wire help="Cross-language backend-to-frontend wire contract checks."
+            }
+        }
+    }
+    flag --format help="Output format (mutually exclusive with shorthand format flags)." {
+        arg <FORMAT> {
+            choices ignore_case=#true {
+                choice human help="Human-readable terminal output."
+                choice json help="Structured JSON report."
+                choice jsonl help="Newline-delimited JSON (one finding per line)." {
+                    alias ndjson hide=#true
+                }
+                choice md help="Grouped Markdown tables." {
+                    alias markdown
+                }
+                choice tsv help="Token-efficient tab-separated values."
+                choice compact help="Ultra-dense pipe-delimited records."
+                choice sarif help="SARIF v2.1.0 security/analysis interchange format."
+                choice github help="GitHub Actions workflow command annotations."
+            }
+        }
+    }
+    flag --json help="Shorthand for `--format json`."
+    flag --jsonl help="Shorthand for `--format jsonl` (1 JSON finding per line)."
+    flag --md help="Shorthand for `--format md` (grouped Markdown tables)."
+    flag --tsv help="Shorthand for `--format tsv` (token-efficient tab-separated values)."
+    flag --compact help="Shorthand for `--format compact` (ultra-dense pipe-delimited records)."
+    flag --sarif help="Shorthand for `--format sarif`."
+    flag --github help="Shorthand for `--format github`."
+    flag "-o --out" help="Write rendered output atomically to a file (auto-infers format from extension when `--format` is omitted)." {
+        arg <OUT>
+    }
+    use check-triage-args
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete out type=path
+    complete fields type=none
+    complete sections type=none
+    complete rule type=none
+    complete file type=none
+    complete directory type=dir
+    complete workspace type=dir
+    group output_format "--json" "--jsonl" "--md" "--tsv" "--compact" "--sarif" "--github"
+    group verbosity "--quiet" "--verbose"
+    example "unsloppy check --changed --strict" help="Verify only changed files strictly"
+    exit_code 0 "all static checks passed"
+    exit_code 2 "static errors or strict warnings detected"
+}
+cmd pre-commit help_heading=Verification help="Lifecycle shortcut: fast D0 pre-commit verification." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --changed help="Scan only uncommitted/untracked files."
+    flag --strict help="Fail on warnings as well as errors."
+    flag --lang help="Language filter." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust source, Cargo manifests, and workspace checks."
+                choice go help="Go source, modules, and architecture boundary checks."
+                choice typescript help="TypeScript / frontend checks." {
+                    alias ts
+                }
+                choice wire help="Cross-language backend-to-frontend wire contract checks."
+            }
+        }
+    }
+    flag --format help="Output format." conflicts=--json {
+        arg <FORMAT> {
+            choices ignore_case=#true {
+                choice human help="Human-readable terminal output."
+                choice json help="Structured JSON report."
+                choice jsonl help="Newline-delimited JSON (one finding per line)." {
+                    alias ndjson hide=#true
+                }
+                choice md help="Grouped Markdown tables." {
+                    alias markdown
+                }
+                choice tsv help="Token-efficient tab-separated values."
+                choice compact help="Ultra-dense pipe-delimited records."
+                choice sarif help="SARIF v2.1.0 security/analysis interchange format."
+                choice github help="GitHub Actions workflow command annotations."
+            }
+        }
+    }
+    flag --json help="Shorthand for `--format json`." conflicts=--format
+    use verbosity-flags
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    example "unsloppy pre-commit --changed --strict" help="Fast D0 static check before committing"
+}
+cmd post-build help_heading=Verification help="Lifecycle shortcut: D0 + D1 post-build verification gate." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --strict help="Treat warnings or degraded optional steps as failure."
+    flag --fail-on-taint help="Fail if the resulting receipt is TAINTED."
+    flag --fail-fast help="Stop at the first failing verification step."
+    flag --lang help="Language filter." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust source, Cargo manifests, and workspace checks."
+                choice go help="Go source, modules, and architecture boundary checks."
+                choice typescript help="TypeScript / frontend checks." {
+                    alias ts
+                }
+                choice wire help="Cross-language backend-to-frontend wire contract checks."
+            }
+        }
+    }
+    flag --skip help="Comma-separated step names to skip (marks receipt TAINTED)." var=#true delimiter=, {
+        arg <SKIP>
+    }
+    flag --with help="Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`)." var=#true delimiter=, {
+        arg <WITH>
+    }
+    flag --receipt help="Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`)." {
+        arg <RECEIPT>
+    }
+    use lifecycle-json-flag
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete skip type=none
+    complete with type=none
+    complete receipt type=path
+}
+cmd pre-pr help_heading=Verification help="Lifecycle shortcut: full pre-PR gate with receipt generation." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --strict help="Treat warnings or degraded optional steps as failure."
+    flag --fail-on-taint help="Fail if the resulting receipt is TAINTED."
+    flag --fail-fast help="Stop at the first failing verification step."
+    flag --lang help="Language filter." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust source, Cargo manifests, and workspace checks."
+                choice go help="Go source, modules, and architecture boundary checks."
+                choice typescript help="TypeScript / frontend checks." {
+                    alias ts
+                }
+                choice wire help="Cross-language backend-to-frontend wire contract checks."
+            }
+        }
+    }
+    flag --skip help="Comma-separated step names to skip (marks receipt TAINTED)." var=#true delimiter=, {
+        arg <SKIP>
+    }
+    flag --with help="Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`)." var=#true delimiter=, {
+        arg <WITH>
+    }
+    flag --receipt help="Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`)." {
+        arg <RECEIPT>
+    }
+    use lifecycle-json-flag
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete skip type=none
+    complete with type=none
+    complete receipt type=path
+}
+cmd gate help_heading=Verification help="Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --phase help="Verification phase." default=post-build {
+        arg <PHASE> {
+            choices ignore_case=#true {
+                choice pre-commit help="Pure static deterministic checks (zero compiler or AI)." {
+                    alias precommit hide=#true
+                }
+                choice post-build help="Static checks plus compiler, linter, test, and doc checks." {
+                    alias postbuild hide=#true
+                }
+                choice pre-pr help="Full pre-PR verification gate and receipt regression checks." {
+                    alias prepr hide=#true
+                }
+            }
+        }
+    }
+    flag --strict help="Fail (exit 2) on warnings or degraded steps when optional tools are missing."
+    flag --require-untainted help="Fail (exit 2) if the resulting receipt is TAINTED."
+    flag --fail-fast help="Stop running later build steps after the first failing step."
+    flag --lang help="Filter language pack." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust source, Cargo manifests, and workspace checks."
+                choice go help="Go source, modules, and architecture boundary checks."
+                choice typescript help="TypeScript / frontend checks." {
+                    alias ts
+                }
+                choice wire help="Cross-language backend-to-frontend wire contract checks."
+            }
+        }
+    }
+    flag --skip help="Comma-separated step names to skip (always marks receipt TAINTED)." var=#true delimiter=, {
+        arg <SKIP>
+    }
+    flag --only help="Comma-separated step names to run exclusively (always marks receipt TAINTED)." var=#true delimiter=, {
+        arg <ONLY>
+    }
+    flag --timeout help="Per-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_SECS`)." env=UNSLOPPY_GATE_TIMEOUT_SECS deprecated_env=DESLOP_GATE_TIMEOUT_SECS {
+        arg <TIMEOUT>
+    }
+    flag --with help="Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`)." var=#true delimiter=, {
+        arg <WITH>
+    }
+    flag --receipt help="Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `--receipt` is given)." value_optional=#true default_missing=".unsloppy/receipt.json" {
+        arg "[RECEIPT]" required=#false
+    }
+    use gate-output-args
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete skip type=none
+    complete only type=none
+    complete timeout type=none
+    complete with type=none
+    complete receipt type=path
+    example "unsloppy gate --phase post-build --strict --receipt" help="Run build gate and write .unsloppy/receipt.json"
+    example "unsloppy gate --phase pre-pr --with audit,geiger,llvm-cov,careful,mutants" help="Run full pre-PR gate with deep Rust security, unsafe, coverage, UB, and mutation checks"
+    exit_code 0 "all gate steps passed cleanly"
+    exit_code 1 "invalid flags or receipt I/O error"
+    exit_code 2 "gate failed, degraded under --strict, or tainted under --require-untainted"
+}
+cmd selftest help_heading=Verification help="Plant broken and clean fixtures to prove rules and receipt diffs catch real defects." args_override_self=#false {
+    flag --keep help="Preserve the temporary scratch directory on disk for manual inspection."
+    flag --json help="Emit structured JSON report."
+    flag "-h --help" help="Print help" action=help builtin=#true
+}
+cmd status help_heading="Triage & governance" help="Unified repo health snapshot (doctor, static score, receipt, waivers, AI sync)." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit structured JSON status snapshot." conflicts=--md
+    flag --md help="Emit GitHub-flavored Markdown status summary." conflicts=--json
+    use verbosity-flags
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    example "unsloppy status --json" help="Unified doctor + check + receipt + waivers + sync snapshot"
+}
+cmd plan help_heading="Triage & governance" help="Prioritized concurrency wave and batch-edit schedule for parallel agents." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --changed help="Plan only for changed/untracked files."
+    flag --lang help="Language filter." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust source, Cargo manifests, and workspace checks."
+                choice go help="Go source, modules, and architecture boundary checks."
+                choice typescript help="TypeScript / frontend checks." {
+                    alias ts
+                }
+                choice wire help="Cross-language backend-to-frontend wire contract checks."
+            }
+        }
+    }
+    flag --group-by help="Grouping dimension for organized buckets." {
+        arg <GROUP_BY> {
+            choices ignore_case=#true {
+                choice type help="Semantic category (security, architecture, reliability, etc.)."
+                choice file help="Relative source file path."
+                choice directory help="Parent directory prefix."
+                choice workspace help="Workspace member or package root."
+                choice tool help="Analyzer or companion tool."
+                choice severity help="Finding severity (error or warning)."
+                choice language help="Target language pack."
+                choice complexity help="Fix complexity band."
+                choice stage help="Lifecycle stage."
+                choice certainty help="Heuristic confidence tier."
+                choice false-positive help="Possible false-positive status."
+                choice priority help="Remediation priority tier (P0-P3)."
+                choice rule help="Exact rule ID."
+            }
+        }
+    }
+    flag --json help="Emit structured JSON plan (`concurrency_plan`, `batch_hints`, `facets`, `organized`)." conflicts=--md
+    flag --md help="Emit Markdown plan." conflicts=--json
+    use verbosity-flags
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    example "unsloppy plan --json" help="Emit prioritized concurrency waves and batch-edit schedule"
+}
+cmd rules help_heading="Triage & governance" help="Search, list, or inspect deterministic rules (`list`, `show <RULE_ID>`)." effect=read args_override_self=#false {
+    flag --lang help="Language filter when listing rules directly (`unsloppy rules --lang rust`)." {
+        arg <LANG> {
+            choices ignore_case=#true {
+                choice rust help="Rust rules."
+                choice go help="Go rules."
+                choice typescript help="TypeScript rules." {
+                    alias ts
+                }
+                choice wire help="Cross-language wire contract rules."
+                choice agnostic help="Language-agnostic repository rules."
+            }
+        }
+    }
+    flag --query help="Case-insensitive keyword filter." {
+        arg <QUERY>
+    }
+    flag --json help="Emit JSON catalog." conflicts=--md
+    flag --md help="Emit Markdown table." conflicts=--json
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete query type=none
+    cmd list help="List deterministic rules (filterable by `--lang` and `--query`)." args_override_self=#false {
+        flag --lang help="Language filter." {
+            arg <LANG> {
+                choices ignore_case=#true {
+                    choice rust help="Rust rules."
+                    choice go help="Go rules."
+                    choice typescript help="TypeScript rules." {
+                        alias ts
+                    }
+                    choice wire help="Cross-language wire contract rules."
+                    choice agnostic help="Language-agnostic repository rules."
+                }
+            }
+        }
+        flag --query help="Case-insensitive keyword filter." {
+            arg <QUERY>
+        }
+        flag --json help="Emit JSON catalog." conflicts=--md
+        flag --md help="Emit Markdown table." conflicts=--json
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete query type=none
+    }
+    cmd show help="Show complete details, rationale, and fix for one rule ID." args_override_self=#false {
+        flag --json help="Emit JSON rule record."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <RULE_ID> help="Exact rule ID (case-insensitive)."
+        complete rule_id type=none
+    }
+}
+cmd waivers help_heading="Triage & governance" help="List or validate project waivers (`list`, `check`)." effect=read args_override_self=#false {
+    flag --cwd help="Target repository directory (default: `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit structured JSON."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    cmd list help="List active, expired, and stale waivers from `.unsloppy/waivers.json`." args_override_self=#false {
+        flag --cwd help="Target repository directory (default: `.`)." default=. {
+            arg <CWD>
+        }
+        flag --json help="Emit structured JSON."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete cwd type=dir
+    }
+    cmd check help="Verify zero expired or stale waivers (exits 2 if any exist)." args_override_self=#false {
+        flag --cwd help="Target repository directory (default: `.`)." default=. {
+            arg <CWD>
+        }
+        flag --json help="Emit structured JSON."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete cwd type=dir
+    }
+}
+cmd inspect help_heading="Triage & governance" help="Read a receipt or diff base vs. head receipts to block silent regressions." args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --diff help="Compare `<base-receipt.json>` vs. `<head-receipt.json>` and fail on regressions."
+    flag --json help="Emit structured JSON output."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg "[PATHS]..." help="Receipt path (or `<base> <head>` when `--diff` is set)."
+    complete paths type=path
+    complete cwd type=dir
+    example "unsloppy inspect --diff base.json .unsloppy/receipt.json" help="Block silent regressions between two verification receipts"
+}
+cmd waive help_heading="Triage & governance" help="Record an explicit, justified rule waiver in `.unsloppy/waivers.json`." effect=write args_override_self=#false {
+    flag --reason help="Technical justification explaining why this exception is safe (>= 12 chars)." required=#true {
+        arg <REASON>
+    }
+    flag --file help="Limit waiver to a single workspace-relative POSIX file path." {
+        arg <FILE>
+    }
+    flag --expires help="Expiration date (`YYYY-MM-DD`) after which `CORE_EXPIRED_WAIVER` fails." {
+        arg <EXPIRES>
+    }
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit JSON record."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <RULE> help="Rule ID to waive (for example `RUST_CLONE_DENSITY`)."
+    complete rule type=none
+    complete reason type=none
+    complete file type=path
+    complete expires type=none
+    complete cwd type=dir
+    example "unsloppy waive RUST_CLONE_DENSITY --reason \"Verified non-empty invariant above\"" help="Record a justified exception in .unsloppy/waivers.json"
+}
+cmd deps help_heading="Architecture & build" help="Inspect `Cargo.lock` duplicate versions, git sources, native TLS, and workspace features." args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit machine-readable JSON output."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+}
+cmd dsm help_heading="Architecture & build" help="Render workspace Dependency Structure Matrix (DSM) and verify crate layering." args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --json help="Emit machine-readable JSON output."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+}
+cmd timings help_heading="Architecture & build" help="Parse `cargo build --timings` HTML and highlight slow duplicate crates." args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --file help="Explicit path to `cargo-timing*.html`." {
+        arg <FILE>
+    }
+    flag --json help="Emit JSON report."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    complete file type=path
+}
+cmd ai help_heading="Agent & CLI" help="Sync multi-agent harnesses, inspect offline crate APIs, build copy-review packets, or install hooks." subcommand_required=#true args_override_self=#false {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    cmd sync help="Generate or drift-check Antigravity, Claude Code, Codex, and Cursor plugin files." args_override_self=#false {
+        flag --out help="Output repository directory (default: current directory `.`)." {
+            arg <OUT>
+        }
+        flag --cwd help="Alias for `--out`." {
+            arg <CWD>
+        }
+        flag --check help="Verify generated files match canonical `ai/` sources without modifying disk."
+        flag --json help="Emit JSON report."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete out type=dir
+        complete cwd type=dir
+    }
+    cmd review-copy help="Build a blinded copy-clarity review packet across help, rules, principles, and skills." args_override_self=#false {
+        flag --json help="Emit JSON report."
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+    cmd crate-context help="Generate offline crate-context guidance or inspect a cached crate's `pub` API." args_override_self=#false {
+        flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+            arg <CWD>
+        }
+        flag --crate help="Inspect a workspace or cached `$CARGO_HOME` dependency's `pub` API offline." {
+            arg <CRATE>
+        }
+        flag --write help="Write generated project context to `.unsloppy/crate-context.md`."
+        flag --json help="Emit JSON report."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete cwd type=dir
+        complete crate type=none
+    }
+    cmd hooks help="Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git." effect=write args_override_self=#false {
+        flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+            arg <CWD>
+        }
+        flag --provider help="Target client provider." default=all {
+            arg <PROVIDER> {
+                choices ignore_case=#true {
+                    choice claude {
+                        alias claude-code hide=#true
+                    }
+                    choice codex
+                    choice cursor
+                    choice antigravity {
+                        alias agy
+                    }
+                    choice git
+                    choice all
+                }
+            }
+        }
+        flag --dry-run help="Preview hook changes without writing to disk."
+        flag --json help="Emit JSON report."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete cwd type=dir
+    }
+}
+cmd mcp help_heading="Agent & CLI" help="Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations." args_override_self=#false {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    cmd serve help="Run the `rmcp 3.14` stdio MCP server." {
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+    cmd print help="Print ready-to-paste MCP client configuration snippets." args_override_self=#false {
+        flag --client help="Target client config format." default=all {
+            arg <CLIENT> {
+                choices ignore_case=#true {
+                    choice claude help="Claude Code (`.mcp.json` or `~/.claude.json`)." {
+                        alias claude-code hide=#true
+                    }
+                    choice codex help="OpenAI Codex (`~/.codex/config.toml`)."
+                    choice cursor help="Cursor IDE (`.cursor/mcp.json` or `~/.cursor/mcp.json`)."
+                    choice antigravity help="Google Antigravity (`mcp_config.json`)." {
+                        alias agy
+                        alias google-antigravity hide=#true
+                    }
+                    choice all help="Print configs for every supported client."
+                }
+            }
+        }
+        flag --with-tokensave help="Also include the companion `tokensave` MCP server block in printed configs."
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+    cmd status help="Check MCP registration and `tokensave` status across clients." args_override_self=#false {
+        flag --json help="Emit structured JSON output."
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+    cmd install help="Register `unsloppy` MCP server with Claude Code, Codex, Cursor, or Antigravity." args_override_self=#false {
+        flag --provider help="Target provider to register or remove." required=#true {
+            arg <PROVIDER> {
+                choices ignore_case=#true {
+                    choice claude {
+                        alias claude-code hide=#true
+                    }
+                    choice codex
+                    choice cursor
+                    choice antigravity {
+                        alias agy
+                        alias google-antigravity hide=#true
+                    }
+                    choice all {
+                        alias both hide=#true
+                    }
+                }
+            }
+        }
+        flag --scope help="Registration scope." default=user {
+            arg <SCOPE> {
+                choices ignore_case=#true {
+                    choice user
+                    choice project
+                    choice local
+                }
+            }
+        }
+        flag --dry-run help="Preview exact commands or config edits without modifying disk."
+        flag --json help="Emit structured JSON output."
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+    cmd uninstall help="Remove `unsloppy` MCP server registration from Claude Code, Codex, Cursor, or Antigravity." args_override_self=#false {
+        flag --provider help="Target provider to register or remove." required=#true {
+            arg <PROVIDER> {
+                choices ignore_case=#true {
+                    choice claude {
+                        alias claude-code hide=#true
+                    }
+                    choice codex
+                    choice cursor
+                    choice antigravity {
+                        alias agy
+                        alias google-antigravity hide=#true
+                    }
+                    choice all {
+                        alias both hide=#true
+                    }
+                }
+            }
+        }
+        flag --scope help="Registration scope." default=user {
+            arg <SCOPE> {
+                choices ignore_case=#true {
+                    choice user
+                    choice project
+                    choice local
+                }
+            }
+        }
+        flag --dry-run help="Preview exact commands or config edits without modifying disk."
+        flag --json help="Emit structured JSON output."
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+}
+cmd completions help_heading="Agent & CLI" help="Generate shell completion scripts via `usage-rs`." args_override_self=#false {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <SHELL> help="Target shell for completion script generation." {
+        choices ignore_case=#true {
+            choice bash help="Bourne Again SHell."
+            choice zsh help="Z shell."
+            choice fish help="Friendly interactive shell."
+            choice powershell help=PowerShell. {
+                alias pwsh
+            }
+            choice elvish help="Elvish shell."
+        }
+    }
+}
+cmd spec help_heading="Agent & CLI" help="Emit the portable Usage KDL specification for `unsloppy` (alias: `usage`)." {
+    alias usage
+    flag "-h --help" help="Print help" action=help builtin=#true
+}
+config {
+    file "unsloppy.toml" findup=#true
+    file "deslop.toml" findup=#true
+    prop "languages" type="option<list<string>>" optional=#true help="Enabled language packs (`rust`, `go`, `typescript`, `wire`)."
+    prop "max_prod_file_lines" type="option<uint>" optional=#true help="Default line cap for production source files."
+    prop "layer_order" type="option<list<string>>" optional=#true help="Enforced architectural layer ordering."
+    prop "crate_order" type="option<list<string>>" optional=#true help="Enforced topological crate ordering for `unsloppy dsm`."
+    prop "ts_layer_order" type="option<list<string>>" optional=#true help="Enforced TypeScript module layer ordering."
+    prop "ts_tla_specs" type="option<list<string>>" optional=#true help="Workspace-relative paths to TLA+ specs for TypeScript formal checks."
+    prop "exclude_dirs" type="option<list<string>>" optional=#true help="Directory prefixes excluded from scanning."
+    prop "disabled_rules" type="option<list<string>>" optional=#true help="Rule IDs disabled across the repository."
+    prop "wire_dto_types" type="option<list<string>>" optional=#true help="Cross-language DTO type names checked by the wire contract pack."
+    prop "wire_client_dirs" type="option<list<string>>" optional=#true help="Cross-language client directories checked by the wire contract pack."
+    prop "rust_features" type="option<list<string>>" optional=#true help="Cargo feature names enabled during Rust gate checks."
+    prop "rust_all_features" type="option<bool>" optional=#true help="Enable `--all-features` during Rust gate checks."
+    prop "rust_no_default_features" type="option<bool>" optional=#true help="Pass `--no-default-features` during Rust gate checks."
+    prop "rust_target" type="option<string>" optional=#true help="Target triple passed to Cargo during Rust gate checks."
+    prop "rust_deep_checks" type="option<list<string>>" optional=#true help="Deep Rust checks enabled automatically (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`)."
+    prop "rust_min_coverage_lines" type="option<uint>" optional=#true help="Minimum required line-coverage percentage when `llvm-cov` runs."
+    prop "gate_timeout_secs" type="uint" default=600 help="Per-step gate timeout in seconds." {
+        env "UNSLOPPY_GATE_TIMEOUT_SECS"
+    }
+}

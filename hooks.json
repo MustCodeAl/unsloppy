@@ -1,31 +1,31 @@
 {
   "deslop-guard": {
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "command": "./scripts/antigravity-hook.sh post-edit",
-            "timeout": 15,
-            "type": "command"
-          }
-        ],
-        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content"
-      }
-    ],
+    "enabled": true,
     "SessionStart": [
       {
+        "type": "command",
         "command": "./scripts/antigravity-hook.sh session-start",
-        "timeout": 5,
-        "type": "command"
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/antigravity-hook.sh post-edit",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "Stop": [
       {
+        "type": "command",
         "command": "./scripts/antigravity-hook.sh stop",
-        "timeout": 30,
-        "type": "command"
+        "timeout": 30
       }
-    ],
-    "enabled": true
+    ]
   }
 }

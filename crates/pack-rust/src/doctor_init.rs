@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use core_io::{probe_tool, run_command_bounded};
+use core_io::{probe_system_tool, run_command_bounded};
+use core_runner::companion_deslop_please::{parse_semver_triple, probe_deslop_please};
 use core_runner::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel};
 
 use crate::doctor_cache::{
@@ -108,7 +109,7 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
             )
         });
         let h_machete = scope.spawn(|| {
-            if let Some(ver) = probe_tool("cargo-shear", "--version", root) {
+            if let Some(ver) = probe_system_tool("cargo-shear", "--version", root) {
                 DoctorCheck {
                     name: "cargo-shear".to_string(),
                     level: ProbeLevel::Healthy,
@@ -132,23 +133,7 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
                 "cargo install cargo-nextest --locked",
             )
         });
-        let h_deslop_please = scope.spawn(|| {
-            if let Some(ver) = probe_tool("deslop-please", "--version", root) {
-                DoctorCheck {
-                    name: "deslop-please".to_string(),
-                    level: ProbeLevel::Healthy,
-                    observation: ver,
-                    action: String::new(),
-                }
-            } else {
-                DoctorCheck {
-                    name: "deslop-please".to_string(),
-                    level: ProbeLevel::Degraded,
-                    observation: "not installed".to_string(),
-                    action: "Install via `cargo install deslop-please --locked` for v0.3+ multi-language module-cycle, field-leak, and time-in-test checks.".to_string(),
-                }
-            }
-        });
+        let h_deslop_please = scope.spawn(|| probe_deslop_please(root));
         let h_deslopfy = scope.spawn(|| probe_deslopfy(root));
         let h_ra = scope.spawn(|| {
             probe_optional(
@@ -231,21 +216,21 @@ pub fn plan_rust_init(root: &Path) -> Vec<InitAction> {
             InitExecutable::Regular,
         ),
         (
-            "deslop.toml",
-            "Configures deslop languages, max production file lines, and module layer order.",
+            "unsloppy.toml",
+            "Configures unsloppy languages, max production file lines, and module layer order.",
             "languages = [\"rust\"]\nmax_prod_file_lines = 500\nlayer_order = [\"core\", \"pack\", \"ai\", \"cli\", \"mcp\"]\nexclude_dirs = []\ndisabled_rules = []\n",
             InitExecutable::Regular,
         ),
         (
-            ".deslop/rust-lints.toml",
+            ".unsloppy/rust-lints.toml",
             "Idiomatic [workspace.lints] starter snippet (paste into Cargo.toml) enforcing #[expect], SAFETY comments, and zero unwrap/transmute.",
             STARTER_RUST_LINTS_TOML,
             InitExecutable::Regular,
         ),
         (
-            ".deslop/hooks/post-edit.sh",
+            ".unsloppy/hooks/post-edit.sh",
             "Sub-second D0 check hook runnable by agents after editing Rust files.",
-            "#!/bin/sh\nset -eu\ndeslop check --changed --strict\n",
+            "#!/bin/sh\nset -eu\nunsloppy check --changed --strict\n",
             InitExecutable::Script,
         ),
     ];
@@ -292,17 +277,46 @@ fn probe_beautifulrust_lints(root: &Path) -> DoctorCheck {
             name: "beautifulrust-lints".to_string(),
             level: ProbeLevel::Degraded,
             observation: "Cargo.toml has no [lints] or [workspace.lints] table".to_string(),
-            action: "Run `deslop init --apply` and paste `.deslop/rust-lints.toml` (BeautifulRust lints/lints.toml) into Cargo.toml.".to_string(),
+            action: "Run `unsloppy init --apply` and paste `.unsloppy/rust-lints.toml` (BeautifulRust lints/lints.toml) into Cargo.toml.".to_string(),
         }
     }
 }
 
 fn probe_deslopfy(root: &Path) -> DoctorCheck {
-    if let Some(ver) = probe_tool("cargo-deslopfy", "--version", root) {
+    const MIN_DESLOPFY_VERSION: (u64, u64, u64) = (0, 5, 0);
+    let ver = probe_system_tool("cargo-deslopfy", "--version", root).or_else(|| {
+        run_command_bounded("cargo", &["deslopfy", "--version"], root, 3_000)
+            .ok()
+            .filter(|o| o.exit_code == Some(0))
+            .map(|o| o.stdout.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    if let Some(ver) = ver {
+        if parse_semver_triple(&ver).is_some_and(|v| v < MIN_DESLOPFY_VERSION) {
+            return DoctorCheck {
+                name: "deslopfy".to_string(),
+                level: ProbeLevel::Degraded,
+                observation: format!("{ver} (requires >= 0.5.0)"),
+                action: "Upgrade via `cargo install deslopfy --locked --force` (`--format json`, `--changed-since`, and `deslopfy-baseline.toml` require v0.5.0+)."
+                    .to_string(),
+            };
+        }
+        let mut notes = Vec::new();
+        if root.join("deslopfy.toml").is_file() {
+            notes.push("deslopfy.toml");
+        }
+        if root.join("deslopfy-baseline.toml").is_file() {
+            notes.push("deslopfy-baseline.toml");
+        }
+        let observation = if notes.is_empty() {
+            ver
+        } else {
+            format!("{ver}; {} active", notes.join(" + "))
+        };
         return DoctorCheck {
             name: "deslopfy".to_string(),
             level: ProbeLevel::Healthy,
-            observation: ver,
+            observation,
             action: String::new(),
         };
     }
@@ -326,13 +340,23 @@ fn probe_deslopfy(root: &Path) -> DoctorCheck {
 }
 
 fn probe_required(cmd: &str, arg: &str, root: &Path, fix: &str) -> DoctorCheck {
-    match probe_tool(cmd, arg, root) {
-        Some(ver) => DoctorCheck {
-            name: cmd.to_string(),
-            level: ProbeLevel::Healthy,
-            observation: ver,
-            action: String::new(),
-        },
+    match probe_system_tool(cmd, arg, root) {
+        Some(ver) => {
+            let observation = if cmd == "rustc"
+                && (root.join("rust-toolchain.toml").is_file()
+                    || root.join("rust-toolchain").is_file())
+            {
+                format!("{ver} (system default; repo defines local rust-toolchain)")
+            } else {
+                ver
+            };
+            DoctorCheck {
+                name: cmd.to_string(),
+                level: ProbeLevel::Healthy,
+                observation,
+                action: String::new(),
+            }
+        }
         None => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Blocking,
@@ -343,7 +367,7 @@ fn probe_required(cmd: &str, arg: &str, root: &Path, fix: &str) -> DoctorCheck {
 }
 
 fn probe_optional(cmd: &str, arg: &str, root: &Path, install: &str) -> DoctorCheck {
-    match probe_tool(cmd, arg, root) {
+    match probe_system_tool(cmd, arg, root) {
         Some(ver) => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Healthy,

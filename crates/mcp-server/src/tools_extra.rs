@@ -1,5 +1,5 @@
-//! Extended MCP tool handlers (`deslop_dsm`, `deslop_timings`, `deslop_rules`, `deslop_init`,
-//! and `deslop_hooks_install`) plus the shared `ToolCallResult` response type.
+//! Extended MCP tool handlers (`unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`,
+//! and `unsloppy_hooks_install`) plus the shared `ToolCallResult` response type.
 
 use std::path::Path;
 
@@ -11,7 +11,10 @@ use core_runner::runner::{ApplyMode, run_init};
 use core_scanner::dsm::{build_dsm, load_workspace_graph};
 use core_scanner::rules::CORE_RULES;
 use pack_rust::timings::analyze_build_timings;
-use serde_json::{Map, Value, json};
+use rmcp::model::{CallToolResult, ContentBlock};
+use serde_json::{Value, json};
+
+use crate::params::{HooksInstallParams, InitParams, RulesParams, TimingsParams};
 
 /// Normalized result returned to MCP clients.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +25,20 @@ pub struct ToolCallResult {
     pub is_error: bool,
     /// Optional machine-readable `structuredContent` matching tool `outputSchema`.
     pub structured: Option<Value>,
+}
+
+impl ToolCallResult {
+    /// Converts this result into an `rmcp` [`CallToolResult`].
+    #[must_use]
+    pub fn into_call_tool_result(self) -> CallToolResult {
+        let mut call_res = if self.is_error {
+            CallToolResult::error(vec![ContentBlock::text(self.text)])
+        } else {
+            CallToolResult::success(vec![ContentBlock::text(self.text)])
+        };
+        call_res.structured_content = self.structured;
+        call_res
+    }
 }
 
 pub(crate) fn run_dsm_tool(root: &Path) -> ToolCallResult {
@@ -40,10 +57,10 @@ pub(crate) fn run_dsm_tool(root: &Path) -> ToolCallResult {
     }
 }
 
-pub(crate) fn run_timings_tool(root: &Path, args: Option<&Map<String, Value>>) -> ToolCallResult {
-    let file = args
-        .and_then(|m| m.get("file"))
-        .and_then(Value::as_str)
+pub(crate) fn run_timings_tool(root: &Path, params: TimingsParams) -> ToolCallResult {
+    let file = params
+        .file
+        .as_deref()
         .filter(|s| !s.trim().is_empty())
         .map(Path::new);
     match analyze_build_timings(root, file) {
@@ -60,15 +77,8 @@ pub(crate) fn run_timings_tool(root: &Path, args: Option<&Map<String, Value>>) -
     }
 }
 
-pub(crate) fn run_rules_tool(
-    args: Option<&Map<String, Value>>,
-    packs: &[&dyn LanguagePack],
-) -> ToolCallResult {
-    let lang_filter = match args
-        .and_then(|m| m.get("lang"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-    {
+pub(crate) fn run_rules_tool(params: RulesParams, packs: &[&dyn LanguagePack]) -> ToolCallResult {
+    let lang_filter = match params.lang.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(raw) => match Lang::parse(raw) {
             Some(l) => Some(l),
             None => {
@@ -79,9 +89,9 @@ pub(crate) fn run_rules_tool(
         },
         None => None,
     };
-    let query = args
-        .and_then(|m| m.get("query"))
-        .and_then(Value::as_str)
+    let query = params
+        .query
+        .as_deref()
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
 
@@ -139,20 +149,17 @@ pub(crate) fn run_rules_tool(
 
 pub(crate) fn run_init_tool(
     root: &Path,
-    args: Option<&Map<String, Value>>,
+    params: InitParams,
     packs: &[&dyn LanguagePack],
 ) -> ToolCallResult {
-    let apply = args
-        .and_then(|m| m.get("apply"))
-        .is_some_and(|v| matches!(v, Value::Bool(true)));
-    let mode = if apply {
+    let mode = if params.apply {
         ApplyMode::Apply
     } else {
         ApplyMode::DryRun
     };
     match run_init(root, mode, packs) {
         Ok(actions) => {
-            let mut text = if apply {
+            let mut text = if params.apply {
                 "=== Init Applied ===\n".to_string()
             } else {
                 "=== Init Plan (dry-run; pass `apply: true` to write files) ===\n".to_string()
@@ -175,7 +182,7 @@ pub(crate) fn run_init_tool(
                 text,
                 is_error: false,
                 structured: Some(json!({
-                    "mode": if apply { "apply" } else { "dry-run" },
+                    "mode": if params.apply { "apply" } else { "dry-run" },
                     "actions": rows,
                 })),
             }
@@ -184,13 +191,10 @@ pub(crate) fn run_init_tool(
     }
 }
 
-pub(crate) fn run_hooks_install_tool(
-    root: &Path,
-    args: Option<&Map<String, Value>>,
-) -> ToolCallResult {
-    let raw_provider = args
-        .and_then(|m| m.get("provider"))
-        .and_then(Value::as_str)
+pub(crate) fn run_hooks_install_tool(root: &Path, params: HooksInstallParams) -> ToolCallResult {
+    let raw_provider = params
+        .provider
+        .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("all");
     let Some(provider) = HookProvider::parse(raw_provider) else {
@@ -198,10 +202,7 @@ pub(crate) fn run_hooks_install_tool(
             "Unknown hook provider '{raw_provider}'. Supported: claude, codex, cursor, antigravity, git, all."
         ));
     };
-    let apply = args
-        .and_then(|m| m.get("apply"))
-        .is_some_and(|v| matches!(v, Value::Bool(true)));
-    let mode = if apply {
+    let mode = if params.apply {
         HookMode::Apply
     } else {
         HookMode::DryRun

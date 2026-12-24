@@ -14,13 +14,13 @@ use crate::diff::ReceiptDiff;
 use crate::organize::{build_facets_summary_json, build_organized_json};
 use crate::render_opts::{RenderOptions, finding_to_json, score_colored, shape_top_level_json};
 
-/// Formats `deslop check` findings and summary into Human, JSON, SARIF 2.1.0, or GitHub Annotations.
+/// Formats `unsloppy check` findings and summary into Human, JSON, SARIF 2.1.0, or GitHub Annotations.
 #[must_use]
 pub fn render_check(findings: &[Finding], summary: &AuditSummary, format: OutputFormat) -> String {
     render_check_with_options(findings, summary, format, &RenderOptions::default())
 }
 
-/// Formats `deslop check` findings with explicit grouping, verbosity, and JSON field/section shaping.
+/// Formats `unsloppy check` findings with explicit grouping, verbosity, and JSON field/section shaping.
 #[must_use]
 pub fn render_check_with_options(
     findings: &[Finding],
@@ -42,16 +42,38 @@ pub fn render_check_with_options(
     }
 }
 
-/// Renders a self-explanatory summary of `deslop gate` steps and resulting receipt.
+/// Renders a compact 10-cell visual score meter bar (`[████████░░]`) colored by verdict.
+pub(crate) fn score_meter_bar(style: Style, score: u32, errors: usize, warnings: usize) -> String {
+    let filled = usize::try_from(score.min(100) / 10).unwrap_or(10);
+    let empty = 10usize.saturating_sub(filled);
+    let bar = format!("[{}{}]", "█".repeat(filled), "░".repeat(empty));
+    score_colored(style, errors, warnings, &bar)
+}
+
+/// Renders a self-explanatory summary of `unsloppy gate` steps and resulting receipt.
 #[must_use]
 pub fn render_gate_human(steps: &[StepResult], receipt: &VerificationReceipt) -> String {
     let style = Style::stdout();
     let mut out = style.section("Verification Gate");
+    let mut pass_count = 0usize;
+    let mut fail_count = 0usize;
+    let mut degraded_count = 0usize;
+    let mut total_ms = 0u64;
     for step in steps {
+        total_ms = total_ms.saturating_add(step.duration_ms);
         let badge = match step.status {
-            Status::Pass => style.paint(Tone::GreenBold, "[PASS    ]"),
-            Status::Fail => style.paint(Tone::RedBold, "[FAIL    ]"),
-            Status::Degraded => style.paint(Tone::YellowBold, "[DEGRADED]"),
+            Status::Pass => {
+                pass_count += 1;
+                style.paint(Tone::GreenBold, "[PASS    ]")
+            }
+            Status::Fail => {
+                fail_count += 1;
+                style.paint(Tone::RedBold, "[FAIL    ]")
+            }
+            Status::Degraded => {
+                degraded_count += 1;
+                style.paint(Tone::YellowBold, "[DEGRADED]")
+            }
         };
         let timing = style.paint(Tone::Dim, &format!("({} ms)", step.duration_ms));
         out.push_str(&format!(
@@ -66,7 +88,21 @@ pub fn render_gate_human(steps: &[StepResult], receipt: &VerificationReceipt) ->
             ));
         }
     }
-    out.push('\n');
+    out.push_str(&format!(
+        "\n  {} {} · {} · {} · {}\n\n",
+        style.paint(Tone::Dim, "Gate Summary :"),
+        style.paint(Tone::Green, &format!("{pass_count} passed")),
+        style.paint(Tone::Yellow, &format!("{degraded_count} degraded")),
+        style.paint(
+            if fail_count > 0 {
+                Tone::RedBold
+            } else {
+                Tone::Dim
+            },
+            &format!("{fail_count} failed")
+        ),
+        style.paint(Tone::Dim, &format!("{total_ms} ms total")),
+    ));
     out.push_str(&render_receipt_human(receipt));
     out
 }
@@ -117,8 +153,14 @@ pub fn render_receipt_human(receipt: &VerificationReceipt) -> String {
         receipt.audit.warnings,
         &score_text,
     );
+    let meter = score_meter_bar(
+        style,
+        receipt.audit.score,
+        receipt.audit.errors,
+        receipt.audit.warnings,
+    );
     out.push_str(&format!(
-        "  {} {styled_score} ({} files, {} errors, {} warnings, {} waived)\n",
+        "  {} {styled_score} {meter} ({} files, {} errors, {} warnings, {} waived)\n",
         style.paint(Tone::Dim, "Audit Score  :"),
         receipt.audit.files_scanned,
         receipt.audit.errors,

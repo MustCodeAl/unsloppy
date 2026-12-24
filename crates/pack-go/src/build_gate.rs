@@ -1,10 +1,11 @@
-//! Post-build D1 Go verification steps (`gofmt`, `go vet`, `mygo vet`, `go test -race`, `golangci-lint`, `deadcode`, `go-arch-lint`, `govulncheck`).
+//! Post-build D1 Go verification steps (`gofmt`, `go vet`, `mygo vet`, `go test -race`, `golangci-lint`, `deadcode`, `go-arch-lint`, `govulncheck`, `deslop-please`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use core_contract::types::{Layer, Phase, Status, StepResult};
 use core_io::{probe_tool, run_command_bounded};
+use core_runner::companion_deslop_please::run_deslop_please_gate_step;
 use core_runner::pack::{FailFastMode, GateContext, missing_tool_step};
 use core_runner::step_exec::{
     GATE_STEP_TIMEOUT_MS, qualify_step_name, run_bounded_step, should_skip_step,
@@ -80,6 +81,18 @@ pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             }
             let mut res = func(mod_root);
             res.name = qualified;
+            let failed = res.status == Status::Fail;
+            steps.push(res);
+            if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
+                return steps;
+            }
+        }
+
+        let dp_name = qualify_step_name("go_deslop_please", sub);
+        if !should_skip_step(ctx.skip_steps, "go_deslop_please", &dp_name) {
+            let mut res =
+                run_deslop_please_gate_step("go_deslop_please", "go", mod_root, ctx.config);
+            res.name = dp_name;
             let failed = res.status == Status::Fail;
             steps.push(res);
             if failed && ctx.fail_fast == FailFastMode::StopOnFailure {

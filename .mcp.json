@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "deslop": {
+    "unsloppy": {
+      "command": "unsloppy",
       "args": [
         "mcp"
-      ],
-      "command": "deslop"
+      ]
     }
   }
 }

@@ -1,0 +1,1365 @@
+.TH UNSLOPPY 1
+.SH NAME
+unsloppy \- Layered code\-slop, architecture, security, and verification\-honesty harness
+.SH SYNOPSIS
+\fBunsloppy\fR [OPTIONS] [COMMAND]
+.SH DESCRIPTION
+Catches AI\-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop\-please (v0.3.0+), cargo\-deslopfy (v0.5.0+), anti\-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server.
+.PP
+.SH OPTIONS
+.TP
+\fB\-\-color\fR \fI<COLOR>\fR
+Control terminal ANSI color output (honors NO_COLOR / CLICOLOR / TTY).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_COLOR\fR
+.RE
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.TP
+\fB\-V, \-\-version\fR
+Print version
+.SH COMMANDS
+.TP
+\fBdoctor\fR
+Diagnose local toolchains, companions (`deslop\-please`, `deslopfy`, `anti\-slop`), `tokensave`, and build\-cache conflicts.
+.TP
+\fBinit\fR
+Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks.
+.TP
+\fBinstall\fR
+Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.
+.TP
+\fBupgrade\fR
+Check for updates or upgrade `unsloppy` to the latest release (alias: `update`).
+.RS
+\fIAliases: \fRupdate
+.RE
+.TP
+\fBuninstall\fR
+Uninstall `unsloppy` and optionally remove user\-scope MCP registrations.
+.TP
+\fBconfig\fR
+Show the resolved layered configuration (`global < mise < project < local < env`).
+.TP
+\fBcheck\fR
+Run sub\-second static D0 checks and companion findings without compiling or invoking AI.
+.TP
+\fBpre\-commit\fR
+Lifecycle shortcut: fast D0 pre\-commit verification.
+.TP
+\fBpost\-build\fR
+Lifecycle shortcut: D0 + D1 post\-build verification gate.
+.TP
+\fBpre\-pr\fR
+Lifecycle shortcut: full pre\-PR gate with receipt generation.
+.TP
+\fBgate\fR
+Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt.
+.TP
+\fBselftest\fR
+Plant broken and clean fixtures to prove rules and receipt diffs catch real defects.
+.TP
+\fBstatus\fR
+Unified repo health snapshot (doctor, static score, receipt, waivers, AI sync).
+.TP
+\fBplan\fR
+Prioritized concurrency wave and batch\-edit schedule for parallel agents.
+.TP
+\fBrules\fR
+Search, list, or inspect deterministic rules (`list`, `show <RULE_ID>`).
+.TP
+\fBrules list\fR
+List deterministic rules (filterable by `\-\-lang` and `\-\-query`).
+.TP
+\fBrules show\fR
+Show complete details, rationale, and fix for one rule ID.
+.TP
+\fBwaivers\fR
+List or validate project waivers (`list`, `check`).
+.TP
+\fBwaivers list\fR
+List active, expired, and stale waivers from `.unsloppy/waivers.json`.
+.TP
+\fBwaivers check\fR
+Verify zero expired or stale waivers (exits 2 if any exist).
+.TP
+\fBinspect\fR
+Read a receipt or diff base vs. head receipts to block silent regressions.
+.TP
+\fBwaive\fR
+Record an explicit, justified rule waiver in `.unsloppy/waivers.json`.
+.TP
+\fBdeps\fR
+Inspect `Cargo.lock` duplicate versions, git sources, native TLS, and workspace features.
+.TP
+\fBdsm\fR
+Render workspace Dependency Structure Matrix (DSM) and verify crate layering.
+.TP
+\fBtimings\fR
+Parse `cargo build \-\-timings` HTML and highlight slow duplicate crates.
+.TP
+\fBai\fR
+Sync multi\-agent harnesses, inspect offline crate APIs, build copy\-review packets, or install hooks.
+.TP
+\fBai sync\fR
+Generate or drift\-check Antigravity, Claude Code, Codex, and Cursor plugin files.
+.TP
+\fBai review\-copy\fR
+Build a blinded copy\-clarity review packet across help, rules, principles, and skills.
+.TP
+\fBai crate\-context\fR
+Generate offline crate\-context guidance or inspect a cached crate's `pub` API.
+.TP
+\fBai hooks\fR
+Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git.
+.TP
+\fBmcp\fR
+Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations.
+.TP
+\fBmcp serve\fR
+Run the `rmcp 3.14` stdio MCP server.
+.TP
+\fBmcp print\fR
+Print ready\-to\-paste MCP client configuration snippets.
+.TP
+\fBmcp status\fR
+Check MCP registration and `tokensave` status across clients.
+.TP
+\fBmcp install\fR
+Register `unsloppy` MCP server with Claude Code, Codex, Cursor, or Antigravity.
+.TP
+\fBmcp uninstall\fR
+Remove `unsloppy` MCP server registration from Claude Code, Codex, Cursor, or Antigravity.
+.TP
+\fBcompletions\fR
+Generate shell completion scripts via `usage\-rs`.
+.TP
+\fBspec\fR
+Emit the portable Usage KDL specification for `unsloppy` (alias: `usage`).
+.RS
+\fIAliases: \fRusage
+.RE
+.SH "UNSLOPPY DOCTOR"
+Diagnose local toolchains, companions (`deslop\-please`, `deslopfy`, `anti\-slop`), `tokensave`, and build\-cache conflicts.
+.PP
+\fBUsage:\fR unsloppy doctor [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit machine\-readable JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY INIT"
+Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks.
+.PP
+\fBUsage:\fR unsloppy init [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-apply\fR
+Write missing config files and hook scripts atomically.
+.TP
+\fB\-\-dry\-run\fR
+Preview planned changes without modifying disk (default).
+.TP
+\fB\-\-json\fR
+Emit JSON action plan.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Write starter guardrails and hooks atomically
+.PP
+.RS 4
+unsloppy init \-\-apply
+.RE
+.SH "UNSLOPPY INSTALL"
+Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.
+.PP
+\fBUsage:\fR unsloppy install [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory for optional `\-\-hooks` (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-method\fR \fI<METHOD>\fR
+Installation method.
+.RS
+\fIDefault: \fRauto
+.RE
+.TP
+\fB\-\-version\fR \fI<VERSION>\fR
+Specific release version or tag (e.g. `v0.6.0`).
+.TP
+\fB\-\-hooks\fR
+Also install verification hooks for detected AI clients and git.
+.TP
+\fB\-\-mcp\fR
+Also register the `unsloppy` MCP server across supported clients.
+.TP
+\fB\-\-all\fR
+Shorthand for `\-\-hooks \-\-mcp`.
+.TP
+\fB\-\-dry\-run\fR
+Preview planned steps without modifying the machine.
+.TP
+\fB\-\-json\fR
+Emit structured JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Install binary, agent/git hooks, and MCP registrations in one step
+.PP
+.RS 4
+unsloppy install \-\-all
+.RE
+.SH "UNSLOPPY UPGRADE"
+Check for updates or upgrade `unsloppy` to the latest release (alias: `update`).
+.PP
+\fBUsage:\fR unsloppy upgrade [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Working directory for update checks (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-method\fR \fI<METHOD>\fR
+Override auto\-detected install method.
+.RS
+\fIDefault: \fRauto
+.RE
+.TP
+\fB\-\-version\fR \fI<VERSION>\fR
+Target release version or tag (defaults to latest GitHub release).
+.TP
+\fB\-\-check\fR
+Check for updates without installing.
+.TP
+\fB\-\-force\fR
+Reinstall even when already at the target version.
+.TP
+\fB\-\-dry\-run\fR
+Preview planned upgrade commands without running them.
+.TP
+\fB\-\-json\fR
+Emit structured JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Check if a newer unsloppy release is available
+.PP
+.RS 4
+unsloppy upgrade \-\-check
+.RE
+.SH "UNSLOPPY UNINSTALL"
+Uninstall `unsloppy` and optionally remove user\-scope MCP registrations.
+.PP
+\fBUsage:\fR unsloppy uninstall [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Working directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-method\fR \fI<METHOD>\fR
+Override auto\-detected install method.
+.RS
+\fIDefault: \fRauto
+.RE
+.TP
+\fB\-\-mcp\fR
+Also remove `unsloppy` MCP registrations (user scope).
+.TP
+\fB\-\-all\fR
+Remove binary and all user\-scope MCP registrations.
+.TP
+\fB\-\-dry\-run\fR
+Preview planned removal without modifying disk.
+.TP
+\fB\-\-json\fR
+Emit structured JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Preview what uninstall would remove
+.PP
+.RS 4
+unsloppy uninstall \-\-dry\-run
+.RE
+.SH "UNSLOPPY CONFIG"
+Show the resolved layered configuration (`global < mise < project < local < env`).
+.PP
+\fBUsage:\fR unsloppy config [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit machine\-readable JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY CHECK"
+Run sub\-second static D0 checks and companion findings without compiling or invoking AI.
+.PP
+\fBUsage:\fR unsloppy check [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-changed\fR
+Scan only files changed/untracked in git (plus manifests).
+.TP
+\fB\-\-strict\fR
+Treat warnings (not only errors) as a failing exit code (2).
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Filter to a specific language pack.
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Output format (mutually exclusive with shorthand format flags).
+.TP
+\fB\-\-json\fR
+Shorthand for `\-\-format json`.
+.TP
+\fB\-\-jsonl\fR
+Shorthand for `\-\-format jsonl` (1 JSON finding per line).
+.TP
+\fB\-\-md\fR
+Shorthand for `\-\-format md` (grouped Markdown tables).
+.TP
+\fB\-\-tsv\fR
+Shorthand for `\-\-format tsv` (token\-efficient tab\-separated values).
+.TP
+\fB\-\-compact\fR
+Shorthand for `\-\-format compact` (ultra\-dense pipe\-delimited records).
+.TP
+\fB\-\-sarif\fR
+Shorthand for `\-\-format sarif`.
+.TP
+\fB\-\-github\fR
+Shorthand for `\-\-format github`.
+.TP
+\fB\-o, \-\-out\fR \fI<OUT>\fR
+Write rendered output atomically to a file (auto\-infers format from extension when `\-\-format` is omitted).
+.TP
+\fB\-\-group\-by\fR \fI<GROUP_BY>\fR
+Organize findings by dimension.
+.TP
+\fB\-q, \-\-quiet\fR
+Short/quiet token\-saving output (1 line per finding; minimal JSON keys).
+.TP
+\fB\-v, \-\-verbose\fR
+Verbose diagnostic output (includes Why, Code snippets, full facets, FP notes, concurrency summary).
+.TP
+\fB\-\-fields\fR \fI<FIELDS>\fR
+Comma\-separated JSON finding fields to emit (e.g. `rule_id,file,line,fix,certainty`).
+.TP
+\fB\-\-sections\fR \fI<SECTIONS>\fR
+Comma\-separated top\-level JSON sections to emit (e.g. `summary,facets,organized,findings`).
+.TP
+\fB\-\-rule\fR \fI<RULE>\fR
+Filter to an exact rule ID (case\-insensitive).
+.TP
+\fB\-\-file\fR \fI<FILE>\fR
+Filter to files whose path contains this substring.
+.TP
+\fB\-\-directory\fR \fI<DIRECTORY>\fR
+Filter to files inside this directory prefix.
+.TP
+\fB\-\-workspace\fR \fI<WORKSPACE>\fR
+Filter to a workspace member / crate / package root (e.g. `crates/api`).
+.TP
+\fB\-\-tool\fR \fI<TOOL>\fR
+Filter by analyzer/tool.
+.TP
+\fB\-\-severity\fR \fI<SEVERITY>\fR
+Filter by severity.
+.TP
+\fB\-\-type\fR \fI<TYPE>\fR
+Filter by semantic finding type.
+.TP
+\fB\-\-complexity\fR \fI<COMPLEXITY>\fR
+Filter by fix complexity.
+.TP
+\fB\-\-stage\fR \fI<STAGE>\fR
+Filter by pipeline stage.
+.TP
+\fB\-\-certainty\fR \fI<CERTAINTY>\fR
+Filter by certainty.
+.TP
+\fB\-\-false\-positives\fR \fI<FALSE_POSITIVES>\fR
+Possible false\-positive policy.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+all static checks passed
+.TP
+\fB2\fR
+static errors or strict warnings detected
+\fBExamples:\fR
+.PP
+Verify only changed files strictly
+.PP
+.RS 4
+unsloppy check \-\-changed \-\-strict
+.RE
+.SH "UNSLOPPY PRE-COMMIT"
+Lifecycle shortcut: fast D0 pre\-commit verification.
+.PP
+\fBUsage:\fR unsloppy pre\-commit [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-changed\fR
+Scan only uncommitted/untracked files.
+.TP
+\fB\-\-strict\fR
+Fail on warnings as well as errors.
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Language filter.
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Output format.
+.TP
+\fB\-\-json\fR
+Shorthand for `\-\-format json`.
+.TP
+\fB\-q, \-\-quiet\fR
+Short/quiet 1\-line output.
+.TP
+\fB\-v, \-\-verbose\fR
+Verbose diagnostic output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Fast D0 static check before committing
+.PP
+.RS 4
+unsloppy pre\-commit \-\-changed \-\-strict
+.RE
+.SH "UNSLOPPY POST-BUILD"
+Lifecycle shortcut: D0 + D1 post\-build verification gate.
+.PP
+\fBUsage:\fR unsloppy post\-build [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-strict\fR
+Treat warnings or degraded optional steps as failure.
+.TP
+\fB\-\-fail\-on\-taint\fR
+Fail if the resulting receipt is TAINTED.
+.TP
+\fB\-\-fail\-fast\fR
+Stop at the first failing verification step.
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Language filter.
+.TP
+\fB\-\-skip\fR \fI<SKIP>\fR
+Comma\-separated step names to skip (marks receipt TAINTED).
+.TP
+\fB\-\-with\fR \fI<WITH>\fR
+Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `careful`, `mutants`, `all`).
+.TP
+\fB\-\-receipt\fR \fI<RECEIPT>\fR
+Receipt output path (defaults to `.unsloppy/receipt.json` on `pre\-pr`).
+.TP
+\fB\-\-json\fR
+Emit structured JSON receipt.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY PRE-PR"
+Lifecycle shortcut: full pre\-PR gate with receipt generation.
+.PP
+\fBUsage:\fR unsloppy pre\-pr [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-strict\fR
+Treat warnings or degraded optional steps as failure.
+.TP
+\fB\-\-fail\-on\-taint\fR
+Fail if the resulting receipt is TAINTED.
+.TP
+\fB\-\-fail\-fast\fR
+Stop at the first failing verification step.
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Language filter.
+.TP
+\fB\-\-skip\fR \fI<SKIP>\fR
+Comma\-separated step names to skip (marks receipt TAINTED).
+.TP
+\fB\-\-with\fR \fI<WITH>\fR
+Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `careful`, `mutants`, `all`).
+.TP
+\fB\-\-receipt\fR \fI<RECEIPT>\fR
+Receipt output path (defaults to `.unsloppy/receipt.json` on `pre\-pr`).
+.TP
+\fB\-\-json\fR
+Emit structured JSON receipt.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY GATE"
+Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt.
+.PP
+\fBUsage:\fR unsloppy gate [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-phase\fR \fI<PHASE>\fR
+Verification phase.
+.RS
+\fIDefault: \fRpost\-build
+.RE
+.TP
+\fB\-\-strict\fR
+Fail (exit 2) on warnings or degraded steps when optional tools are missing.
+.TP
+\fB\-\-require\-untainted\fR
+Fail (exit 2) if the resulting receipt is TAINTED.
+.TP
+\fB\-\-fail\-fast\fR
+Stop running later build steps after the first failing step.
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Filter language pack.
+.TP
+\fB\-\-skip\fR \fI<SKIP>\fR
+Comma\-separated step names to skip (always marks receipt TAINTED).
+.TP
+\fB\-\-only\fR \fI<ONLY>\fR
+Comma\-separated step names to run exclusively (always marks receipt TAINTED).
+.TP
+\fB\-\-timeout\fR \fI<TIMEOUT>\fR
+Per\-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_SECS`).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_GATE_TIMEOUT_SECS\fR
+.RE
+.RS
+\fIDeprecated environment: \fR\fBDESLOP_GATE_TIMEOUT_SECS\fR
+.RE
+.TP
+\fB\-\-with\fR \fI<WITH>\fR
+Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `careful`, `mutants`, `all`).
+.TP
+\fB\-\-receipt\fR \fI<RECEIPT>\fR
+Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `\-\-receipt` is given).
+.TP
+\fB\-\-json\fR
+Emit structured JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+all gate steps passed cleanly
+.TP
+\fB1\fR
+invalid flags or receipt I/O error
+.TP
+\fB2\fR
+gate failed, degraded under \-\-strict, or tainted under \-\-require\-untainted
+\fBExamples:\fR
+.PP
+Run build gate and write .unsloppy/receipt.json
+.PP
+.RS 4
+unsloppy gate \-\-phase post\-build \-\-strict \-\-receipt
+.RE
+.PP
+Run full pre\-PR gate with deep Rust security, unsafe, coverage, UB, and mutation checks
+.PP
+.RS 4
+unsloppy gate \-\-phase pre\-pr \-\-with audit,geiger,llvm\-cov,careful,mutants
+.RE
+.SH "UNSLOPPY SELFTEST"
+Plant broken and clean fixtures to prove rules and receipt diffs catch real defects.
+.PP
+\fBUsage:\fR unsloppy selftest [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-keep\fR
+Preserve the temporary scratch directory on disk for manual inspection.
+.TP
+\fB\-\-json\fR
+Emit structured JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY STATUS"
+Unified repo health snapshot (doctor, static score, receipt, waivers, AI sync).
+.PP
+\fBUsage:\fR unsloppy status [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit structured JSON status snapshot.
+.TP
+\fB\-\-md\fR
+Emit GitHub\-flavored Markdown status summary.
+.TP
+\fB\-q, \-\-quiet\fR
+Short/quiet 1\-line output.
+.TP
+\fB\-v, \-\-verbose\fR
+Verbose diagnostic output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Unified doctor + check + receipt + waivers + sync snapshot
+.PP
+.RS 4
+unsloppy status \-\-json
+.RE
+.SH "UNSLOPPY PLAN"
+Prioritized concurrency wave and batch\-edit schedule for parallel agents.
+.PP
+\fBUsage:\fR unsloppy plan [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-changed\fR
+Plan only for changed/untracked files.
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Language filter.
+.TP
+\fB\-\-group\-by\fR \fI<GROUP_BY>\fR
+Grouping dimension for organized buckets.
+.TP
+\fB\-\-json\fR
+Emit structured JSON plan (`concurrency_plan`, `batch_hints`, `facets`, `organized`).
+.TP
+\fB\-\-md\fR
+Emit Markdown plan.
+.TP
+\fB\-q, \-\-quiet\fR
+Short/quiet 1\-line output.
+.TP
+\fB\-v, \-\-verbose\fR
+Verbose diagnostic output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Emit prioritized concurrency waves and batch\-edit schedule
+.PP
+.RS 4
+unsloppy plan \-\-json
+.RE
+.SH "UNSLOPPY RULES"
+Search, list, or inspect deterministic rules (`list`, `show <RULE_ID>`).
+.PP
+\fBUsage:\fR unsloppy rules [OPTIONS] [COMMAND]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Language filter when listing rules directly (`unsloppy rules \-\-lang rust`).
+.TP
+\fB\-\-query\fR \fI<QUERY>\fR
+Case\-insensitive keyword filter.
+.TP
+\fB\-\-json\fR
+Emit JSON catalog.
+.TP
+\fB\-\-md\fR
+Emit Markdown table.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY RULES LIST"
+List deterministic rules (filterable by `\-\-lang` and `\-\-query`).
+.PP
+\fBUsage:\fR unsloppy rules list [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Language filter.
+.TP
+\fB\-\-query\fR \fI<QUERY>\fR
+Case\-insensitive keyword filter.
+.TP
+\fB\-\-json\fR
+Emit JSON catalog.
+.TP
+\fB\-\-md\fR
+Emit Markdown table.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY RULES SHOW"
+Show complete details, rationale, and fix for one rule ID.
+.PP
+\fBUsage:\fR unsloppy rules show [OPTIONS] <RULE_ID>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-json\fR
+Emit JSON rule record.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<RULE_ID>\fR
+Exact rule ID (case\-insensitive).
+.SH "UNSLOPPY WAIVERS"
+List or validate project waivers (`list`, `check`).
+.PP
+\fBUsage:\fR unsloppy waivers [OPTIONS] [COMMAND]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit structured JSON.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY WAIVERS LIST"
+List active, expired, and stale waivers from `.unsloppy/waivers.json`.
+.PP
+\fBUsage:\fR unsloppy waivers list [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit structured JSON.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY WAIVERS CHECK"
+Verify zero expired or stale waivers (exits 2 if any exist).
+.PP
+\fBUsage:\fR unsloppy waivers check [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit structured JSON.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY INSPECT"
+Read a receipt or diff base vs. head receipts to block silent regressions.
+.PP
+\fBUsage:\fR unsloppy inspect [OPTIONS] [<PATHS>] ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-diff\fR
+Compare `<base\-receipt.json>` vs. `<head\-receipt.json>` and fail on regressions.
+.TP
+\fB\-\-json\fR
+Emit structured JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<PATHS>\fR
+Receipt path (or `<base> <head>` when `\-\-diff` is set).
+\fBExamples:\fR
+.PP
+Block silent regressions between two verification receipts
+.PP
+.RS 4
+unsloppy inspect \-\-diff base.json .unsloppy/receipt.json
+.RE
+.SH "UNSLOPPY WAIVE"
+Record an explicit, justified rule waiver in `.unsloppy/waivers.json`.
+.PP
+\fBUsage:\fR unsloppy waive [OPTIONS] <RULE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-reason\fR \fI<REASON>\fR
+Technical justification explaining why this exception is safe (>= 12 chars).
+.TP
+\fB\-\-file\fR \fI<FILE>\fR
+Limit waiver to a single workspace\-relative POSIX file path.
+.TP
+\fB\-\-expires\fR \fI<EXPIRES>\fR
+Expiration date (`YYYY\-MM\-DD`) after which `CORE_EXPIRED_WAIVER` fails.
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit JSON record.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<RULE>\fR
+Rule ID to waive (for example `RUST_CLONE_DENSITY`).
+\fBExamples:\fR
+.PP
+Record a justified exception in .unsloppy/waivers.json
+.PP
+.RS 4
+unsloppy waive RUST_CLONE_DENSITY \-\-reason "Verified non\-empty invariant above"
+.RE
+.SH "UNSLOPPY DEPS"
+Inspect `Cargo.lock` duplicate versions, git sources, native TLS, and workspace features.
+.PP
+\fBUsage:\fR unsloppy deps [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit machine\-readable JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY DSM"
+Render workspace Dependency Structure Matrix (DSM) and verify crate layering.
+.PP
+\fBUsage:\fR unsloppy dsm [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-json\fR
+Emit machine\-readable JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY TIMINGS"
+Parse `cargo build \-\-timings` HTML and highlight slow duplicate crates.
+.PP
+\fBUsage:\fR unsloppy timings [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-file\fR \fI<FILE>\fR
+Explicit path to `cargo\-timing*.html`.
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY AI"
+Sync multi\-agent harnesses, inspect offline crate APIs, build copy\-review packets, or install hooks.
+.PP
+\fBUsage:\fR unsloppy ai [OPTIONS] <COMMAND>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY AI SYNC"
+Generate or drift\-check Antigravity, Claude Code, Codex, and Cursor plugin files.
+.PP
+\fBUsage:\fR unsloppy ai sync [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-out\fR \fI<OUT>\fR
+Output repository directory (default: current directory `.`).
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Alias for `\-\-out`.
+.TP
+\fB\-\-check\fR
+Verify generated files match canonical `ai/` sources without modifying disk.
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY AI REVIEW-COPY"
+Build a blinded copy\-clarity review packet across help, rules, principles, and skills.
+.PP
+\fBUsage:\fR unsloppy ai review\-copy [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY AI CRATE-CONTEXT"
+Generate offline crate\-context guidance or inspect a cached crate's `pub` API.
+.PP
+\fBUsage:\fR unsloppy ai crate\-context [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-crate\fR \fI<CRATE>\fR
+Inspect a workspace or cached `$CARGO_HOME` dependency's `pub` API offline.
+.TP
+\fB\-\-write\fR
+Write generated project context to `.unsloppy/crate\-context.md`.
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY AI HOOKS"
+Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git.
+.PP
+\fBUsage:\fR unsloppy ai hooks [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR
+Target client provider.
+.RS
+\fIDefault: \fRall
+.RE
+.TP
+\fB\-\-dry\-run\fR
+Preview hook changes without writing to disk.
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY MCP"
+Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations.
+.PP
+\fBUsage:\fR unsloppy mcp [OPTIONS] [COMMAND]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY MCP SERVE"
+Run the `rmcp 3.14` stdio MCP server.
+.PP
+\fBUsage:\fR unsloppy mcp serve [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY MCP PRINT"
+Print ready\-to\-paste MCP client configuration snippets.
+.PP
+\fBUsage:\fR unsloppy mcp print [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-client\fR \fI<CLIENT>\fR
+Target client config format.
+.RS
+\fIDefault: \fRall
+.RE
+.TP
+\fB\-\-with\-tokensave\fR
+Also include the companion `tokensave` MCP server block in printed configs.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY MCP STATUS"
+Check MCP registration and `tokensave` status across clients.
+.PP
+\fBUsage:\fR unsloppy mcp status [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-json\fR
+Emit structured JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY MCP INSTALL"
+Register `unsloppy` MCP server with Claude Code, Codex, Cursor, or Antigravity.
+.PP
+\fBUsage:\fR unsloppy mcp install [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR
+Target provider to register or remove.
+.TP
+\fB\-\-scope\fR \fI<SCOPE>\fR
+Registration scope.
+.RS
+\fIDefault: \fRuser
+.RE
+.TP
+\fB\-\-dry\-run\fR
+Preview exact commands or config edits without modifying disk.
+.TP
+\fB\-\-json\fR
+Emit structured JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY MCP UNINSTALL"
+Remove `unsloppy` MCP server registration from Claude Code, Codex, Cursor, or Antigravity.
+.PP
+\fBUsage:\fR unsloppy mcp uninstall [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR
+Target provider to register or remove.
+.TP
+\fB\-\-scope\fR \fI<SCOPE>\fR
+Registration scope.
+.RS
+\fIDefault: \fRuser
+.RE
+.TP
+\fB\-\-dry\-run\fR
+Preview exact commands or config edits without modifying disk.
+.TP
+\fB\-\-json\fR
+Emit structured JSON output.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY COMPLETIONS"
+Generate shell completion scripts via `usage\-rs`.
+.PP
+\fBUsage:\fR unsloppy completions [OPTIONS] <SHELL>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<SHELL>\fR
+Target shell for completion script generation.
+.SH "UNSLOPPY SPEC"
+Emit the portable Usage KDL specification for `unsloppy` (alias: `usage`).
+.PP
+\fBUsage:\fR unsloppy spec [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH CONFIGURATION
+Read from the following, in ascending precedence:
+.RS 4
+.PP
+unsloppy.toml (and in every parent directory)
+.PP
+deslop.toml (and in every parent directory)
+.RE
+.PP
+\fBcrate_order\fR
+.RS 4
+Enforced topological crate ordering for `unsloppy dsm`.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBdisabled_rules\fR
+.RS 4
+Rule IDs disabled across the repository.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBexclude_dirs\fR
+.RS 4
+Directory prefixes excluded from scanning.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBgate_timeout_secs\fR
+.RS 4
+Per\-step gate timeout in seconds.
+.PP
+type: uint; default: 600; set with: UNSLOPPY_GATE_TIMEOUT_SECS
+.RE
+.PP
+\fBlanguages\fR
+.RS 4
+Enabled language packs (`rust`, `go`, `typescript`, `wire`).
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBlayer_order\fR
+.RS 4
+Enforced architectural layer ordering.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBmax_prod_file_lines\fR
+.RS 4
+Default line cap for production source files.
+.PP
+type: option<uint>; optional: true
+.RE
+.PP
+\fBrust_all_features\fR
+.RS 4
+Enable `\-\-all\-features` during Rust gate checks.
+.PP
+type: option<bool>; optional: true
+.RE
+.PP
+\fBrust_deep_checks\fR
+.RS 4
+Deep Rust checks enabled automatically (`audit`, `geiger`, `llvm\-cov`, `careful`, `mutants`, `all`).
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBrust_features\fR
+.RS 4
+Cargo feature names enabled during Rust gate checks.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBrust_min_coverage_lines\fR
+.RS 4
+Minimum required line\-coverage percentage when `llvm\-cov` runs.
+.PP
+type: option<uint>; optional: true
+.RE
+.PP
+\fBrust_no_default_features\fR
+.RS 4
+Pass `\-\-no\-default\-features` during Rust gate checks.
+.PP
+type: option<bool>; optional: true
+.RE
+.PP
+\fBrust_target\fR
+.RS 4
+Target triple passed to Cargo during Rust gate checks.
+.PP
+type: option<string>; optional: true
+.RE
+.PP
+\fBts_layer_order\fR
+.RS 4
+Enforced TypeScript module layer ordering.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBts_tla_specs\fR
+.RS 4
+Workspace\-relative paths to TLA+ specs for TypeScript formal checks.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBwire_client_dirs\fR
+.RS 4
+Cross\-language client directories checked by the wire contract pack.
+.PP
+type: option<list<string>>; optional: true
+.RE
+.PP
+\fBwire_dto_types\fR
+.RS 4
+Cross\-language DTO type names checked by the wire contract pack.
+.PP
+type: option<list<string>>; optional: true
+.RE

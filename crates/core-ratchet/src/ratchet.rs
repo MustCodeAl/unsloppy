@@ -63,7 +63,7 @@ pub fn evaluate_ratchet(
             } else if current == 0 && limit > 0 {
                 if degraded_or_skipped_rules.contains(rule) && limit >= SUSPECT_DROP_THRESHOLD {
                     report.warnings.push(format!(
-                        "Rule '{rule}' dropped from {limit} to 0 in '{file}' while marked skipped or degraded (missing tool). Refusing to lower the baseline to 0 until the check actually runs — install missing tools shown by `deslop doctor` and re-run without `--skip`."
+                        "Rule '{rule}' dropped from {limit} to 0 in '{file}' while marked skipped or degraded (missing tool). Refusing to lower the baseline to 0 until the check actually runs — install missing tools shown by `unsloppy doctor` and re-run without `--skip`."
                     ));
                 } else {
                     report.graduated_to_zero.push((rule.clone(), file.clone()));

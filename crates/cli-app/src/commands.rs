@@ -23,11 +23,20 @@ use crate::cmd_ai::{
 use crate::cmd_arch::handle_dsm;
 use crate::cmd_catalog::{WaiversMode, handle_rules_list, handle_rules_show, handle_waivers};
 use crate::cmd_lifecycle::{handle_plan, handle_status};
+use crate::cmd_manage::{
+    InstallRequest, UninstallRequest, UpgradeRequest, handle_config, handle_install,
+    handle_uninstall, handle_upgrade,
+};
 use crate::cmd_mcp::handle_mcp_action;
 use crate::cmd_receipt::{handle_inspect, handle_selftest, handle_waive};
 use crate::cmd_rust::{handle_deps, handle_timings};
-use crate::help::help_text;
 use crate::io_out::{write_err, write_out};
+
+static RUST_PACK: RustPack = RustPack;
+static GO_PACK: GoPack = GoPack;
+static TS_PACK: TypeScriptPack = TypeScriptPack;
+static WIRE_PACK: WirePack = WirePack;
+static ALL_PACKS: &[&dyn LanguagePack] = &[&RUST_PACK, &GO_PACK, &TS_PACK, &WIRE_PACK];
 
 /// Dispatches CLI arguments and returns POSIX-style exit code (`0` pass, `1` error, `2` failed check/gate/diff).
 #[must_use]
@@ -40,27 +49,75 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
         }
     };
 
-    let rust_pack = RustPack;
-    let go_pack = GoPack;
-    let ts_pack = TypeScriptPack;
-    let wire_pack = WirePack;
-    let packs: [&dyn LanguagePack; 4] = [&rust_pack, &go_pack, &ts_pack, &wire_pack];
+    let packs = ALL_PACKS;
 
     match cmd {
-        Command::Help(topic) => {
-            write_out(help_text(topic.as_deref()));
+        Command::Help(rendered) => {
+            write_out(&rendered);
             0
         }
         Command::Version => {
-            write_out(&format!("deslop {}\n", env!("CARGO_PKG_VERSION")));
+            write_out(&format!("unsloppy {}\n", env!("CARGO_PKG_VERSION")));
             0
         }
-        Command::Doctor { root, output } => handle_doctor(&root, &packs, output),
+        Command::Doctor { root, output } => handle_doctor(&root, packs, output),
         Command::Init {
             root,
             apply,
             output,
-        } => handle_init(&root, apply, &packs, output),
+        } => handle_init(&root, apply, packs, output),
+        Command::Install {
+            root,
+            method,
+            version,
+            hooks,
+            mcp,
+            all,
+            dry_run,
+            output,
+        } => handle_install(InstallRequest {
+            cwd: &root,
+            method,
+            version: version.as_deref(),
+            hooks,
+            mcp,
+            all,
+            dry_run,
+            output,
+        }),
+        Command::Upgrade {
+            root,
+            method,
+            version,
+            check,
+            force,
+            dry_run,
+            output,
+        } => handle_upgrade(UpgradeRequest {
+            cwd: &root,
+            method_arg: method,
+            target_version: version.as_deref(),
+            check_only: check,
+            force,
+            dry_run,
+            output,
+        }),
+        Command::Uninstall {
+            root,
+            method,
+            mcp,
+            all,
+            dry_run,
+            output,
+        } => handle_uninstall(UninstallRequest {
+            cwd: &root,
+            method_arg: method,
+            remove_mcp: mcp,
+            all,
+            dry_run,
+            output,
+        }),
+        Command::Config { root, output } => handle_config(&root, output),
         Command::Check {
             root,
             scope,
@@ -79,13 +136,13 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             out_file.as_deref(),
             &filter,
             &render,
-            &packs,
+            packs,
         ),
         Command::Status {
             root,
             format,
             verbosity,
-        } => handle_status(&root, format, verbosity, &packs),
+        } => handle_status(&root, format, verbosity, packs),
         Command::Plan {
             root,
             scope,
@@ -93,13 +150,13 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             group_by,
             format,
             verbosity,
-        } => handle_plan(&root, scope, lang, group_by, format, verbosity, &packs),
+        } => handle_plan(&root, scope, lang, group_by, format, verbosity, packs),
         Command::RulesList {
             lang,
             query,
             format,
-        } => handle_rules_list(lang, query.as_deref(), format, &packs),
-        Command::RulesShow { rule_id, output } => handle_rules_show(&rule_id, output, &packs),
+        } => handle_rules_list(lang, query.as_deref(), format, packs),
+        Command::RulesShow { rule_id, output } => handle_rules_show(&rule_id, output, packs),
         Command::WaiversList { root, output } => handle_waivers(&root, WaiversMode::List, output),
         Command::WaiversCheck { root, output } => handle_waivers(&root, WaiversMode::Check, output),
         Command::Gate {
@@ -127,7 +184,7 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             timeout_secs,
             with,
             receipt,
-            &packs,
+            packs,
             output,
         ),
         Command::Inspect {
@@ -149,7 +206,7 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             &reason,
             file.as_deref(),
             expires_on.as_deref(),
-            &packs,
+            packs,
             output,
         ),
         Command::Deps { root, output } => handle_deps(&root, output),
@@ -169,8 +226,8 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             mode,
             output,
         } => handle_ai_hooks(&root, provider, mode, output),
-        Command::Selftest { keep, output } => handle_selftest(keep, &packs, output),
-        Command::Mcp(action) => handle_mcp_action(action, &packs),
+        Command::Selftest { keep, output } => handle_selftest(keep, packs, output),
+        Command::Mcp(action) => handle_mcp_action(action, packs),
         Command::Completions { shell } => {
             write_out(&completion_script(shell));
             0
@@ -258,6 +315,12 @@ fn handle_check(
     render: &RenderOptions,
     packs: &[&dyn LanguagePack],
 ) -> i32 {
+    if format == core_contract::types::OutputFormat::Json
+        || format == core_contract::types::OutputFormat::Jsonl
+        || format == core_contract::types::OutputFormat::Sarif
+    {
+        core_io::set_color_choice(core_io::ColorChoice::Never);
+    }
     let mut opts = CheckOptions::default_now();
     opts.scope = scope;
     opts.lang_filter = lang;

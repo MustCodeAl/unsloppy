@@ -634,20 +634,20 @@
     };
 
     const MCP_CATALOG = [
-      { name: "deslop_doctor", desc: "Probe toolchains, mbx, mise, deslopfy, tokensave, anti-slop", args: {} },
-      { name: "deslop_check", desc: "Static audit with grouped findings & batch-edit hints", args: { changed: true, strict: true } },
-      { name: "deslop_gate", desc: "Run full phase verification gate & issue receipt", args: { phase: "pre-pr", receipt: true } },
-      { name: "deslop_inspect", desc: "Read latest verification receipt summary", args: {} },
-      { name: "deslop_deps", desc: "Audit Cargo.lock duplicate versions", args: {} },
-      { name: "deslop_ai_sync", desc: "Sync or drift-check canonical ai/ harness files", args: { check: true } },
-      { name: "deslop_review_copy", desc: "Build blinded copy-clarity review packet", args: {} },
-      { name: "deslop_selftest", desc: "Verify defect-catching rules against synthetic bugs", args: {} },
-      { name: "deslop_crate_context", desc: "Generate offline .deslop/crate-context.md or inspect crate API", args: { write: true } },
-      { name: "deslop_dsm", desc: "Compute workspace Dependency Structure Matrix", args: {} },
-      { name: "deslop_timings", desc: "Rank slowest compilation units", args: {} },
-      { name: "deslop_rules", desc: "List active deslop rules and metadata", args: {} },
-      { name: "deslop_init", desc: "Bootstrap deslop.toml and ignore defaults", args: { apply: false } },
-      { name: "deslop_hooks_install", desc: "Install or preview provider lifecycle hooks", args: { provider: "antigravity", dry_run: true } }
+      { name: "unsloppy_doctor", desc: "Probe toolchains, mbx, mise, deslopfy, tokensave, anti-slop", args: {} },
+      { name: "unsloppy_check", desc: "Static audit with grouped findings & batch-edit hints", args: { changed: true, strict: true } },
+      { name: "unsloppy_gate", desc: "Run full phase verification gate & issue receipt", args: { phase: "pre-pr", receipt: true } },
+      { name: "unsloppy_inspect", desc: "Read latest verification receipt summary", args: {} },
+      { name: "unsloppy_deps", desc: "Audit Cargo.lock duplicate versions", args: {} },
+      { name: "unsloppy_ai_sync", desc: "Sync or drift-check canonical ai/ harness files", args: { check: true } },
+      { name: "unsloppy_review_copy", desc: "Build blinded copy-clarity review packet", args: {} },
+      { name: "unsloppy_selftest", desc: "Verify defect-catching rules against synthetic bugs", args: {} },
+      { name: "unsloppy_crate_context", desc: "Generate offline .unsloppy/crate-context.md or inspect crate API", args: { write: true } },
+      { name: "unsloppy_dsm", desc: "Compute workspace Dependency Structure Matrix", args: {} },
+      { name: "unsloppy_timings", desc: "Rank slowest compilation units", args: {} },
+      { name: "unsloppy_rules", desc: "List active unsloppy rules and metadata", args: {} },
+      { name: "unsloppy_init", desc: "Bootstrap unsloppy.toml and ignore defaults", args: { apply: false } },
+      { name: "unsloppy_hooks_install", desc: "Install or preview provider lifecycle hooks", args: { provider: "antigravity", dry_run: true } }
     ];
 
     function futureDate(days) {
@@ -1662,8 +1662,8 @@ subprocess.run(["deslop", "check", "--changed", "--strict"], check=True)
               <span class="muted">${healthy} healthy · ${degraded} degraded · ${blocking} blocking</span>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn sm" id="btnCopyDocCli">Copy \`deslop doctor --json\`</button>
-              <button class="btn sm primary" id="btnRunDocMcp">Call \`deslop_doctor\`</button>
+              <button class="btn sm" id="btnCopyDocCli">Copy \`unsloppy doctor --json\`</button>
+              <button class="btn sm primary" id="btnRunDocMcp">Call \`unsloppy_doctor\`</button>
             </div>
           </div>
           <div class="panel-body">
@@ -1704,9 +1704,9 @@ subprocess.run(["deslop", "check", "--changed", "--strict"], check=True)
 
       document.getElementById("dSearch").addEventListener("input", e => { state.doctorQuery = e.target.value.trim().toLowerCase(); render(); });
       document.getElementById("dLevel").addEventListener("change", e => { state.doctorFilter = e.target.value; render(); });
-      document.getElementById("btnCopyDocCli").addEventListener("click", () => copyText("deslop doctor --json", "Copied `deslop doctor --json`"));
+      document.getElementById("btnCopyDocCli").addEventListener("click", () => copyText("unsloppy doctor --json", "Copied `unsloppy doctor --json`"));
       document.getElementById("btnRunDocMcp").addEventListener("click", () => {
-        dispatchHost("mcp_call", { name: "deslop_doctor", args: {} }, JSON.stringify({ tool: "deslop_doctor", arguments: {} }, null, 2), "Dispatched deslop_doctor");
+        dispatchHost("mcp_call", { name: "unsloppy_doctor", args: {} }, JSON.stringify({ tool: "unsloppy_doctor", arguments: {} }, null, 2), "Dispatched unsloppy_doctor");
       });
       stage.querySelectorAll("[data-copy-hint]").forEach(btn => btn.addEventListener("click", () => {
         copyText(btn.dataset.copyHint, "Copied remediation hint");

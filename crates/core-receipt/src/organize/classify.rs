@@ -19,16 +19,19 @@ pub(super) fn classify_type(id: &str) -> &'static str {
         "verification"
     } else if id.starts_with("CARGO_LLVM_COV_") {
         "coverage"
-    } else if id.starts_with("CARGO_MUTANTS_") {
+    } else if id.starts_with("CARGO_MUTANTS_") || id.contains("TIME_IN_TEST") {
         "testing"
     } else if id.starts_with("FAST_ANYTHING_") {
         "performance"
     } else if id.starts_with("CARGO_HAKARI_") {
         "build"
-    } else if id.contains("WAIVER") {
+    } else if id.contains("WAIVER") || id.contains("FIXED_ALLOWED") {
         "waiver"
     } else if id.contains("CYCLE")
         || id.contains("CIRCULAR")
+        || id.contains("TANGLE")
+        || id.contains("FIELD_LEAK")
+        || id.contains("WIDE_DIRECTORY")
         || id.contains("LAYER")
         || id.contains("DSM")
         || id.contains("FAN_IN")
@@ -40,6 +43,7 @@ pub(super) fn classify_type(id: &str) -> &'static str {
         "architecture"
     } else if id.contains("COMPLEXITY")
         || id.contains("TOO_LONG")
+        || id.contains("LONG_FILE")
         || id.contains("FUNCTION_LINES")
         || id.contains("NESTING")
     {
@@ -97,15 +101,19 @@ pub(super) fn classify_tool(id: &str) -> &'static str {
     } else if id.starts_with("CUSTOM_") || id.starts_with("PROJ_") {
         "custom-rule"
     } else {
-        "deslop"
+        "unsloppy"
     }
 }
 
 pub(super) fn classify_complexity(id: &str) -> &'static str {
     if id.contains("TOO_LONG")
+        || id.contains("LONG_FILE")
         || id.contains("FUNCTION_LINES")
         || id.contains("CYCLE")
         || id.contains("CIRCULAR")
+        || id.contains("TANGLE")
+        || id.contains("FIELD_LEAK")
+        || id.contains("WIDE_DIRECTORY")
         || id.contains("LAYER")
         || id.contains("DSM")
         || id.contains("SHALLOW")
@@ -121,6 +129,7 @@ pub(super) fn classify_complexity(id: &str) -> &'static str {
         || id.contains("DEAD")
         || id.contains("UNUSED")
         || id.contains("STALE")
+        || id.contains("FIXED_ALLOWED")
         || id.contains("EXPIRED_WAIVER")
     {
         "trivial"
@@ -190,7 +199,8 @@ pub(super) fn classify_certainty_and_fp(
             Some("shared core utility module naturally attracts high fan-in"),
         );
     }
-    if is_non_prod_path(&f.file) && f.severity == Severity::Warning {
+    if is_non_prod_path(&f.file) && f.severity == Severity::Warning && !id.contains("TIME_IN_TEST")
+    {
         return (
             "low",
             true,
@@ -205,7 +215,7 @@ pub(super) fn classify_certainty_and_fp(
     {
         return ("high", false, None);
     }
-    if tool != "deslop" || f.severity == Severity::Warning {
+    if tool != "unsloppy" || f.severity == Severity::Warning {
         return ("medium", false, None);
     }
     ("high", false, None)

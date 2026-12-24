@@ -6,9 +6,12 @@ use crate::catalog::{AGENTS, PRINCIPLES_MD, SKILLS};
 
 /// Renders every CLI help page, static rule explanation, principle, and skill into one review packet.
 #[must_use]
-pub fn build_copy_review_packet(cli_helps: &[(&str, &str)], rule_groups: &[&[RuleSpec]]) -> String {
+pub fn build_copy_review_packet(
+    cli_helps: &[(String, String)],
+    rule_groups: &[&[RuleSpec]],
+) -> String {
     let mut out = String::new();
-    out.push_str("# `deslop` Self-Explanatory Copy Review Packet\n\n");
+    out.push_str("# `unsloppy` Self-Explanatory Copy Review Packet\n\n");
     out.push_str("## Reviewer Instructions\n");
     out.push_str(AGENTS[0].markdown);
     out.push_str("\n---\n\n## 1. CLI Help Pages\n\n");

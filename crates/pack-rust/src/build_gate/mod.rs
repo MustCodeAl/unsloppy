@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use core_contract::types::{Layer, Phase, RepoConfig, Status, StepResult};
 use core_io::{probe_tool, run_command_bounded};
+use core_runner::companion_deslop_please::{parse_semver_triple, run_deslop_please_gate_step};
 use core_runner::pack::{FailFastMode, GateContext, missing_tool_step};
 use core_runner::step_exec::{
     gate_step_timeout_ms, qualify_step_name, run_bounded_step, run_bounded_step_env,
@@ -158,9 +159,9 @@ fn run_fmt_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
 }
 
 /// Detects whether `mbx` (`mr-boxington`) can accelerate Rust build-gate steps
-/// without conflicting with an explicit `RUSTC_WRAPPER` or `DESLOP_DISABLE_MBX`.
+/// without conflicting with an explicit `RUSTC_WRAPPER`, `UNSLOPPY_DISABLE_MBX`, or legacy `DESLOP_DISABLE_MBX`.
 fn cargo_driver(root: &Path) -> &'static str {
-    if std::env::var_os("DESLOP_DISABLE_MBX").is_some() {
+    if core_contract::config::env_flag_with_legacy("DISABLE_MBX") {
         return "cargo";
     }
     if std::env::var_os("RUSTC_WRAPPER").is_some_and(|v| !v.is_empty()) {
@@ -335,7 +336,7 @@ fn run_deny_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
             layer: Layer::BuildD1,
             status: Status::Degraded,
             duration_ms: 0,
-            summary: "No `deny.toml` found in crate or parent directories; license and advisory checks were skipped. Run `deslop init --apply` to create one.".to_string(),
+            summary: "No `deny.toml` found in crate or parent directories; license and advisory checks were skipped. Run `unsloppy init --apply` to create one.".to_string(),
             details: Vec::new(),
             test_counts: None,
         };
@@ -390,65 +391,84 @@ fn run_machete_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
 }
 
 fn run_deslop_please_step(root: &Path, cfg: &RepoConfig) -> StepResult {
-    let available = probe_tool("deslop-please", "--version", root).is_some()
-        || run_command_bounded("deslop-please", &["--help"], root, 3_000)
-            .is_ok_and(|out| out.exit_code == Some(0));
-    if !available {
-        return missing_tool_step("rust_deslop_please", "cargo install deslop-please --locked");
-    }
-    let mut owned = vec!["--lang".to_string(), "rust".to_string()];
-    owned.extend(feature_args(cfg));
-    if root.join(".deslop-please.allow").is_file() {
-        owned.push("--allow".to_string());
-        owned.push(".deslop-please.allow".to_string());
-    }
-    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-    let timeout_ms = gate_step_timeout_ms();
-    let outcome = run_command_bounded("deslop-please", &refs, root, timeout_ms);
-    let notes: Vec<String> = outcome
-        .as_ref()
-        .ok()
-        .filter(|o| !o.timed_out && o.exit_code == Some(0))
-        .map(|o| {
-            o.stdout
-                .lines()
-                .chain(o.stderr.lines())
-                .map(str::trim)
-                .filter(|l| l.starts_with("note:") || l.contains("allowed entries"))
-                .take(8)
-                .map(ToString::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut step = step_from_command_output(
-        "rust_deslop_please",
-        "deslop-please",
-        timeout_ms,
-        outcome,
-        "No module cycles, tangles, field leaks, shallow modules, wide dirs, long files, or time-in-test issues",
-        "Structural architecture lints failed in deslop-please.",
-    );
-    if step.status == Status::Pass && !notes.is_empty() {
-        step.details = notes;
-    }
-    step
+    run_deslop_please_gate_step("rust_deslop_please", "rust", root, cfg)
 }
 
 fn run_deslopfy_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
-    let available = probe_tool("cargo-deslopfy", "--version", root).is_some()
+    const MIN_DESLOPFY_VERSION: (u64, u64, u64) = (0, 5, 0);
+    let direct_ver = probe_tool("cargo-deslopfy", "--version", root);
+    let detected_ver = direct_ver.clone().or_else(|| {
+        run_command_bounded("cargo", &["deslopfy", "--version"], root, 3_000)
+            .ok()
+            .filter(|out| out.exit_code == Some(0))
+            .map(|out| out.stdout.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    let available = detected_ver.is_some()
         || run_command_bounded("cargo", &["deslopfy", "--help"], root, 3_000)
             .is_ok_and(|out| out.exit_code == Some(0));
     if !available {
         return missing_tool_step("rust_deslopfy", "cargo install deslopfy --locked");
     }
-    run_bounded_step(
+    if let Some(ref ver) = detected_ver
+        && parse_semver_triple(ver).is_some_and(|v| v < MIN_DESLOPFY_VERSION)
+    {
+        return StepResult {
+            name: "rust_deslopfy".to_string(),
+            layer: Layer::BuildD1,
+            status: Status::Degraded,
+            duration_ms: 0,
+            summary: format!(
+                "Installed `cargo-deslopfy` ({ver}) is older than v0.5.0; upgrade required."
+            ),
+            details: vec!["Upgrade: cargo install deslopfy --locked --force".to_string()],
+            test_counts: None,
+        };
+    }
+    let program = if direct_ver.is_some() {
+        "cargo-deslopfy"
+    } else {
+        "cargo"
+    };
+    let timeout_ms = gate_step_timeout_ms();
+    let outcome = run_command_bounded(program, &["deslopfy"], root, timeout_ms);
+    let warnings: Vec<String> = outcome
+        .as_ref()
+        .ok()
+        .filter(|o| !o.timed_out)
+        .map(|o| {
+            o.stdout
+                .lines()
+                .chain(o.stderr.lines())
+                .map(str::trim)
+                .filter(|l| l.starts_with("deslopfy: warning:"))
+                .take(8)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let stale_baseline = outcome.as_ref().ok().is_some_and(|o| {
+        o.stdout.contains("baseline is stale")
+            || o.stderr.contains("baseline is stale")
+            || o.stdout.contains("cargo deslopfy baseline")
+    });
+    let fail_summary = if stale_baseline {
+        "deslopfy baseline is stale (violation counts shrunk) — run `cargo deslopfy baseline` to regenerate deslopfy-baseline.toml."
+    } else {
+        "deslopfy reported AI-slop or bug-prone Rust patterns — fix the findings or configure deslopfy.toml."
+    };
+    let mut step = step_from_command_output(
         "rust_deslopfy",
-        "cargo",
-        &["deslopfy"],
-        root,
+        program,
+        timeout_ms,
+        outcome,
         "deslopfy passed with zero AI-slop or bug-prone Rust findings",
-        "deslopfy reported AI-slop or bug-prone Rust patterns — fix the findings or configure deslopfy.toml.",
-    )
+        fail_summary,
+    );
+    if step.status == Status::Pass && !warnings.is_empty() {
+        step.details = warnings;
+    }
+    step
 }
 
 fn run_test_cmd_step(

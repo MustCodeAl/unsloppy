@@ -24,12 +24,17 @@ pub fn scan_cargo_manifests(_root: &Path, files: &[ScannedFile]) -> Vec<Finding>
         let Some(raw) = read_file_text(file) else {
             continue;
         };
-        let is_lib_crate = file
+        let is_tauri_app = file
             .abs_path
             .parent()
-            .is_some_and(|dir| dir.join("src/lib.rs").is_file())
-            || raw.contains("\n[lib]")
-            || raw.starts_with("[lib]");
+            .is_some_and(super::checks::is_tauri_app_dir);
+        let is_lib_crate = !is_tauri_app
+            && (file
+                .abs_path
+                .parent()
+                .is_some_and(|dir| dir.join("src/lib.rs").is_file())
+                || raw.contains("\n[lib]")
+                || raw.starts_with("[lib]"));
         let kind = if is_lib_crate {
             CrateKind::Library
         } else {

@@ -15,7 +15,6 @@ use syn::{
 };
 
 use crate::ast::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
-use crate::rules_catalog::make_finding;
 use crate::strip::StrippedLine;
 
 /// Distinguishes library crates (subject to strict public API rules) from binaries.
@@ -97,26 +96,18 @@ struct BeautifulRustVisitor<'a> {
 
 impl BeautifulRustVisitor<'_> {
     fn in_test_line(&self, line_no: usize) -> bool {
-        self.stripped
-            .get(line_no.saturating_sub(1))
-            .is_some_and(|l| l.in_test)
-    }
-
-    fn raw_line(&self, line_no: usize) -> &str {
-        self.raw_lines
-            .get(line_no.saturating_sub(1))
-            .copied()
-            .unwrap_or("")
-            .trim()
+        super::line_is_in_test(self.stripped, line_no)
     }
 
     fn push_rule(&mut self, rule_id: &str, line_no: usize) {
-        if self.in_test_line(line_no) {
-            return;
-        }
-        let raw = self.raw_line(line_no);
-        self.findings
-            .push(make_finding(rule_id, self.file, line_no, raw));
+        super::push_ast_finding(
+            self.findings,
+            self.file,
+            self.raw_lines,
+            self.stripped,
+            rule_id,
+            line_no,
+        );
     }
 
     fn check_fn_api(&mut self, attrs: &[Attribute], sig: &Signature, api_vis: ApiVisibility) {

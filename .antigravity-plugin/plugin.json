@@ -1,14 +1,10 @@
 {
-  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
-  "author": {
-    "name": "MustCodeAl",
-    "url": "https://github.com/MustCodeAl"
-  },
-  "description": "Lean static checks, architectural layering, and honest verification receipts for Rust, Go, and TypeScript.",
-  "displayName": "deslop",
-  "homepage": "https://github.com/MustCodeAl/deslop",
+  "name": "unsloppy",
+  "version": "0.6.0",
+  "description": "Lean static checks, BeautifulRust + API guidelines, multi-language companion orchestration, and honest verification receipts for Rust, Go, and TypeScript.",
+  "license": "MIT",
   "keywords": [
-    "deslop",
+    "unsloppy",
     "rust",
     "go",
     "typescript",
@@ -17,14 +13,18 @@
     "mcp",
     "receipts"
   ],
-  "license": "MIT",
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "displayName": "unsloppy",
   "logo": "assets/logo.svg",
-  "name": "deslop",
-  "repository": "https://github.com/MustCodeAl/deslop",
   "suggestedPrompts": [
-    "Run deslop doctor and deslop check --changed --strict on this workspace",
-    "Audit crate dependencies and module layering with deslop dsm and deslop deps",
-    "Generate .deslop/crate-context.md and run the post-build verification gate"
+    "Run unsloppy doctor and unsloppy check --changed --strict on this workspace",
+    "Audit crate dependencies and module layering with unsloppy dsm and unsloppy deps",
+    "Generate .unsloppy/crate-context.md and run the post-build verification gate"
   ],
-  "version": "0.5.0"
+  "author": {
+    "name": "MustCodeAl",
+    "url": "https://github.com/MustCodeAl"
+  },
+  "homepage": "https://github.com/MustCodeAl/unsloppy",
+  "repository": "https://github.com/MustCodeAl/unsloppy"
 }

@@ -58,6 +58,9 @@ impl LanguagePack for GoPack {
         if let Some(go_ver) = probe_tool("go", "version", root) {
             tools.insert("go".to_string(), go_ver);
         }
+        if let Some(deslop_please) = probe_tool("deslop-please", "--version", root) {
+            tools.insert("deslop-please".to_string(), deslop_please);
+        }
         let mut locks = BTreeMap::new();
         for sub in WorkspaceRoots::discover_on_disk(root).go_roots() {
             let sum_path = if sub.is_empty() {

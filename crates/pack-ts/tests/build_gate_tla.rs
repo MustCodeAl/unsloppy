@@ -13,7 +13,7 @@ use pack_ts::tla::{
 static TLA_TEST_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn d1_skips() -> Vec<String> {
-    ["ts_typecheck", "ts_lint", "ts_knip"]
+    ["ts_typecheck", "ts_lint", "ts_knip", "ts_deslop_please"]
         .into_iter()
         .map(str::to_string)
         .collect()

@@ -170,10 +170,9 @@ pub fn run_check(
                 root,
                 workspace_files,
                 changed_set.as_ref(),
-                &config.exclude_dirs,
+                &config,
                 opts.lang_filter,
                 &disabled,
-                config.rust_min_coverage_lines,
             )
         });
         for pack in &enabled_packs {
@@ -217,7 +216,7 @@ pub fn run_check(
             lang: Lang::Agnostic,
             layer: Layer::StaticD0,
             severity: Severity::Error,
-            file: ".deslop/baseline.json".to_string(),
+            file: ".unsloppy/baseline.json".to_string(),
             line: 1,
             what: reg,
             why: "Debt ratchets prevent legacy violations from creeping back upward.".to_string(),
@@ -415,6 +414,7 @@ pub fn run_doctor(root: &Path, packs: &[&dyn LanguagePack]) -> Vec<DoctorCheck> 
         }
     });
     all_checks.extend(crate::doctor_companions::probe_companions(root));
+    crate::doctor_companions::dedup_doctor_checks(&mut all_checks);
     all_checks
 }
 

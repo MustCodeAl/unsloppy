@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use core_io::atomic_write;
 use core_scanner::dsm::workspace_member_dirs;
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub use crate::crate_context_meta::{WorkspaceCrateInfo, WorkspacePolicySummary};
 use crate::crate_context_meta::{inspect_workspace_policy, render_crate_context_markdown};
@@ -40,34 +40,35 @@ impl CrateContextReport {
     /// Serializes this crate-context report into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self, written_path: Option<&Path>) -> Value {
-        let mut m = Map::new();
-        if let Some(ref ed) = self.edition {
-            m.insert("edition".to_string(), json!(ed));
+        #[derive(Serialize)]
+        struct CrateContextPayload<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            edition: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            rust_version: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            toolchain_channel: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            resolver: Option<&'a str>,
+            workspace_crate_count: usize,
+            direct_dep_count: usize,
+            matched_families: Vec<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            written_path: Option<String>,
+            markdown: &'a str,
         }
-        if let Some(ref msrv) = self.rust_version {
-            m.insert("rust_version".to_string(), json!(msrv));
-        }
-        if let Some(ref channel) = self.policy.toolchain_channel {
-            m.insert("toolchain_channel".to_string(), json!(channel));
-        }
-        if let Some(ref resolver) = self.policy.resolver {
-            m.insert("resolver".to_string(), json!(resolver));
-        }
-        m.insert(
-            "workspace_crate_count".to_string(),
-            json!(self.workspace_crates.len()),
-        );
-        m.insert(
-            "direct_dep_count".to_string(),
-            json!(self.direct_deps.len()),
-        );
-        let families: Vec<&str> = self.matched_guides.iter().map(|g| g.family).collect();
-        m.insert("matched_families".to_string(), json!(families));
-        if let Some(p) = written_path {
-            m.insert("written_path".to_string(), json!(p.display().to_string()));
-        }
-        m.insert("markdown".to_string(), json!(self.markdown));
-        Value::Object(m)
+        let payload = CrateContextPayload {
+            edition: self.edition.as_deref(),
+            rust_version: self.rust_version.as_deref(),
+            toolchain_channel: self.policy.toolchain_channel.as_deref(),
+            resolver: self.policy.resolver.as_deref(),
+            workspace_crate_count: self.workspace_crates.len(),
+            direct_dep_count: self.direct_deps.len(),
+            matched_families: self.matched_guides.iter().map(|g| g.family).collect(),
+            written_path: written_path.map(|p| p.display().to_string()),
+            markdown: &self.markdown,
+        };
+        serde_json::to_value(payload).unwrap_or(Value::Null)
     }
 }
 
@@ -91,7 +92,7 @@ pub fn build_crate_context(root: &Path) -> Result<CrateContextReport, String> {
     let root_manifest = root.join("Cargo.toml");
     if !root_manifest.is_file() {
         return Err(format!(
-            "No 'Cargo.toml' found at '{}'. Run `deslop ai crate-context --cwd <rust-repo>` inside a Rust crate or workspace.",
+            "No 'Cargo.toml' found at '{}'. Run `unsloppy ai crate-context --cwd <rust-repo>` inside a Rust crate or workspace.",
             root_manifest.display()
         ));
     }
@@ -204,13 +205,13 @@ pub fn build_crate_context(root: &Path) -> Result<CrateContextReport, String> {
     })
 }
 
-/// Generates `.deslop/crate-context.md` atomically and returns both report and output path.
+/// Generates `.unsloppy/crate-context.md` atomically and returns both report and output path.
 ///
 /// # Errors
 /// Returns an error if `Cargo.toml` inspection or atomic write fails.
 pub fn write_crate_context(root: &Path) -> Result<(CrateContextReport, PathBuf), String> {
     let report = build_crate_context(root)?;
-    let out_path = root.join(".deslop/crate-context.md");
+    let out_path = root.join(".unsloppy/crate-context.md");
     atomic_write(&out_path, report.markdown.as_bytes()).map_err(|err| {
         format!(
             "Failed writing crate context to '{}': {err}.",

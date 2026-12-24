@@ -11,6 +11,7 @@ use wait_timeout::ChildExt;
 use crate::fs::sanitize_terminal_text;
 
 const MAX_PIPE_BYTES: usize = 8 * 1024 * 1024;
+const SYSTEM_TOOLCHAIN_REMOVE_ENVS: &[&str] = &["RUSTUP_TOOLCHAIN", "MISE_RUST_VERSION"];
 
 /// Result of running an external command within strict time and memory bounds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub fn run_command_bounded(
     cwd: &Path,
     timeout_ms: u64,
 ) -> Result<CommandOutput, String> {
-    run_command_bounded_env(program, args, &[], cwd, timeout_ms)
+    run_command_inner(program, args, &[], &[], cwd, timeout_ms)
 }
 
 /// Executes `program` with `args` and extra `envs` in `cwd`, draining pipes up to `8 MiB` and enforcing `timeout_ms`.
@@ -51,6 +52,17 @@ pub fn run_command_bounded_env(
     cwd: &Path,
     timeout_ms: u64,
 ) -> Result<CommandOutput, String> {
+    run_command_inner(program, args, envs, &[], cwd, timeout_ms)
+}
+
+fn run_command_inner(
+    program: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    remove_envs: &[&str],
+    cwd: &Path,
+    timeout_ms: u64,
+) -> Result<CommandOutput, String> {
     let start = Instant::now();
     let mut cmd = Command::new(program);
     cmd.args(args)
@@ -58,6 +70,9 @@ pub fn run_command_bounded_env(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for key in remove_envs {
+        cmd.env_remove(key);
+    }
     for &(k, v) in envs {
         cmd.env(k, v);
     }
@@ -78,14 +93,14 @@ pub fn run_command_bounded_env(
     let stdout_handle = std::thread::spawn(move || {
         read_pipe_bounded(stdout_pipe, &stdout_shared);
         if stdout_tx.send(()).is_err() {
-            // Receiver already timed out; partial buffer snapshot was taken.
+            // Receiver was already dropped after parent timed out and detached the pipe reader.
         }
     });
     let stderr_shared = Arc::clone(&stderr_buf);
     let stderr_handle = std::thread::spawn(move || {
         read_pipe_bounded(stderr_pipe, &stderr_shared);
         if stderr_tx.send(()).is_err() {
-            // Receiver already timed out; partial buffer snapshot was taken.
+            // Receiver was already dropped after parent timed out and detached the pipe reader.
         }
     });
 
@@ -114,15 +129,12 @@ pub fn run_command_bounded_env(
         let _ = stderr_handle.join();
     }
 
-    let stdout = snapshot_pipe_bytes(&stdout_buf);
-    let stderr = snapshot_pipe_bytes(&stderr_buf);
-    let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok(CommandOutput {
         exit_code: status.and_then(|s| s.code()),
         timed_out,
-        stdout,
-        stderr,
-        duration_ms,
+        stdout: snapshot_pipe_bytes(&stdout_buf),
+        stderr: snapshot_pipe_bytes(&stderr_buf),
+        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
     })
 }
 
@@ -161,8 +173,6 @@ fn snapshot_pipe_bytes(out: &Arc<Mutex<Vec<u8>>>) -> String {
     }
 }
 
-/// Checks whether an external binary is discoverable on `PATH` using `--version` or `which`.
-#[must_use]
 fn extract_probe_line(output: &CommandOutput) -> Option<String> {
     if output.exit_code != Some(0) || output.timed_out {
         return None;
@@ -177,8 +187,34 @@ fn extract_probe_line(output: &CommandOutput) -> Option<String> {
     Some(sanitize_terminal_text(&first_line))
 }
 
+/// Checks whether an external binary is discoverable on `PATH` in `cwd`.
+#[must_use]
 pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String> {
-    if let Ok(output) = run_command_bounded(program, &[version_arg], cwd, 4_000)
+    probe_tool_inner(program, version_arg, cwd, &[])
+}
+
+/// Probes an external binary against the **system** default toolchain by removing
+/// `RUSTUP_TOOLCHAIN` / `MISE_RUST_VERSION` and probing outside repo-local `rust-toolchain.toml`
+/// overrides so `unsloppy doctor` inspects system-installed tools instead of an isolated pinned toolchain.
+#[must_use]
+pub fn probe_system_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String> {
+    let probe_dir = std::env::temp_dir();
+    let dir = if probe_dir.is_dir() {
+        probe_dir.as_path()
+    } else {
+        cwd
+    };
+    probe_tool_inner(program, version_arg, dir, SYSTEM_TOOLCHAIN_REMOVE_ENVS)
+        .or_else(|| probe_tool_inner(program, version_arg, cwd, SYSTEM_TOOLCHAIN_REMOVE_ENVS))
+}
+
+fn probe_tool_inner(
+    program: &str,
+    version_arg: &str,
+    cwd: &Path,
+    remove_envs: &[&str],
+) -> Option<String> {
+    if let Ok(output) = run_command_inner(program, &[version_arg], &[], remove_envs, cwd, 4_000)
         && let Some(line) = extract_probe_line(&output)
     {
         return Some(line);
@@ -189,7 +225,7 @@ pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String
             ("cargo", [subcmd, version_arg].as_slice()),
             (program, [subcmd, "--help"].as_slice()),
         ] {
-            if let Ok(output) = run_command_bounded(bin, args, cwd, 4_000)
+            if let Ok(output) = run_command_inner(bin, args, &[], remove_envs, cwd, 4_000)
                 && let Some(line) = extract_probe_line(&output)
             {
                 return Some(line);
@@ -197,35 +233,4 @@ pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String
         }
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn command_drains_over_8mib_without_sigpipe_and_captures_partial_on_timeout() {
-        let big = run_command_bounded(
-            "sh",
-            &["-c", "yes a | head -c 9437184"],
-            Path::new("."),
-            10_000,
-        )
-        .unwrap();
-        assert_eq!(big.exit_code, Some(0));
-        assert!(!big.timed_out);
-        assert_eq!(big.stdout.len(), 8 * 1024 * 1024);
-
-        let partial =
-            run_command_bounded("sh", &["-c", "echo partial; sleep 5"], Path::new("."), 300)
-                .unwrap();
-        assert!(partial.timed_out);
-        assert!(
-            partial.stdout.contains("partial"),
-            "expected partial stdout, got: {:?}",
-            partial.stdout
-        );
-        assert!(partial.duration_ms < 2500);
-    }
 }

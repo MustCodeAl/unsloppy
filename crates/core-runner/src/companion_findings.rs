@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use core_contract::types::{Finding, Lang, Layer, Severity};
+use core_contract::config::env_flag_with_legacy;
+use core_contract::types::{Finding, Lang, Layer, RepoConfig, Severity};
 use core_io::run_command_bounded;
 use serde_json::Value;
 
@@ -15,7 +16,7 @@ use crate::companion_rust_ecosystem::collect_rust_ecosystem_findings;
 use crate::companion_tokensave::collect_tokensave_findings;
 use crate::companion_util::{
     WorkspaceFiles, extract_items_array, first_str, first_usize, nested_str, nested_usize,
-    normalize_path, normalize_rule_id, parse_severity,
+    normalize_path, normalize_rule_id, parse_json_value, parse_severity,
 };
 
 const DESLOPFY_TIMEOUT_MS: u64 = 30_000;
@@ -37,12 +38,11 @@ pub(crate) fn collect_companion_findings(
     root: &Path,
     workspace_files: WorkspaceFiles,
     changed_files: Option<&BTreeSet<&str>>,
-    exclude_dirs: &[String],
+    config: &RepoConfig,
     lang_filter: Option<Lang>,
     disabled_rules: &BTreeSet<&str>,
-    min_cov_lines: Option<u8>,
 ) -> Vec<Finding> {
-    if std::env::var_os("DESLOP_SKIP_EXTERNAL_FINDINGS").is_some() {
+    if env_flag_with_legacy("SKIP_EXTERNAL_FINDINGS") {
         return Vec::new();
     }
 
@@ -51,7 +51,7 @@ pub(crate) fn collect_companion_findings(
     std::thread::scope(|scope| {
         let h_deslopfy = scope.spawn(|| {
             if run_rust {
-                collect_deslopfy_findings(root)
+                collect_deslopfy_findings(root, changed_files)
             } else {
                 Vec::new()
             }
@@ -63,8 +63,10 @@ pub(crate) fn collect_companion_findings(
                 Vec::new()
             }
         });
-        let h_deep = scope.spawn(|| collect_deep_companion_findings(root, min_cov_lines));
-        let h_please = scope.spawn(|| collect_deslop_please_findings(root, lang_filter));
+        let h_deep =
+            scope.spawn(|| collect_deep_companion_findings(root, config.rust_min_coverage_lines));
+        let h_please = scope
+            .spawn(|| collect_deslop_please_findings(root, lang_filter, config, disabled_rules));
         let h_tokensave = scope.spawn(|| collect_tokensave_findings(root, workspace_files));
         let h_antislop = scope.spawn(|| collect_antislop_findings(root));
 
@@ -86,7 +88,7 @@ pub(crate) fn collect_companion_findings(
     findings
         .into_iter()
         .filter(|f| !disabled_rules.contains(f.rule_id.as_str()))
-        .filter(|f| !is_excluded_path(&f.file, exclude_dirs))
+        .filter(|f| !is_excluded_path(&f.file, &config.exclude_dirs))
         .filter(|f| lang_filter.is_none_or(|lang| f.lang == lang))
         .filter(|f| changed_files.is_none_or(|set| f.file == "." || set.contains(f.file.as_str())))
         .filter(|f| seen.insert((f.rule_id.clone(), f.file.clone(), f.line)))
@@ -94,7 +96,10 @@ pub(crate) fn collect_companion_findings(
 }
 
 fn is_excluded_path(rel: &str, exclude_dirs: &[String]) -> bool {
-    if rel == "." || rel == ".tokensave" || rel == "deslopfy.toml" {
+    if matches!(
+        rel,
+        "." | ".tokensave" | "deslopfy.toml" | "deslopfy-baseline.toml" | ".deslop-please.allow"
+    ) {
         return false;
     }
     if SKIPPED_PATH_PREFIXES
@@ -115,19 +120,29 @@ fn is_excluded_path(rel: &str, exclude_dirs: &[String]) -> bool {
 
 /// Runs `cargo deslopfy --format json` when `cargo-deslopfy` is installed in a Cargo workspace.
 #[must_use]
-pub(crate) fn collect_deslopfy_findings(root: &Path) -> Vec<Finding> {
+pub(crate) fn collect_deslopfy_findings(
+    root: &Path,
+    changed_files: Option<&BTreeSet<&str>>,
+) -> Vec<Finding> {
     if !root.join("Cargo.toml").is_file() {
         return Vec::new();
     }
-    if !root.join("Cargo.lock").is_file() && !root.join("deslopfy.toml").is_file() {
+    if !root.join("Cargo.lock").is_file()
+        && !root.join("deslopfy.toml").is_file()
+        && !root.join("deslopfy-baseline.toml").is_file()
+    {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
-        "cargo-deslopfy",
-        &["deslopfy", "--format", "json"],
-        root,
-        DESLOPFY_TIMEOUT_MS,
-    ) else {
+    let mut args = vec!["deslopfy", "--format", "json"];
+    if changed_files.is_some()
+        && run_command_bounded("git", &["rev-parse", "--verify", "HEAD"], root, 2_000)
+            .is_ok_and(|o| o.exit_code == Some(0))
+    {
+        args.extend(["--changed-since", "HEAD"]);
+    }
+    let outcome = run_command_bounded("cargo-deslopfy", &args, root, DESLOPFY_TIMEOUT_MS)
+        .or_else(|_| run_command_bounded("cargo", &args, root, DESLOPFY_TIMEOUT_MS));
+    let Ok(out) = outcome else {
         return Vec::new();
     };
     if out.timed_out || out.stdout.trim().is_empty() {
@@ -140,7 +155,7 @@ pub(crate) fn collect_deslopfy_findings(root: &Path) -> Vec<Finding> {
 /// covering `findings`, `stale_baseline`, `disabled_core`, and file-level analysis errors.
 #[must_use]
 pub(crate) fn parse_deslopfy_json(root: &Path, stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -217,6 +232,10 @@ fn parse_stale_baseline_item(root: &Path, item: &Value) -> Finding {
         let line = first_usize(obj, &["line", "line_number"])
             .unwrap_or(1)
             .max(1);
+        let delta = match (first_usize(obj, &["baseline"]), first_usize(obj, &["now"])) {
+            (Some(base), Some(now)) => format!(" (baseline {base} -> now {now})"),
+            _ => String::new(),
+        };
         return Finding {
             rule_id: "DESLOPFY_STALE_BASELINE".to_string(),
             lang: Lang::Rust,
@@ -224,10 +243,10 @@ fn parse_stale_baseline_item(root: &Path, item: &Value) -> Finding {
             severity: Severity::Warning,
             file: normalize_path(root, raw_file),
             line,
-            what: format!("Stale cargo-deslopfy baseline entry for rule '{rule}'."),
+            what: format!("Stale cargo-deslopfy baseline entry for rule '{rule}'{delta}."),
             why: "Stale baseline entries mask future regressions if matching code reappears."
                 .to_string(),
-            fix: "Refresh or prune the deslopfy baseline file to remove resolved entries."
+            fix: "Run `cargo deslopfy baseline` to regenerate deslopfy-baseline.toml and lock in the improvement."
                 .to_string(),
             snippet: rule.to_string(),
         };
@@ -243,12 +262,18 @@ fn parse_stale_baseline_item(root: &Path, item: &Value) -> Finding {
         what: format!("Stale cargo-deslopfy baseline entry: '{label}'."),
         why: "Stale baseline entries mask future regressions if matching code reappears."
             .to_string(),
-        fix: "Refresh or prune the deslopfy baseline file to remove resolved entries.".to_string(),
+        fix: "Run `cargo deslopfy baseline` to regenerate deslopfy-baseline.toml and lock in the improvement."
+            .to_string(),
         snippet: label.to_string(),
     }
 }
 
 fn parse_disabled_core_item(item: &Value) -> Option<Finding> {
+    let reason = item
+        .as_object()
+        .and_then(|o| first_str(o, &["reason"]))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let rule = item
         .as_str()
         .or_else(|| {
@@ -259,6 +284,14 @@ fn parse_disabled_core_item(item: &Value) -> Option<Finding> {
     if rule.is_empty() {
         return None;
     }
+    let what = match reason {
+        Some(why_off) => {
+            format!(
+                "Core cargo-deslopfy rule '{rule}' is disabled in deslopfy.toml (reason: {why_off})."
+            )
+        }
+        None => format!("Core cargo-deslopfy rule '{rule}' is disabled in project configuration."),
+    };
     Some(Finding {
         rule_id: "DESLOPFY_DISABLED_CORE".to_string(),
         lang: Lang::Rust,
@@ -266,7 +299,7 @@ fn parse_disabled_core_item(item: &Value) -> Option<Finding> {
         severity: Severity::Warning,
         file: "deslopfy.toml".to_string(),
         line: 1,
-        what: format!("Core cargo-deslopfy rule '{rule}' is disabled in project configuration."),
+        what,
         why: "Disabling core deslopfy rules weakens deterministic AI-slop and bug detection."
             .to_string(),
         fix: "Re-enable the core rule in deslopfy.toml or record a scoped waiver.".to_string(),
@@ -310,9 +343,11 @@ mod tests {
                 }
             ],
             "stale_baseline": [
-                { "rule": "redundant-clone", "file": "src/old.rs", "line": 9 }
+                { "path": "src/old.rs", "rule": "redundant-clone", "baseline": 4, "now": 1 }
             ],
-            "disabled_core": ["silent-panic"],
+            "disabled_core": [
+                { "rule": "unresolved-glob", "reason": "generated prelude bindings" }
+            ],
             "files": [
                 { "path": "src/broken.rs", "error": "unexpected token" }
             ]
@@ -322,7 +357,10 @@ mod tests {
         assert_eq!(parsed[0].rule_id, "DESLOPFY_SWALLOWED_ERROR");
         assert_eq!(parsed[1].rule_id, "DESLOPFY_STALE_BASELINE");
         assert_eq!(parsed[1].file, "src/old.rs");
+        assert!(parsed[1].what.contains("baseline 4 -> now 1"));
+        assert!(parsed[1].fix.contains("cargo deslopfy baseline"));
         assert_eq!(parsed[2].rule_id, "DESLOPFY_DISABLED_CORE");
+        assert!(parsed[2].what.contains("generated prelude bindings"));
         assert_eq!(parsed[3].rule_id, "DESLOPFY_FILE_ERROR");
         assert_eq!(parsed[3].file, "src/broken.rs");
     }

@@ -31,18 +31,21 @@ cargo test --workspace
    - `MutexGuard` held across `.await`, blocking I/O in `async fn`, poisoned locks recovered via `.into_inner()`.
    - Custom `Ord` disagreeing with `PartialEq` / `Hash`; SQLite `DEFERRED` write transactions under WAL; split CAS+receipt transactions; replay caches conflating retryable vs. deterministic errors; pre-cancel watermark cursor not advanced.
    - `reqwest::Client::new()` / `reqwest::get()` without timeouts; `to_bytes(..., usize::MAX)` unbounded HTTP body buffering; RAII `Drop` guards holding back-references to parent services instead of narrow handles (`Arc<RwLock<_>>` / `watch::Sender`).
+    - `RUST_PROCESS_EXIT_IN_LIB`, `RUST_CATCH_UNWIND_IN_LIB` (no `process::exit` or `catch_unwind` control flow in library code).
+    - `RUST_SILENT_RESULT_OK` (no standalone `.ok();` silently dropping errors).
 2. **Error Handling (`Must fix` / `Should fix`)**:
-   - Library public APIs returning `String`, `()`, `Box<dyn Error>`, or `anyhow::Error` instead of a typed error enum implementing `Display` + `std::error::Error`.
+   - Library public APIs returning `String` (`RUST_PUBLIC_STRING_ERROR`), `()`, `Box<dyn Error>`, or `anyhow::Error` (`RUST_PUBLIC_WEAK_ERROR`) instead of a typed error enum implementing `Display` + `std::error::Error`.
    - Swallowed errors (`let _ = ...`), `map_err(|_| ...)` dropping context, or bare error strings lacking file/input details.
 3. **API Design (`Should fix`, strict for libraries)**:
-   - `&String` / `&Vec<T>` / `&Box<T>` parameters instead of `&str` / `&[T]` / `&T`.
+   - `&String` / `&Vec<T>` / `&PathBuf` / `&Box<T>` parameters (`RUST_PUB_REF_OWNED_PARAM`) instead of `&str` / `&[T]` / `&Path` / `&T`.
+   - Separate `*Builder` setters with `with_*` prefixes (`RUST_BUILDER_WITH_PREFIX`) instead of field-named setters.
    - Raw `bool` parameters instead of two-variant enums; `Rc`/`Arc`/`RefCell` leaked into public signatures.
    - Missing `Debug`, `Display`, `Default` alongside `new()`, `#[non_exhaustive]` on public cross-crate enums, or `#[must_use]` on pure functions.
    - Wrong abstraction boundaries: shared helpers or traits that encode a business process or call order (instead of a contract, stateless primitive, thin I/O shell, or global invariant), or helpers steered by `bool`/`mode` flags. Apply the co-change test from `ai/principles.md` §8: extract only code that must change together; keep coincidental duplication.
 4. **Idioms & Clarity (`Consider`)**:
    - Gratuitous `.clone()`, non-prelude wildcard imports (`use foo::*;`), `HashMap` iteration order leaking into deterministic output or tests, `#![deny(warnings)]` in source, `#[allow]` used where `#[expect]` fits.
 5. **Documentation & Tests (`Should fix` / `Consider`)**:
-   - Public library items missing docs or `# Errors` / `# Panics` / `# Safety` sections; doc examples using `.unwrap()` instead of `?`; bare `#[ignore]` without a substantive reason; missing **Able to fail** tests.
+   - Public library items missing docs or `# Errors` (`RUST_PUBLIC_RESULT_NO_ERRORS_DOC`) / `# Panics` / `# Safety` sections; doc examples using `.unwrap()` instead of `?`; bare `#[ignore]` without a substantive reason; missing **Able to fail** tests.
 
 ## 4. Required Report Format
 

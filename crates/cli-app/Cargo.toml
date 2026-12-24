@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [[bin]]
-name = "deslop"
+name = "unsloppy"
 path = "src/main.rs"
 
 [dependencies]
@@ -18,17 +18,20 @@ core-ratchet.workspace = true
 core-receipt.workspace = true
 core-scanner.workspace = true
 core-runner.workspace = true
+mcp-dock-lib-rs.workspace = true
 mcp-server.workspace = true
 mimalloc.workspace = true
 pack-rust.workspace = true
 pack-go.workspace = true
 pack-ts.workspace = true
 pack-wire.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 usage-rs.workspace = true
 
 [dev-dependencies]
-usage-rs = { version = "7.6", features = ["test", "completions"] }
+usage_lib = { package = "usage-lib", version = "7.6", default-features = false, features = ["markdown", "manpage"] }
+usage-rs = { version = "7.6", features = ["test", "completions", "config"] }
 
 [lints]
 workspace = true

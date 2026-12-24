@@ -24,9 +24,9 @@ Before editing code, state the concrete goal, identify the minimal set of files 
 
 ## MCP Tool Quick Routing (14 Tools)
 
-- **Health & Setup**: `deslop_doctor`, `deslop_init`, `deslop_hooks_install`, `deslop_ai_sync`, `deslop_rules`
-- **Fast Verification**: `deslop_check` (`changed: true`), `deslop_dsm`, `deslop_deps`, `deslop_crate_context`
-- **Build Gate & Receipts**: `deslop_gate`, `deslop_inspect`, `deslop_timings`, `deslop_selftest`, `deslop_review_copy`
+- **Health & Setup**: `unsloppy_doctor`, `unsloppy_init`, `unsloppy_hooks_install`, `unsloppy_ai_sync`, `unsloppy_rules`
+- **Fast Verification**: `unsloppy_check` (`changed: true`), `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`
+- **Build Gate & Receipts**: `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_timings`, `unsloppy_selftest`, `unsloppy_review_copy`
 
 ## Harness Adapter Reference
 

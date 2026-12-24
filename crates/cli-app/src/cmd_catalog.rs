@@ -59,7 +59,7 @@ pub(crate) fn handle_rules_list(
         write_out(&format!("{root:#}\n"));
     } else if format == OutputFormat::Markdown {
         let mut out = format!(
-            "## deslop rules ({})\n\n| ID | Lang | Sev | Summary |\n|---|---|---|---|\n",
+            "## unsloppy rules ({})\n\n| ID | Lang | Sev | Summary |\n|---|---|---|---|\n",
             rules.len()
         );
         for r in &rules {
@@ -112,7 +112,7 @@ pub(crate) fn handle_rules_show(
     }
     let Some(r) = found else {
         write_err(&format!(
-            "Unknown rule '{rule_id}'. Run `deslop rules list` to inspect valid rule IDs.\n"
+            "Unknown rule '{rule_id}'. Run `unsloppy rules list` to inspect valid rule IDs.\n"
         ));
         return 1;
     };
@@ -146,7 +146,7 @@ pub(crate) fn handle_rules_show(
     0
 }
 
-/// Lists or validates `.deslop/waivers.json` (`deslop waivers list|check`).
+/// Lists or validates `.unsloppy/waivers.json` (`unsloppy waivers list|check`).
 pub(crate) fn handle_waivers(root: &Path, check_mode: WaiversMode, output: CliOutput) -> i32 {
     let (waivers, _parse_findings) = load_project_waivers(root);
     let today = today_ymd();
@@ -183,7 +183,7 @@ pub(crate) fn handle_waivers(root: &Path, check_mode: WaiversMode, output: CliOu
         let style = Style::stdout();
         if waivers.is_empty() {
             write_out(&format!(
-                "{} 0 active waivers in `.deslop/waivers.json`.\n",
+                "{} 0 active waivers in `.unsloppy/waivers.json`.\n",
                 style.paint(Tone::GreenBold, "WAIVERS")
             ));
         } else {

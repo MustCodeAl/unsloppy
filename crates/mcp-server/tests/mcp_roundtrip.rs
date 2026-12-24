@@ -1,92 +1,164 @@
-//! Protocol round-trip integration tests for the stdio JSON-RPC 2.0 MCP server.
+//! Full `rmcp` `3.14` stdio/duplex protocol round-trip tests for `UnsloppyMcpServer`.
 
 use std::fs;
-use std::io::Cursor;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use core_runner::pack::LanguagePack;
-use mcp_server::{handle_jsonrpc_line, run_server};
+use mcp_server::{UnsloppyMcpServer, serve_on};
 use pack_go::GoPack;
 use pack_rust::RustPack;
 use pack_ts::TypeScriptPack;
 use pack_wire::WirePack;
+use rmcp::handler::server::ServerHandler;
 use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 static MCP_SEQ: AtomicU64 = AtomicU64::new(0);
+static RUST_PACK: RustPack = RustPack;
+static GO_PACK: GoPack = GoPack;
+static TS_PACK: TypeScriptPack = TypeScriptPack;
+static WIRE_PACK: WirePack = WirePack;
+static ALL_PACKS: &[&dyn LanguagePack] = &[&RUST_PACK, &GO_PACK, &TS_PACK, &WIRE_PACK];
+
+fn sample_helps() -> Vec<(String, String)> {
+    vec![("root".to_string(), "usage help text".to_string())]
+}
+
+async fn send_and_recv(
+    writer: &mut tokio::io::WriteHalf<tokio::io::DuplexStream>,
+    reader: &mut BufReader<tokio::io::ReadHalf<tokio::io::DuplexStream>>,
+    line: &str,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    writer.write_all(line.as_bytes()).await?;
+    writer.write_all(b"\n").await?;
+    writer.flush().await?;
+    let mut reply = String::new();
+    reader.read_line(&mut reply).await?;
+    Ok(serde_json::from_str(&reply)?)
+}
 
 #[test]
-fn mcp_initialize_tools_list_check_review_and_unknown_method() {
-    let helps = &[("root", "usage help text")];
-    let rust = RustPack;
-    let go = GoPack;
-    let ts = TypeScriptPack;
-    let wire = WirePack;
-    let packs: [&dyn LanguagePack; 4] = [&rust, &go, &ts, &wire];
-    let rpc = |line: &str| handle_jsonrpc_line(line, &packs, helps);
+fn rmcp_server_info_tools_and_prompts_metadata_are_complete() {
+    let server = UnsloppyMcpServer::new(ALL_PACKS, sample_helps());
+    let info = server.get_info();
+    assert_eq!(info.server_info.name, "unsloppy");
+    assert_eq!(info.server_info.version, env!("CARGO_PKG_VERSION"));
+    assert!(info.capabilities.tools.is_some());
+    assert!(info.capabilities.prompts.is_some());
 
-    let init_raw = rpc(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#).unwrap();
-    let init_val: Value = serde_json::from_str(&init_raw).unwrap();
+    let tools = server.list_tool_defs();
+    assert_eq!(tools.len(), 14);
+    for expected in [
+        "unsloppy_doctor",
+        "unsloppy_check",
+        "unsloppy_gate",
+        "unsloppy_inspect",
+        "unsloppy_deps",
+        "unsloppy_ai_sync",
+        "unsloppy_review_copy",
+        "unsloppy_selftest",
+        "unsloppy_crate_context",
+        "unsloppy_dsm",
+        "unsloppy_timings",
+        "unsloppy_rules",
+        "unsloppy_init",
+        "unsloppy_hooks_install",
+    ] {
+        assert!(
+            tools.iter().any(|t| t.name.as_ref() == expected),
+            "missing tool {expected}"
+        );
+    }
+    assert!(!tools.iter().any(|t| t.name.as_ref().contains("waive")));
+    assert!(tools[0].output_schema.is_some());
+    assert!(tools[0].annotations.is_some());
+
+    let prompts = server.list_prompt_defs();
+    assert_eq!(prompts.len(), 6);
+    for expected in [
+        "rust_best_practices",
+        "rust_metacognition",
+        "rust_review",
+        "rust_port",
+        "deletion_first_audit",
+        "copy_clarity_review",
+    ] {
+        assert!(
+            prompts.iter().any(|p| p.name == expected),
+            "missing prompt {expected}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
+    let (client_stream, server_stream) = tokio::io::duplex(256 * 1024);
+    let (server_read, server_write) = tokio::io::split(server_stream);
+    let (client_read, mut client_write) = tokio::io::split(client_stream);
+    let mut reader = BufReader::new(client_read);
+
+    let server = UnsloppyMcpServer::new(ALL_PACKS, sample_helps());
+    let server_task =
+        tokio::spawn(async move { serve_on(server, (server_read, server_write)).await });
+
+    // 1. Initialize handshake
+    let init = send_and_recv(
+        &mut client_write,
+        &mut reader,
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}"#,
+    )
+    .await
+    .unwrap();
+    assert_eq!(init["result"]["serverInfo"]["name"], "unsloppy");
+    assert!(init["result"]["protocolVersion"].is_string());
+
+    // Send initialized notification
+    client_write
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        .await
+        .unwrap();
+    client_write.flush().await.unwrap();
+
+    // 2. tools/list
+    let tools_resp = send_and_recv(
+        &mut client_write,
+        &mut reader,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+    )
+    .await
+    .unwrap();
+    let tools = tools_resp["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 14);
+    assert!(tools.iter().any(|t| t["name"] == "unsloppy_check"));
+
+    // 3. prompts/list + prompts/get
+    let prompts_resp = send_and_recv(
+        &mut client_write,
+        &mut reader,
+        r#"{"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{}}"#,
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        init_val
-            .as_object()
-            .unwrap()
-            .get("result")
-            .and_then(Value::as_object)
-            .and_then(|r| r.get("protocolVersion"))
-            .and_then(Value::as_str),
-        Some("2024-11-05")
+        prompts_resp["result"]["prompts"].as_array().unwrap().len(),
+        6
     );
 
-    assert!(rpc(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
-
-    let list_raw = rpc(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
-    let list_val: Value = serde_json::from_str(&list_raw).unwrap();
-    let tools = list_val
-        .as_object()
-        .unwrap()
-        .get("result")
-        .and_then(Value::as_object)
-        .and_then(|r| r.get("tools"))
-        .and_then(Value::as_array)
-        .unwrap();
-    assert_eq!(tools.len(), 14);
-    assert!(!tools.iter().any(|t| {
-        t.as_object()
-            .and_then(|m| m.get("name"))
-            .and_then(Value::as_str)
-            == Some("deslop_waive")
-    }));
-    let first_tool = tools[0].as_object().unwrap();
-    assert!(first_tool.contains_key("outputSchema"));
-    assert!(first_tool.contains_key("annotations"));
-
-    let init_2025 = rpc(
-        r#"{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+    let prompt_get = send_and_recv(
+        &mut client_write,
+        &mut reader,
+        r#"{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"rust_best_practices","arguments":{"target":"E0382"}}}"#,
     )
+    .await
     .unwrap();
-    assert!(init_2025.contains("2025-06-18"));
-
-    let prompts_raw = rpc(r#"{"jsonrpc":"2.0","id":11,"method":"prompts/list"}"#).unwrap();
-    let prompts_val: Value = serde_json::from_str(&prompts_raw).unwrap();
-    let prompts = prompts_val
-        .as_object()
-        .unwrap()
-        .get("result")
-        .and_then(Value::as_object)
-        .and_then(|r| r.get("prompts"))
-        .and_then(Value::as_array)
+    let prompt_text = prompt_get["result"]["messages"][0]["content"]["text"]
+        .as_str()
         .unwrap();
-    assert_eq!(prompts.len(), 5);
+    assert!(prompt_text.contains("E0382"));
 
-    let prompt_get_raw = rpc(
-        r#"{"jsonrpc":"2.0","id":12,"method":"prompts/get","params":{"name":"rust_metacognition","arguments":{"target":"E0382"}}}"#,
-    )
-    .unwrap();
-    assert!(prompt_get_raw.contains("E0382"));
-    assert!(prompt_get_raw.contains("Domain"));
-
+    // 4. tools/call on a real temp repo (bad -> error, fixed -> ok)
     let seq = MCP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("deslop-mcp-{}-{seq}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("unsloppy-rmcp-{}-{seq}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
@@ -96,240 +168,53 @@ fn mcp_initialize_tools_list_check_review_and_unknown_method() {
     )
     .unwrap();
 
-    let call_bad = format!(
-        r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"deslop_check","arguments":{{"cwd":"{}"}}}}}}"#,
-        dir.display()
-    );
-    let bad_raw = rpc(&call_bad).unwrap();
-    let bad_val: Value = serde_json::from_str(&bad_raw).unwrap();
-    let bad_res = bad_val
-        .as_object()
-        .unwrap()
-        .get("result")
-        .and_then(Value::as_object)
+    let bad_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": { "name": "unsloppy_check", "arguments": { "cwd": dir.to_string_lossy() } }
+    })
+    .to_string();
+    let bad_resp = send_and_recv(&mut client_write, &mut reader, &bad_req)
+        .await
         .unwrap();
-    assert!(matches!(bad_res.get("isError"), Some(Value::Bool(true))));
+    assert_eq!(bad_resp["result"]["isError"], Value::Bool(true));
 
     fs::write(
         dir.join("src/main.rs"),
         "fn main() { let _ = Some(1).unwrap_or(0); }\n",
     )
     .unwrap();
-    let good_raw = rpc(&call_bad).unwrap();
-    let good_val: Value = serde_json::from_str(&good_raw).unwrap();
-    let good_res = good_val
-        .as_object()
-        .unwrap()
-        .get("result")
-        .and_then(Value::as_object)
+    let good_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "tools/call",
+        "params": { "name": "unsloppy_check", "arguments": { "cwd": dir.to_string_lossy() } }
+    })
+    .to_string();
+    let good_resp = send_and_recv(&mut client_write, &mut reader, &good_req)
+        .await
         .unwrap();
-    assert!(good_res.get("isError").is_none());
+    assert!(good_resp["result"]["isError"] != Value::Bool(true));
 
-    let review_raw = rpc(
-        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"deslop_review_copy","arguments":{}}}"#,
+    // 5. Human-only waiver guard
+    let waive_resp = send_and_recv(
+        &mut client_write,
+        &mut reader,
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"unsloppy_waive","arguments":{"rule":"RUST_PROD_UNWRAP","reason":"testing refusal"}}}"#,
     )
+    .await
     .unwrap();
-    assert!(review_raw.contains("RUST_PROD_UNWRAP"));
-    assert!(review_raw.contains("usage help text"));
+    assert_eq!(waive_resp["result"]["isError"], Value::Bool(true));
+    assert!(
+        waive_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("human-only")
+    );
 
-    let unknown_raw = rpc(r#"{"jsonrpc":"2.0","id":5,"method":"bogus/method"}"#).unwrap();
-    assert!(unknown_raw.contains("-32601"));
-
-    let bad_lang = rpc(&format!(
-        r#"{{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{"name":"deslop_check","arguments":{{"cwd":"{}","lang":"python"}}}}}}"#,
-        dir.display()
-    ))
-    .unwrap();
-    let bad_lang_val: Value = serde_json::from_str(&bad_lang).unwrap();
-    let bad_lang_res = bad_lang_val
-        .as_object()
-        .unwrap()
-        .get("result")
-        .and_then(Value::as_object)
-        .unwrap();
-    assert!(matches!(
-        bad_lang_res.get("isError"),
-        Some(Value::Bool(true))
-    ));
-
-    let half_diff = rpc(&format!(
-        r#"{{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"deslop_inspect","arguments":{{"cwd":"{}","base":"a.json"}}}}}}"#,
-        dir.display()
-    ))
-    .unwrap();
-    let half_diff_val: Value = serde_json::from_str(&half_diff).unwrap();
-    let half_diff_res = half_diff_val
-        .as_object()
-        .unwrap()
-        .get("result")
-        .and_then(Value::as_object)
-        .unwrap();
-    assert!(matches!(
-        half_diff_res.get("isError"),
-        Some(Value::Bool(true))
-    ));
-    assert!(half_diff.contains("Both `base` and `head`"));
-
-    fs::write(
-        dir.join("Cargo.lock"),
-        "version = 3\n\n[[package]]\nname = \"native-tls\"\nversion = \"0.2.12\"\n",
-    )
-    .unwrap();
-    let deps_raw = rpc(&format!(
-        r#"{{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{{"name":"deslop_deps","arguments":{{"cwd":"{}"}}}}}}"#,
-        dir.display()
-    ))
-    .unwrap();
-    assert!(deps_raw.contains("native_tls_crates"));
-    assert!(deps_raw.contains("native-tls"));
-    assert!(deps_raw.contains("git_crates"));
-    assert!(deps_raw.contains("structuredContent"));
-
-    let summary_raw = rpc(&format!(
-        r#"{{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{{"name":"deslop_check","arguments":{{"cwd":"{}","summary_only":true}}}}}}"#,
-        dir.display()
-    ))
-    .unwrap();
-    assert!(summary_raw.contains("structuredContent"));
-    assert!(summary_raw.contains("Summary:"));
-
-    let selftest_raw = rpc(
-        r#"{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"deslop_selftest","arguments":{}}}"#,
-    )
-    .unwrap();
-    assert!(selftest_raw.contains("PASS"));
-    assert!(selftest_raw.contains("structuredContent"));
-
-    let ctx_raw = rpc(&format!(
-        r#"{{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{{"name":"deslop_crate_context","arguments":{{"cwd":"{}"}}}}}}"#,
-        dir.display()
-    ))
-    .unwrap();
-    assert!(ctx_raw.contains("Project Crate Context"));
-    assert!(ctx_raw.contains("structuredContent"));
-
-    fs::write(
-        dir.join("src/lib.rs"),
-        "//! Demo crate docs.\npub fn demo_api(x: i32) -> i32 { x + 1 }\n",
-    )
-    .unwrap();
-    let api_raw = rpc(&format!(
-        r#"{{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{{"name":"deslop_crate_context","arguments":{{"cwd":"{}","crate_name":"demo"}}}}}}"#,
-        dir.display()
-    ))
-    .unwrap();
-    assert!(api_raw.contains("pub fn demo_api"));
-
-    let waive_refused = rpc(
-        r#"{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"deslop_waive","arguments":{"rule":"RUST_PROD_UNWRAP","reason":"testing refusal"}}}"#,
-    )
-    .unwrap();
-    assert!(waive_refused.contains("human-only"));
-
+    drop(client_write);
+    drop(reader);
+    let _ = server_task.await;
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn mcp_run_server_rejects_oversize_frame_and_recovers_for_next_request() {
-    let helps = &[("root", "usage help text")];
-    let mut input = vec![b'x'; 4 * 1024 * 1024 + 64];
-    input.push(b'\n');
-    input.extend_from_slice(br#"{"jsonrpc":"2.0","id":99,"method":"ping"}"#);
-    input.push(b'\n');
-
-    let mut output = Vec::new();
-    let rust = RustPack;
-    let go = GoPack;
-    let ts = TypeScriptPack;
-    let wire = WirePack;
-    let packs: [&dyn LanguagePack; 4] = [&rust, &go, &ts, &wire];
-    run_server(Cursor::new(input), &mut output, &packs, helps).unwrap();
-
-    let text = String::from_utf8(output).unwrap();
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "expected 2 response lines, got: {lines:?}");
-    assert!(lines[0].contains("-32600"), "got: {}", lines[0]);
-    assert!(lines[0].contains("4 MiB"), "got: {}", lines[0]);
-    let ok: Value = serde_json::from_str(lines[1]).unwrap();
-    assert!(ok.as_object().unwrap().contains_key("result"));
-}
-
-#[test]
-fn mcp_roundtrip_decodes_utf16_surrogate_pairs_in_json() {
-    let helps = &[("root", "usage help text")];
-    let rust = RustPack;
-    let go = GoPack;
-    let ts = TypeScriptPack;
-    let wire = WirePack;
-    let packs: [&dyn LanguagePack; 4] = [&rust, &go, &ts, &wire];
-
-    let reply = handle_jsonrpc_line(
-        r#"{"jsonrpc":"2.0","id":21,"method":"prompts/get","params":{"name":"rust_metacognition","arguments":{"target":"\uD83D\uDE00"}}}"#,
-        &packs,
-        helps,
-    )
-    .unwrap();
-    assert!(reply.contains("😀"), "expected decoded emoji in: {reply}");
-}
-
-#[test]
-fn mcp_roundtrip_rejects_excessive_json_nesting() {
-    let helps = &[("root", "usage help text")];
-    let rust = RustPack;
-    let go = GoPack;
-    let ts = TypeScriptPack;
-    let wire = WirePack;
-    let packs: [&dyn LanguagePack; 4] = [&rust, &go, &ts, &wire];
-
-    let mut deep = "[".repeat(200);
-    deep.push_str(&"]".repeat(200));
-    let reply = handle_jsonrpc_line(&deep, &packs, helps).unwrap();
-    assert!(reply.contains("-32700"), "expected parse error in: {reply}");
-}
-
-#[test]
-fn mcp_run_server_retries_on_eintr_interrupt() {
-    use std::io::{self, BufRead, Read};
-
-    struct InterruptedOnceReader<'a> {
-        interrupted: bool,
-        inner: Cursor<&'a [u8]>,
-    }
-
-    impl Read for InterruptedOnceReader<'_> {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.inner.read(buf)
-        }
-    }
-
-    impl BufRead for InterruptedOnceReader<'_> {
-        fn fill_buf(&mut self) -> io::Result<&[u8]> {
-            if !self.interrupted {
-                self.interrupted = true;
-                return Err(io::Error::new(io::ErrorKind::Interrupted, "eintr"));
-            }
-            self.inner.fill_buf()
-        }
-
-        fn consume(&mut self, amt: usize) {
-            self.inner.consume(amt);
-        }
-    }
-
-    let helps = &[("root", "usage help text")];
-    let payload = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n";
-    let reader = InterruptedOnceReader {
-        interrupted: false,
-        inner: Cursor::new(payload),
-    };
-    let mut output = Vec::new();
-    let rust = RustPack;
-    let go = GoPack;
-    let ts = TypeScriptPack;
-    let wire = WirePack;
-    let packs: [&dyn LanguagePack; 4] = [&rust, &go, &ts, &wire];
-    run_server(reader, &mut output, &packs, helps).unwrap();
-
-    let text = String::from_utf8(output).unwrap();
-    assert!(text.contains("\"protocolVersion\""), "got: {text}");
 }

@@ -213,25 +213,25 @@ fn collect_test_and_audit_regressions(
 ) {
     if deltas.skipped_steps_delta > 0 {
         regression_reasons.push(format!(
-            "Skipped gate steps increased by +{}. Re-run `deslop gate` without `--skip`.",
+            "Skipped gate steps increased by +{}. Re-run `unsloppy gate` without `--skip`.",
             deltas.skipped_steps_delta
         ));
     }
     if deltas.degraded_steps_delta > 0 {
         regression_reasons.push(format!(
-            "Degraded gate steps increased by +{}. Run `deslop doctor` to install the missing tool(s) and re-run `deslop gate`.",
+            "Degraded gate steps increased by +{}. Run `unsloppy doctor` to install the missing tool(s) and re-run `unsloppy gate`.",
             deltas.degraded_steps_delta
         ));
     }
     if deltas.errors_delta > 0 {
         regression_reasons.push(format!(
-            "Static audit errors increased by +{}. Run `deslop check` to inspect and fix each finding.",
+            "Static audit errors increased by +{}. Run `unsloppy check` to inspect and fix each finding.",
             deltas.errors_delta
         ));
     }
     if deltas.warnings_delta > 0 {
         regression_reasons.push(format!(
-            "Static audit warnings increased by +{}. Run `deslop check` to inspect and fix each warning.",
+            "Static audit warnings increased by +{}. Run `unsloppy check` to inspect and fix each warning.",
             deltas.warnings_delta
         ));
     }

@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use core_contract::config::{env_var_with_legacy, resolve_state_file};
 use core_contract::types::{Lang, Layer, Status, StepResult};
 use core_io::{CommandOutput, probe_tool, run_command_bounded_env};
 use core_ratchet::ratchet::{evaluate_ratchet, parse_baseline_json};
@@ -27,15 +28,14 @@ pub fn set_gate_timeout_override_secs(secs: Option<u64>) {
 }
 
 /// Resolves the active per-step gate timeout in milliseconds, honoring `--timeout` first,
-/// then `DESLOP_GATE_TIMEOUT_SECS`, then `GATE_STEP_TIMEOUT_MS` (600 s).
+/// then `UNSLOPPY_GATE_TIMEOUT_SECS` (or legacy `DESLOP_GATE_TIMEOUT_SECS`), then `GATE_STEP_TIMEOUT_MS` (600 s).
 #[must_use]
 pub fn gate_step_timeout_ms() -> u64 {
     let cli_ms = GATE_TIMEOUT_OVERRIDE_MS.load(Ordering::Relaxed);
     if cli_ms > 0 {
         return cli_ms;
     }
-    std::env::var("DESLOP_GATE_TIMEOUT_SECS")
-        .ok()
+    env_var_with_legacy("GATE_TIMEOUT_SECS")
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&secs| secs > 0)
         .map_or(GATE_STEP_TIMEOUT_MS, |secs| secs.saturating_mul(1_000))
@@ -238,7 +238,9 @@ pub fn merge_init_actions(actions: Vec<InitAction>, enabled_langs: &[Lang]) -> V
         if !seen.insert(action.rel_path.clone()) {
             continue;
         }
-        if action.rel_path == "deslop.toml" && !lang_names.is_empty() {
+        if (action.rel_path == "unsloppy.toml" || action.rel_path == "deslop.toml")
+            && !lang_names.is_empty()
+        {
             let replaced: Vec<String> = action
                 .content
                 .lines()
@@ -305,19 +307,18 @@ pub fn run_gha_zizmor_step(root: &Path) -> StepResult {
     )
 }
 
-/// Evaluates `.deslop/baseline.json` regressions against `findings` when a baseline file exists.
+/// Evaluates `.unsloppy/baseline.json` (falling back to `.deslop/baseline.json`) regressions against `findings`.
 ///
 /// # Errors
-/// Returns an error if reading or parsing `.deslop/baseline.json` fails.
+/// Returns an error if reading or parsing the baseline file fails.
 pub fn evaluate_optional_baseline(
     root: &Path,
     findings: &[core_contract::types::Finding],
     existing_files: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
-    let baseline_path = root.join(".deslop/baseline.json");
-    if !baseline_path.is_file() {
+    let Some((_, baseline_path)) = resolve_state_file(root, "baseline.json") else {
         return Ok(Vec::new());
-    }
+    };
     let raw = fs::read_to_string(&baseline_path).map_err(|err| {
         format!(
             "Failed reading ratchet baseline '{}': {err}.",

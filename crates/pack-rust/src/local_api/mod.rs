@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use crate::deps::parse_semver_key;
 
 use core_scanner::dsm::workspace_member_dirs;
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 mod surface;
 
@@ -37,20 +37,30 @@ impl LocalCrateApi {
     /// Serializes this inspected crate API into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("name".to_string(), json!(self.name));
-        if let Some(ref ver) = self.version {
-            m.insert("version".to_string(), json!(ver));
+        #[derive(Serialize)]
+        struct LocalCrateApiPayload<'a> {
+            name: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            version: Option<&'a str>,
+            source_root: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            description: Option<&'a str>,
+            features: &'a [String],
+            doc_summary: &'a [String],
+            pub_item_count: usize,
+            pub_items: &'a [String],
         }
-        m.insert("source_root".to_string(), json!(self.source_root));
-        if let Some(ref desc) = self.description {
-            m.insert("description".to_string(), json!(desc));
-        }
-        m.insert("features".to_string(), json!(self.features));
-        m.insert("doc_summary".to_string(), json!(self.doc_summary));
-        m.insert("pub_item_count".to_string(), json!(self.pub_items.len()));
-        m.insert("pub_items".to_string(), json!(self.pub_items));
-        Value::Object(m)
+        serde_json::to_value(LocalCrateApiPayload {
+            name: &self.name,
+            version: self.version.as_deref(),
+            source_root: &self.source_root,
+            description: self.description.as_deref(),
+            features: &self.features,
+            doc_summary: &self.doc_summary,
+            pub_item_count: self.pub_items.len(),
+            pub_items: &self.pub_items,
+        })
+        .unwrap_or(Value::Null)
     }
 
     /// Renders this inspected crate API as concise Markdown for agent or terminal consumption.

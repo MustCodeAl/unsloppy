@@ -5,8 +5,8 @@ use std::fs;
 use std::path::Path;
 
 use core_scanner::dsm::workspace_member_dirs;
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Report generated from `<root>/Cargo.lock` and workspace `Cargo.toml` manifests.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,27 +27,33 @@ impl CargoDepsReport {
     /// Serializes this dependency audit into a typed JSON object.
     #[must_use]
     pub fn into_json_value(self) -> Value {
-        let pair_array = |items: Vec<(String, String)>| -> Value {
-            Value::Array(
-                items
-                    .into_iter()
-                    .map(|(name, version)| json!({ "name": name, "version": version }))
-                    .collect(),
-            )
+        #[derive(Serialize)]
+        struct NamedCrate {
+            name: String,
+            version: String,
+        }
+        #[derive(Serialize)]
+        struct DepsPayload {
+            total_packages: usize,
+            duplicate_crates: BTreeMap<String, Vec<String>>,
+            native_tls_crates: Vec<NamedCrate>,
+            git_crates: Vec<NamedCrate>,
+            declared_features: BTreeMap<String, Vec<String>>,
+        }
+        let to_named = |items: Vec<(String, String)>| -> Vec<NamedCrate> {
+            items
+                .into_iter()
+                .map(|(name, version)| NamedCrate { name, version })
+                .collect()
         };
-        let mut obj = Map::new();
-        obj.insert("total_packages".to_string(), json!(self.total_packages));
-        obj.insert("duplicate_crates".to_string(), json!(self.duplicate_crates));
-        obj.insert(
-            "native_tls_crates".to_string(),
-            pair_array(self.native_tls_crates),
-        );
-        obj.insert("git_crates".to_string(), pair_array(self.git_crates));
-        obj.insert(
-            "declared_features".to_string(),
-            json!(self.declared_features),
-        );
-        Value::Object(obj)
+        serde_json::to_value(DepsPayload {
+            total_packages: self.total_packages,
+            duplicate_crates: self.duplicate_crates,
+            native_tls_crates: to_named(self.native_tls_crates),
+            git_crates: to_named(self.git_crates),
+            declared_features: self.declared_features,
+        })
+        .unwrap_or(Value::Null)
     }
 
     /// Renders this dependency audit as human-readable terminal text.

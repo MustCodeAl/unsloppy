@@ -29,7 +29,7 @@ fn classifies_all_facets_and_possible_false_positives() {
     assert_eq!(f1.finding_type, "reliability");
     assert_eq!(f1.directory, "crates/api/src");
     assert_eq!(f1.workspace, "crates/api");
-    assert_eq!(f1.tool, "deslop");
+    assert_eq!(f1.tool, "unsloppy");
     assert_eq!(f1.complexity, "moderate");
     assert_eq!(f1.stage, "pre-commit");
     assert_eq!(f1.certainty, "high");
