@@ -1,10 +1,23 @@
 [package]
-name = "pack-wire"
+name = "unsloppy-pack-wire"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-wire"
+readme = "../../README.md"
+description = "Cross-language backend-to-frontend HTTP/WebSocket contract parity verification pack for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "pack_wire"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 core-contract.workspace = true

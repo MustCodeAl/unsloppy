@@ -75,7 +75,7 @@ fi
 
 if command -v cargo >/dev/null 2>&1; then
   echo "Falling back to cargo install using system rustc..."
-  cargo install --git "https://github.com/${REPO}.git" --locked cli-app
+  cargo install --git "https://github.com/${REPO}.git" --locked unsloppy-cli
   exit 0
 fi
 

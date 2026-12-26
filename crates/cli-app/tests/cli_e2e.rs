@@ -376,11 +376,22 @@ fn cli_selftest_crate_context_and_mcp_setup() {
     assert!(mp_out.contains("\"mcpServers\""));
     assert!(mp_out.contains("[mcp_servers.unsloppy]"));
 
+    let fake_home = dir.join("fake-home");
+    fs::create_dir_all(fake_home.join(".gemini/config")).unwrap();
+    fs::write(fake_home.join(".gemini/config/mcp_config.json"), "{}\n").unwrap();
     let mcp_dry = Command::new(bin_path())
         .args(["mcp", "install", "--provider", "all", "--dry-run", "--json"])
+        .env("HOME", &fake_home)
+        .env("XDG_CONFIG_HOME", fake_home.join(".config"))
         .output()
         .unwrap();
-    assert_eq!(mcp_dry.status.code(), Some(0));
+    assert_eq!(
+        mcp_dry.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&mcp_dry.stdout),
+        String::from_utf8_lossy(&mcp_dry.stderr)
+    );
     assert!(String::from_utf8_lossy(&mcp_dry.stdout).contains("dry-run"));
 
     let _ = fs::remove_dir_all(&dir);
@@ -616,4 +627,115 @@ fn cli_usage_spec_file_all_shells_and_color_flag_behavior() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
+    let dir = temp_repo("plan-script");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"plan_demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn compute(x: Option<i32>) -> i32 {\n    dbg!(x);\n    x.unwrap()\n}\n",
+    )
+    .unwrap();
+
+    let script_path = dir.join("fix.py");
+    let generated = Command::new(bin_path())
+        .args([
+            "plan",
+            "--cwd",
+            &dir.to_string_lossy(),
+            "--script",
+            "python",
+            "--script-scope",
+            "mechanical-only",
+            "-o",
+            &script_path.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        generated.status.code(),
+        Some(0),
+        "plan --script python failed: {}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let script_body = fs::read_to_string(&script_path).unwrap();
+    assert!(script_body.contains("RUST_DBG_OR_TODO"));
+    assert!(!script_body.contains("RUST_PROD_UNWRAP"));
+
+    // Dry-run executes cleanly without mutating the file
+    let dry = Command::new("python3")
+        .arg(&script_path)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        dry.status.code(),
+        Some(0),
+        "generated python dry-run failed: {}",
+        String::from_utf8_lossy(&dry.stderr)
+    );
+    let dry_stdout = String::from_utf8_lossy(&dry.stdout);
+    assert!(
+        dry_stdout.contains("-    dbg!(x);"),
+        "expected unified diff removing dbg!(x);, got:\n{dry_stdout}"
+    );
+    assert!(
+        fs::read_to_string(dir.join("src/lib.rs"))
+            .unwrap()
+            .contains("dbg!(x);")
+    );
+
+    // Apply removes the standalone dbg!(x); cleanly while leaving contextual unwrap() intact
+    let applied = Command::new("python3")
+        .args([
+            script_path.to_string_lossy().as_ref(),
+            "--apply",
+            "--no-verify",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        applied.status.code(),
+        Some(0),
+        "generated python --apply failed: {}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    assert!(
+        !after.contains("dbg!(x);"),
+        "dbg! should be removed: {after}"
+    );
+    assert!(
+        after.contains("x.unwrap()"),
+        "contextual unwrap should remain: {after}"
+    );
+
+    // JSON metadata mode for --script
+    let json_gen = Command::new(bin_path())
+        .args([
+            "plan",
+            "--cwd",
+            &dir.to_string_lossy(),
+            "--script",
+            "prompt",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(json_gen.status.code(), Some(0));
+    let json_out = String::from_utf8_lossy(&json_gen.stdout);
+    assert!(json_out.contains("\"format\": \"prompt\""));
+    assert!(json_out.contains("\"filename\": \"unsloppy_swarm_prompt.md\""));
+
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

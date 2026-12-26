@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::batch_hints::finding_priority;
 use crate::organize::{GroupBy, classify_finding, group_key};
 use crate::render_batch::render_batch_plan;
-use crate::render_opts::{RenderOptions, Verbosity, priority_tone, score_colored};
+use crate::render_opts::{RenderOptions, Verbosity, priority_tone, score_colored, score_meter_bar};
 use crate::render_verbose::render_verbose_group;
 use core_contract::types::{AuditSummary, Finding, Severity};
 use core_io::{Style, Tone, sanitize_terminal_text};
@@ -112,8 +112,7 @@ pub(crate) fn render_check_human(
         summary.warnings,
         &format!("{}/100", summary.score),
     );
-    let score_bar =
-        crate::render::score_meter_bar(style, summary.score, summary.errors, summary.warnings);
+    let score_bar = score_meter_bar(style, summary.score, summary.errors, summary.warnings);
     out.push_str(&format!(
         "{verdict}  {counts}{fp_part}{waived_part} · {} files · {} ms · score {score_str} {score_bar}\n",
         style.paint(Tone::Cyan, &summary.files_scanned.to_string()),

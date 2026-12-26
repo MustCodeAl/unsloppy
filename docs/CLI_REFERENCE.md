@@ -1,5 +1,5 @@
 # `unsloppy`
-- **Version:** 0.6.0
+- **Version:** 0.7.0
 
 Catches AI-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop-please (v0.3.0+), cargo-deslopfy (v0.5.0+), anti-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server.
 
@@ -253,7 +253,7 @@ Lifecycle shortcut: fast D0 pre-commit verification.
 - **`--lang <LANG>`** — Language filter.
 
   **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
-- **`--format <FORMAT>`** — Output format.
+- **`--format <FORMAT>`** — Rendered report encoding (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`).
 
   **Choices:** `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
 - **`--json`** — Shorthand for `--format json`.
@@ -429,6 +429,15 @@ Prioritized concurrency wave and batch-edit schedule for parallel agents.
 - **`--md`** — Emit Markdown plan.
 - **`-q --quiet`** — Short/quiet 1-line output.
 - **`-v --verbose`** — Verbose diagnostic output.
+- **`--script <SCRIPT>`** — Emit a runnable batch-fix script (`python`, `node`, `shell`) or swarm `prompt`.
+
+  **Choices:** `python`, `node`, `shell`, `prompt`, `py`, `bun`, `sh`, `swarm`
+- **`--script-scope <SCRIPT_SCOPE>`** — Limit generated script to `all`, `mechanical-only`, or `blockers-only`.
+
+  **Choices:** `all`, `mechanical-only`, `blockers-only`, `mechanical`, `blockers`
+- **`--rule <RULE>`** — Restrict generated script to specific rule IDs (comma-separated or repeatable).
+- **`--include-fp`** — Include findings flagged as likely false positives in generated scripts.
+- **`-o --out <OUT>`** — Write plan or generated batch script atomically to a file.
 - **`-h --help`** — Print help
 
 ### Examples
@@ -437,6 +446,12 @@ Emit prioritized concurrency waves and batch-edit schedule
 
 ```
 unsloppy plan --json
+```
+
+Generate a wave-ordered dry-run/apply Python batch-fix script
+
+```
+unsloppy plan --script python -o unsloppy_batch_fix.py
 ```
 
 ## `unsloppy rules`

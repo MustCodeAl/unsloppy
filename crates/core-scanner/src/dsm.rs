@@ -215,6 +215,7 @@ fn expand_member_pattern(root: &Path, pattern: &str) -> Vec<PathBuf> {
 /// Loads all workspace crates (via `[workspace].members` or `crates/*/Cargo.toml`) into a `WorkspaceGraph`.
 #[must_use]
 pub fn load_workspace_graph(root: &Path) -> WorkspaceGraph {
+    let ws_aliases = load_workspace_dep_aliases(root);
     let mut graph = BTreeMap::new();
     for dir in workspace_member_dirs(root) {
         let cargo_toml = dir.join("Cargo.toml");
@@ -235,7 +236,7 @@ pub fn load_workspace_graph(root: &Path) -> WorkspaceGraph {
                     .unwrap_or(&pkg_name)
             )
         });
-        let deps = extract_dep_lines(&raw, parsed);
+        let deps = extract_dep_lines(&raw, parsed, &ws_aliases);
         graph.insert(
             pkg_name,
             CrateNode {
@@ -245,6 +246,25 @@ pub fn load_workspace_graph(root: &Path) -> WorkspaceGraph {
         );
     }
     graph
+}
+
+fn load_workspace_dep_aliases(root: &Path) -> BTreeMap<String, String> {
+    let mut aliases = BTreeMap::new();
+    let Ok(raw) = fs::read_to_string(root.join("Cargo.toml")) else {
+        return aliases;
+    };
+    let Ok(parsed) = toml::from_str::<RootWorkspaceDoc>(&raw) else {
+        return aliases;
+    };
+    let Some(ws) = parsed.workspace else {
+        return aliases;
+    };
+    for (key, val) in ws.dependencies {
+        if let Some(pkg) = val.get("package").and_then(toml::Value::as_str) {
+            aliases.insert(key, pkg.to_string());
+        }
+    }
+    aliases
 }
 
 #[derive(Deserialize)]
@@ -258,6 +278,8 @@ struct WorkspaceSection {
     members: Vec<String>,
     #[serde(default)]
     exclude: Vec<String>,
+    #[serde(default)]
+    dependencies: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -288,7 +310,11 @@ struct PackageNameDoc {
     name: Option<String>,
 }
 
-fn extract_dep_lines(raw: &str, doc: CrateManifestDoc) -> Vec<(String, usize)> {
+fn extract_dep_lines(
+    raw: &str,
+    doc: CrateManifestDoc,
+    ws_aliases: &BTreeMap<String, String>,
+) -> Vec<(String, usize)> {
     let lines: Vec<&str> = raw.lines().collect();
     let mut out = Vec::new();
     let mut push_table = |table: BTreeMap<String, toml::Value>| {
@@ -296,6 +322,12 @@ fn extract_dep_lines(raw: &str, doc: CrateManifestDoc) -> Vec<(String, usize)> {
             let real_name = val
                 .get("package")
                 .and_then(toml::Value::as_str)
+                .or_else(|| {
+                    val.get("workspace")
+                        .and_then(toml::Value::as_bool)
+                        .filter(|&is_ws| is_ws)
+                        .and_then(|_| ws_aliases.get(&key).map(String::as_str))
+                })
                 .unwrap_or(&key);
             let line_no = find_dep_line(&lines, &key);
             out.push((real_name.to_string(), line_no));

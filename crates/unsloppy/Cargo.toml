@@ -4,8 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Ergonomic programmatic Rust library API for unsloppy static analysis, verification gates, DSM layering, and dependency audits."
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
+readme = "../../README.md"
+description = "Ergonomic programmatic Rust library API for unsloppy static analysis, batch-fix script generation, verification gates, DSM layering, and dependency audits."
+keywords.workspace = true
+categories.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 ai-harness.workspace = true

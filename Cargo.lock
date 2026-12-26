@@ -12,16 +12,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-harness"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -140,30 +130,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "cli-app"
-version = "0.6.0"
-dependencies = [
- "ai-harness",
- "core-contract",
- "core-io",
- "core-ratchet",
- "core-receipt",
- "core-runner",
- "core-scanner",
- "mcp-dock-lib-rs",
- "mcp-server",
- "mimalloc",
- "pack-go",
- "pack-rust",
- "pack-ts",
- "pack-wire",
- "serde",
- "serde_json",
- "usage-lib",
- "usage-rs",
-]
-
-[[package]]
 name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -181,69 +147,6 @@ dependencies = [
  "rustversion",
  "ryu",
  "static_assertions",
-]
-
-[[package]]
-name = "core-contract"
-version = "0.6.0"
-dependencies = [
- "serde",
- "toml",
-]
-
-[[package]]
-name = "core-io"
-version = "0.6.0"
-dependencies = [
- "anstream",
- "anstyle",
- "wait-timeout",
-]
-
-[[package]]
-name = "core-ratchet"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-receipt"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "serde_json",
-]
-
-[[package]]
-name = "core-runner"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "core-ratchet",
- "core-receipt",
- "core-scanner",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-scanner"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "core-ratchet",
- "ignore",
- "rayon",
- "serde",
- "serde_json",
- "toml",
 ]
 
 [[package]]
@@ -749,8 +652,9 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mcp-dock-lib-rs"
-version = "0.4.0"
-source = "git+https://github.com/MustCodeAl/mcp-dock-lib-rs?tag=v0.4.0#c2343b4aab0696a0f74cc0ca5d656c2fa2a5bb75"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7adaf9bbab0ce519b6ad2ed83c04c9f140077ae487fd4c881eeb37211cea00bc"
 dependencies = [
  "dirs",
  "serde",
@@ -759,26 +663,6 @@ dependencies = [
  "toml_edit",
  "tracing",
  "which",
-]
-
-[[package]]
-name = "mcp-server"
-version = "0.6.0"
-dependencies = [
- "ai-harness",
- "core-contract",
- "core-receipt",
- "core-runner",
- "core-scanner",
- "pack-go",
- "pack-rust",
- "pack-ts",
- "pack-wire",
- "rmcp",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
 ]
 
 [[package]]
@@ -1059,64 +943,6 @@ dependencies = [
  "rustc-hash",
  "ryu-js",
  "unicode-id-start",
-]
-
-[[package]]
-name = "pack-go"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "core-runner",
- "core-scanner",
- "rayon",
- "tree-sitter",
- "tree-sitter-go",
-]
-
-[[package]]
-name = "pack-rust"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "core-ratchet",
- "core-runner",
- "core-scanner",
- "proc-macro2",
- "rayon",
- "serde",
- "serde_json",
- "syn 3.0.10",
- "toml",
-]
-
-[[package]]
-name = "pack-ts"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-io",
- "core-ratchet",
- "core-runner",
- "core-scanner",
- "oxc_allocator",
- "oxc_ast",
- "oxc_ast_visit",
- "oxc_parser",
- "oxc_span",
- "oxc_syntax",
- "rayon",
-]
-
-[[package]]
-name = "pack-wire"
-version = "0.6.0"
-dependencies = [
- "core-contract",
- "core-runner",
- "core-scanner",
- "rayon",
 ]
 
 [[package]]
@@ -1875,25 +1701,200 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unsloppy"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
- "ai-harness",
- "core-contract",
- "core-receipt",
- "core-runner",
- "core-scanner",
- "pack-go",
- "pack-rust",
- "pack-ts",
- "pack-wire",
  "thiserror",
+ "unsloppy-ai-harness",
+ "unsloppy-core-contract",
+ "unsloppy-core-receipt",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
+ "unsloppy-pack-go",
+ "unsloppy-pack-rust",
+ "unsloppy-pack-ts",
+ "unsloppy-pack-wire",
+]
+
+[[package]]
+name = "unsloppy-ai-harness"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+]
+
+[[package]]
+name = "unsloppy-cli"
+version = "0.7.0"
+dependencies = [
+ "mcp-dock-lib-rs",
+ "mimalloc",
+ "serde",
+ "serde_json",
+ "unsloppy-ai-harness",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+ "unsloppy-core-ratchet",
+ "unsloppy-core-receipt",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
+ "unsloppy-mcp-server",
+ "unsloppy-pack-go",
+ "unsloppy-pack-rust",
+ "unsloppy-pack-ts",
+ "unsloppy-pack-wire",
+ "usage-lib",
+ "usage-rs",
+]
+
+[[package]]
+name = "unsloppy-core-contract"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "unsloppy-core-io"
+version = "0.7.0"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "wait-timeout",
+]
+
+[[package]]
+name = "unsloppy-core-ratchet"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+]
+
+[[package]]
+name = "unsloppy-core-receipt"
+version = "0.7.0"
+dependencies = [
+ "serde_json",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+]
+
+[[package]]
+name = "unsloppy-core-runner"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+ "unsloppy-core-ratchet",
+ "unsloppy-core-receipt",
+ "unsloppy-core-scanner",
+]
+
+[[package]]
+name = "unsloppy-core-scanner"
+version = "0.7.0"
+dependencies = [
+ "ignore",
+ "rayon",
+ "serde",
+ "serde_json",
+ "toml",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+ "unsloppy-core-ratchet",
+]
+
+[[package]]
+name = "unsloppy-mcp-server"
+version = "0.7.0"
+dependencies = [
+ "rmcp",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "unsloppy-ai-harness",
+ "unsloppy-core-contract",
+ "unsloppy-core-receipt",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
+ "unsloppy-pack-go",
+ "unsloppy-pack-rust",
+ "unsloppy-pack-ts",
+ "unsloppy-pack-wire",
+]
+
+[[package]]
+name = "unsloppy-pack-go"
+version = "0.7.0"
+dependencies = [
+ "rayon",
+ "tree-sitter",
+ "tree-sitter-go",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
+]
+
+[[package]]
+name = "unsloppy-pack-rust"
+version = "0.7.0"
+dependencies = [
+ "proc-macro2",
+ "rayon",
+ "serde",
+ "serde_json",
+ "syn 3.0.10",
+ "toml",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+ "unsloppy-core-ratchet",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
+]
+
+[[package]]
+name = "unsloppy-pack-ts"
+version = "0.7.0"
+dependencies = [
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_parser",
+ "oxc_span",
+ "oxc_syntax",
+ "rayon",
+ "unsloppy-core-contract",
+ "unsloppy-core-io",
+ "unsloppy-core-ratchet",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
+]
+
+[[package]]
+name = "unsloppy-pack-wire"
+version = "0.7.0"
+dependencies = [
+ "rayon",
+ "unsloppy-core-contract",
+ "unsloppy-core-runner",
+ "unsloppy-core-scanner",
 ]
 
 [[package]]
 name = "usage-argv"
-version = "7.6.1"
+version = "7.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ac637f5dfd0470f9c63fa1d6e247138ccb139e3938b6ea5abcd08635e74e716"
+checksum = "ae64e66e5ad2b3c3dc469b798f0b86b6bbf83f15d71609fa7b8478208d798408"
 
 [[package]]
 name = "usage-config"
@@ -1903,9 +1904,9 @@ checksum = "9deb6521e65d9746fe8b72774e3a8d31ac68152638b549bea8e6f1f973bdfc45"
 
 [[package]]
 name = "usage-derive"
-version = "7.6.1"
+version = "7.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acffa6cc7932bbd04df3e8c2172a6d8314c2061a73f501d68bbd5f041f02a19a"
+checksum = "eb3c216190efcf8cc16d467915a1fe7eccc9a688a9431889b8135195a46b45b9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1914,9 +1915,9 @@ dependencies = [
 
 [[package]]
 name = "usage-lib"
-version = "7.6.1"
+version = "7.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f198f3e99ed8500f4510630a8e337e11dd565609859e83696fe2e5aaa1c36d6"
+checksum = "c1fe90222e72c972b45707fb300d492a459d39f66bddb3d07043ea2933283706"
 dependencies = [
  "indexmap",
  "itertools",
@@ -1936,9 +1937,9 @@ dependencies = [
 
 [[package]]
 name = "usage-rs"
-version = "7.6.1"
+version = "7.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "401034445ce3a18a2e5b9035e26ec2a93e8bfddc019958e6fea3d38046153eec"
+checksum = "d10b12451a970e55fc7033f15e4dd7d097f575eae64450aab3f5d335cfe76294"
 dependencies = [
  "usage-argv",
  "usage-config",
@@ -1948,9 +1949,9 @@ dependencies = [
 
 [[package]]
 name = "usage-test"
-version = "7.6.1"
+version = "7.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e5218b24ae5bb18c6fba124a1d061419442bf4e6d391eb1194ee13502bcb0b4"
+checksum = "ffb5842baa1f503dc13c0efb0578b950925a50182ee25b7789086d80554b1654"
 dependencies = [
  "usage-argv",
 ]

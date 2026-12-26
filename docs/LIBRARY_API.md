@@ -12,7 +12,7 @@ Use it inside `xtask` runners, integration tests, custom build tools, or interna
 
 ```toml
 [dependencies]
-unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.6.0" }
+unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.7.0" }
 ```
 
 ---
@@ -55,6 +55,7 @@ Bind a client to a repository root with `Unsloppy::new(root)`.
 | `doctor` | `pub fn doctor(&self) -> Vec<DoctorCheck>` | Probes the local system toolchain (`probe_system_tool`), companion integrations, `mbx`/worktrees, and `RUSTC_WRAPPER` conflicts. |
 | `init` | `pub fn init(&self, mode: ApplyMode) -> Result<Vec<InitAction>, UnsloppyError>` | Previews (`ApplyMode::DryRun`) or atomically writes (`ApplyMode::Apply`) starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks. |
 | `check` | `pub fn check(&self, request: CheckRequest) -> Result<CheckOutcome, UnsloppyError>` | Runs sub-second static D0 checks plus companion findings (`deslop-please`, `cargo-deslopfy`, `tokensave`, `anti-slop`, Rust ecosystem companions). |
+| `batch_script` | `pub fn batch_script(&self, request: CheckRequest, options: &BatchScriptOptions) -> Result<GeneratedBatchScript, UnsloppyError>` | Runs static D0 checks and generates a runnable, wave-ordered, atomic batch-fix script (`python`, `node`, `shell`) or file-disjoint swarm `prompt`. |
 | `gate` | `pub fn gate(&self, request: GateRequest) -> Result<GateReport, UnsloppyError>` | Runs a staged verification gate (`pre-commit`, `post-build`, or `pre-pr`), returning executed `StepResult`s and a `VerificationReceipt`. |
 | `dsm` | `pub fn dsm(&self) -> Result<DsmReport, UnsloppyError>` | Computes the workspace Dependency Structure Matrix (DSM), crate coupling metrics (`Ca`, `Ce`, `instability_milli`), and upper-triangular DAG violations. |
 | `deps` | `pub fn deps(&self) -> Result<CargoDepsReport, UnsloppyError>` | Audits `Cargo.lock` for duplicate crate versions, git sources, native OpenSSL/TLS crates, and declared workspace features. |
@@ -89,6 +90,7 @@ Bind a client to a repository root with `Unsloppy::new(root)`.
 | `is_clean` | `pub fn is_clean(&self) -> bool` | Returns `true` when `report.summary.errors == 0` (and `report.summary.warnings == 0` when `.strict()` was set). |
 | `render` | `pub fn render(&self, format: OutputFormat) -> String` | Renders findings in `OutputFormat::Human`, `Json`, `Jsonl`, `Markdown`, `Tsv`, `Compact`, `Sarif`, or `Github`. |
 | `render_human` | `pub fn render_human(&self) -> String` | Shorthand for `self.render(OutputFormat::Human)` with the 10-cell score meter and inline snippets on blocking errors. |
+| `generate_batch_script` | `pub fn generate_batch_script(&self, options: &BatchScriptOptions) -> GeneratedBatchScript` | Generates a wave-ordered, bottom-up batch-fix script or swarm prompt with safe mechanical auto-transforms and dry-run unified diff previews. |
 
 ---
 

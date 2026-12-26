@@ -1,10 +1,23 @@
 [package]
-name = "mcp-server"
+name = "unsloppy-mcp-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-mcp-server"
+readme = "../../README.md"
+description = "Stdio Model Context Protocol (MCP) server built on rmcp exposing 15 unsloppy verification tools and 6 guided prompts."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "mcp_server"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 ai-harness.workspace = true

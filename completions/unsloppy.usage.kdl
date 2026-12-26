@@ -1,6 +1,6 @@
 name unsloppy
 bin unsloppy
-version "0.6.0"
+version "0.7.0"
 about "Layered code-slop, architecture, security, and verification-honesty harness"
 long_about "Catches AI-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop-please (v0.3.0+), cargo-deslopfy (v0.5.0+), anti-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server."
 unknown_flags error
@@ -128,6 +128,50 @@ flagset lifecycle-json-flag {
 }
 flagset gate-output-args {
     flag --json help="Emit structured JSON output."
+}
+flagset plan-script-args {
+    flag --script help="Emit a runnable batch-fix script (`python`, `node`, `shell`) or swarm `prompt`." {
+        arg <SCRIPT> {
+            choices ignore_case=#true {
+                choice python help="Standalone Python 3 stdlib dry-run/apply script with unified diff preview." {
+                    alias py
+                }
+                choice node help="Standalone Node.js / Bun ESM dry-run/apply script with diff preview." {
+                    alias bun
+                    alias js hide=#true
+                    alias mjs hide=#true
+                }
+                choice shell help="Zero-dependency POSIX `/bin/sh` wave inspector and verification runner." {
+                    alias sh
+                    alias posix hide=#true
+                }
+                choice prompt help="File-disjoint multi-agent swarm prompt with wave and serial-barrier checklists." {
+                    alias swarm
+                    alias md hide=#true
+                }
+            }
+        }
+    }
+    flag --script-scope help="Limit generated script to `all`, `mechanical-only`, or `blockers-only`." {
+        arg <SCRIPT_SCOPE> {
+            choices ignore_case=#true {
+                choice all help="Include all rule groups (safe mechanical auto-transforms + contextual inspection)."
+                choice mechanical-only help="Include only mechanical-replace rule groups safe for scripted removal/rewriting." {
+                    alias mechanical
+                }
+                choice blockers-only help="Include only P0/P1 blocking findings (Wave A)." {
+                    alias blockers
+                }
+            }
+        }
+    }
+    flag --rule help="Restrict generated script to specific rule IDs (comma-separated or repeatable)." var=#true delimiter=, {
+        arg <RULE>
+    }
+    flag --include-fp help="Include findings flagged as likely false positives in generated scripts."
+    flag "-o --out" help="Write plan or generated batch script atomically to a file." {
+        arg <OUT>
+    }
 }
 flag --color help="Control terminal ANSI color output (honors NO_COLOR / CLICOLOR / TTY)." global=#true env=UNSLOPPY_COLOR {
     arg <COLOR> {
@@ -323,7 +367,7 @@ cmd pre-commit help_heading=Verification help="Lifecycle shortcut: fast D0 pre-c
             }
         }
     }
-    flag --format help="Output format." conflicts=--json {
+    flag --format help="Rendered report encoding (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`)." conflicts=--json {
         arg <FORMAT> {
             choices ignore_case=#true {
                 choice human help="Human-readable terminal output."
@@ -535,9 +579,13 @@ cmd plan help_heading="Triage & governance" help="Prioritized concurrency wave a
     flag --json help="Emit structured JSON plan (`concurrency_plan`, `batch_hints`, `facets`, `organized`)." conflicts=--md
     flag --md help="Emit Markdown plan." conflicts=--json
     use verbosity-flags
+    use plan-script-args
     flag "-h --help" help="Print help" action=help builtin=#true
     complete cwd type=dir
+    complete rule type=none
+    complete out type=path
     example "unsloppy plan --json" help="Emit prioritized concurrency waves and batch-edit schedule"
+    example "unsloppy plan --script python -o unsloppy_batch_fix.py" help="Generate a wave-ordered dry-run/apply Python batch-fix script"
 }
 cmd rules help_heading="Triage & governance" help="Search, list, or inspect deterministic rules (`list`, `show <RULE_ID>`)." effect=read args_override_self=#false {
     flag --lang help="Language filter when listing rules directly (`unsloppy rules --lang rust`)." {

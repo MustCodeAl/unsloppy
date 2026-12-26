@@ -481,7 +481,7 @@ Fail on warnings as well as errors.
 Language filter.
 .TP
 \fB\-\-format\fR \fI<FORMAT>\fR
-Output format.
+Rendered report encoding (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`).
 .TP
 \fB\-\-json\fR
 Shorthand for `\-\-format json`.
@@ -749,6 +749,21 @@ Short/quiet 1\-line output.
 \fB\-v, \-\-verbose\fR
 Verbose diagnostic output.
 .TP
+\fB\-\-script\fR \fI<SCRIPT>\fR
+Emit a runnable batch\-fix script (`python`, `node`, `shell`) or swarm `prompt`.
+.TP
+\fB\-\-script\-scope\fR \fI<SCRIPT_SCOPE>\fR
+Limit generated script to `all`, `mechanical\-only`, or `blockers\-only`.
+.TP
+\fB\-\-rule\fR \fI<RULE>\fR
+Restrict generated script to specific rule IDs (comma\-separated or repeatable).
+.TP
+\fB\-\-include\-fp\fR
+Include findings flagged as likely false positives in generated scripts.
+.TP
+\fB\-o, \-\-out\fR \fI<OUT>\fR
+Write plan or generated batch script atomically to a file.
+.TP
 \fB\-h, \-\-help\fR
 Print help
 \fBExamples:\fR
@@ -757,6 +772,12 @@ Emit prioritized concurrency waves and batch\-edit schedule
 .PP
 .RS 4
 unsloppy plan \-\-json
+.RE
+.PP
+Generate a wave\-ordered dry\-run/apply Python batch\-fix script
+.PP
+.RS 4
+unsloppy plan \-\-script python \-o unsloppy_batch_fix.py
 .RE
 .SH "UNSLOPPY RULES"
 Search, list, or inspect deterministic rules (`list`, `show <RULE_ID>`).

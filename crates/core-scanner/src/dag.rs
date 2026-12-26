@@ -30,26 +30,31 @@ pub fn check_workspace_dag(
     findings
 }
 
+fn resolve_layer<'a>(name: &'a str, layer_order: &[String]) -> Option<(usize, &'a str)> {
+    let mut segments = name.split('-');
+    let first = segments.next()?;
+    if let Some(pos) = layer_order.iter().position(|layer| layer == first) {
+        return Some((pos, first));
+    }
+    let second = segments.next()?;
+    let pos = layer_order.iter().position(|layer| layer == second)?;
+    Some((pos, second))
+}
+
 fn check_layer_ordering(
     crates: &WorkspaceGraph,
     layer_order: &[String],
     findings: &mut Vec<Finding>,
 ) {
-    let rank_of = |name: &str| -> Option<usize> {
-        let prefix = name.split('-').next()?;
-        layer_order.iter().position(|layer| layer == prefix)
-    };
-
     for (crate_name, meta) in crates {
-        let Some(src_rank) = rank_of(crate_name) else {
+        let Some((src_rank, src_layer)) = resolve_layer(crate_name, layer_order) else {
             continue;
         };
-        let src_prefix = crate_name.split('-').next().unwrap_or("");
         for (dep_name, line) in &meta.deps {
             if !crates.contains_key(dep_name) {
                 continue;
             }
-            let Some(dep_rank) = rank_of(dep_name) else {
+            let Some((dep_rank, dep_layer)) = resolve_layer(dep_name, layer_order) else {
                 continue;
             };
             if dep_rank > src_rank {
@@ -71,10 +76,7 @@ fn check_layer_ordering(
                     ),
                     snippet: dep_name.clone(),
                 });
-            } else if src_prefix == "pack"
-                && dep_name.starts_with("pack-")
-                && dep_name != crate_name
-            {
+            } else if src_layer == "pack" && dep_layer == "pack" && dep_name != crate_name {
                 findings.push(Finding {
                     rule_id: "CORE_BOUNDARY_DAG".to_string(),
                     lang: Lang::Agnostic,
@@ -118,12 +120,12 @@ fn check_crate_ordering(
                 file: meta.rel_manifest.to_string(),
                 line: 1,
                 what: format!(
-                    "Workspace crate '{crate_name}' is missing from `crate_order` in deslop.toml."
+                    "Workspace crate '{crate_name}' is missing from `crate_order` in unsloppy.toml."
                 ),
                 why: "Explicit `crate_order` prevents unreviewed intra-layer coupling and accidental upward edges."
                     .to_string(),
                 fix: format!(
-                    "Add \"{crate_name}\" to `crate_order` in deslop.toml at its intended lower-triangular position."
+                    "Add \"{crate_name}\" to `crate_order` in unsloppy.toml at its intended lower-triangular position."
                 ),
                 snippet: crate_name.to_string(),
             });

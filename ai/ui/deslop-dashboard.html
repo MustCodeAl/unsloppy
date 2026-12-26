@@ -647,7 +647,8 @@
       { name: "unsloppy_timings", desc: "Rank slowest compilation units", args: {} },
       { name: "unsloppy_rules", desc: "List active unsloppy rules and metadata", args: {} },
       { name: "unsloppy_init", desc: "Bootstrap unsloppy.toml and ignore defaults", args: { apply: false } },
-      { name: "unsloppy_hooks_install", desc: "Install or preview provider lifecycle hooks", args: { provider: "antigravity", dry_run: true } }
+      { name: "unsloppy_hooks_install", desc: "Install or preview provider lifecycle hooks", args: { provider: "antigravity", dry_run: true } },
+      { name: "unsloppy_batch_script", desc: "Generate wave-ordered Python, Node, POSIX shell, or swarm batch-fix scripts", args: { format: "python", scope: "all" } }
     ];
 
     function futureDate(days) {
@@ -686,7 +687,7 @@
         maxLines: 500,
         packs: { rust: true, go: true, ts: true },
         companions: { deslopfy: true, deslopPlease: true, tokensave: true, antislop: true },
-        crateOrder: "core-contract, core-io, core-ratchet, core-receipt, core-scanner, core-runner, pack-rust, ai-harness, mcp-server, cli-app"
+        crateOrder: "unsloppy-core-contract, unsloppy-core-io, unsloppy-core-ratchet, unsloppy-core-receipt, unsloppy-core-scanner, unsloppy-core-runner, unsloppy-pack-rust, unsloppy-pack-go, unsloppy-pack-ts, unsloppy-pack-wire, unsloppy-ai-harness, unsloppy, unsloppy-mcp-server, unsloppy-cli"
       },
       hooks: {
         enabled: true,
@@ -819,6 +820,10 @@
       return { serial, parallel, hazards, maxParallel: parallel.length || (serial.length ? 1 : 0) };
     }
 
+    function shQuote(val) {
+      return "'" + String(val).replace(/'/g, "'\\''") + "'";
+    }
+
     function computeHints(findings) {
       const map = new Map();
       for (const f of findings) {
@@ -835,87 +840,206 @@
           return { file, lines: sorted, lines_desc: [...sorted].reverse() };
         });
         const strategy = targets.length >= 2 ? "multi-file-batch-script" : (g.count >= 2 ? "single-file-multi-edit" : "targeted-edit");
-        const patch_kind = /TOO_LONG|CYCLE|SHALLOW|LAYER/.test(g.rule_id) ? "structural-split" : (/DBG|CONSOLE|ALLOW_ATTR|TODO/.test(g.rule_id) ? "mechanical-replace" : "contextual-refactor");
-        return { rule_id: g.rule_id, severity: g.severity, count: g.count, strategy, patch_kind, parallel_safe: patch_kind !== "structural-split", fix: g.fix, targets };
-      }).sort((a, b) => (b.severity === "error") - (a.severity === "error") || b.count - a.count);
+        const patch_kind = /TOO_LONG|CYCLE|SHALLOW|LAYER|WORKSPACE/.test(g.rule_id)
+          ? "structural-split"
+          : (/DBG_OR_TODO|DBG_MACRO|CONSOLE_IN_PROD|CONSOLE_LOG|FMT_PRINT_PROD|ALLOW_WITHOUT_REASON|ALLOW_ATTR|ALLOW_CLIPPY_WITHOUT_REASON/.test(g.rule_id)
+            ? "mechanical-replace"
+            : "contextual-refactor");
+        const wave = (g.severity === "error" || /SEC_|SECRET|SHELL_INJECTION/.test(g.rule_id)) ? "A" : "B";
+        return { wave, rule_id: g.rule_id, severity: g.severity, count: g.count, strategy, patch_kind, parallel_safe: patch_kind !== "structural-split", fix: g.fix, targets };
+      }).sort((a, b) => a.wave.localeCompare(b.wave) || (b.severity === "error") - (a.severity === "error") || b.count - a.count || a.rule_id.localeCompare(b.rule_id));
     }
 
     function generateScript(hints, mode) {
       const active = hints.filter(h => !state.excludedRules.has(h.rule_id));
       if (!active.length) return "# Select at least one rule group to generate a script.";
+      const waveA = active.filter(h => h.wave === "A");
+      const waveB = active.filter(h => h.wave !== "A");
       if (mode === "shell") {
-        return [
-          "#!/usr/bin/env sh",
-          "# Zero-dependency POSIX shell inspector & atomic-safe verification runner",
-          "set -eu",
-          "",
-          ...active.flatMap(h => [
-            `# [${h.severity.toUpperCase()}] ${h.rule_id} (${h.count} hits | ${h.patch_kind} | edit bottom-up)`,
+        const renderWave = (label, groups) => !groups.length ? [] : [
+          `# === Wave ${label} ===`,
+          ...groups.flatMap(h => [
+            `# [Wave ${h.wave} | ${h.severity.toUpperCase()}] ${h.rule_id} (${h.count} hits | ${h.patch_kind} | edit bottom-up)`,
             `# Fix: ${h.fix}`,
             ...h.targets.map(t => {
               const ranges = t.lines.slice(0, 6).map(n => `${Math.max(1, n - 2)},${n + 2}p`).join(";");
-              return `printf '\n=== %s (bottom-up: %s) ===\n' '${t.file}' '${t.lines_desc.join(",")}' && nl -ba '${t.file}' | sed -n '${ranges}'`;
+              return `printf '\\n=== %s (bottom-up: %s) ===\\n' ${shQuote(t.file)} ${shQuote(t.lines_desc.join(","))} && nl -ba -- ${shQuote(t.file)} | sed -n ${shQuote(ranges)}`;
             }),
             ""
-          ]),
+          ])
+        ];
+        return [
+          "#!/usr/bin/env sh",
+          "# Zero-dependency POSIX shell wave inspector & verification runner",
+          "# Run with: sh unsloppy_batch_fix.sh",
+          "set -eu",
+          "",
+          ...renderWave("A (Blockers)", waveA),
+          ...renderWave("B (Cleanup)", waveB),
           "# Verify strictly after applying edits:",
-          "deslop check --changed --strict"
+          "unsloppy check --changed --strict"
         ].join("\n");
       }
       if (mode === "node") {
+        const json = JSON.stringify(active, null, 2);
         return `#!/usr/bin/env node
-// Run with: node deslop_batch_fix.mjs [--apply]
+// Generated by unsloppy dashboard — dry-run by default with unified preview.
+// Run with: node unsloppy_batch_fix.mjs [--apply] [--only-mechanical] [--wave A|B] [--rule ID] [--no-verify]
 import fs from "node:fs";
+import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-const APPLY = process.argv.includes("--apply");
-const PLAN = ${JSON.stringify(active, null, 2)};
+const ARGS = process.argv.slice(2);
+const APPLY = ARGS.includes("--apply");
+const ONLY_MECH = ARGS.includes("--only-mechanical");
+const NO_VERIFY = ARGS.includes("--no-verify");
+const argVal = (flag) => { const i = ARGS.indexOf(flag); return i >= 0 ? ARGS[i + 1] : null; };
+const WAVE_FILTER = argVal("--wave")?.toUpperCase() || null;
+const RULE_FILTER = argVal("--rule")?.toUpperCase() || null;
+const PLAN = ${json};
 
+function transformLine(ruleId, line) {
+  if ((ruleId === "RUST_DBG_OR_TODO" || ruleId === "RUST_DBG_MACRO") && /^\\s*dbg!\\([^;]*\\);\\s*$/.test(line)) return null;
+  if ((ruleId === "TS_CONSOLE_IN_PROD" || ruleId === "TS_CONSOLE_LOG") && /^\\s*console\\.(log|debug|info)\\([^;]*\\);?\\s*$/.test(line)) return null;
+  if (ruleId === "GO_FMT_PRINT_PROD" && /^\\s*fmt\\.Print(ln|f)?\\([^)]*\\)\\s*$/.test(line)) return null;
+  if ((ruleId === "RUST_ALLOW_WITHOUT_REASON" || ruleId === "RUST_ALLOW_ATTR" || ruleId === "RUST_ALLOW_CLIPPY_WITHOUT_REASON") && line.includes("#[allow(") && !line.includes("reason =")) {
+    return line.replace("#[allow(", "#[expect(").replace(")]", ', reason = "TODO: state invariant")]');
+  }
+  return line;
+}
+
+let touched = 0;
 for (const g of PLAN) {
-  console.log(\`[\${g.severity.toUpperCase()}] \${g.rule_id} (\${g.patch_kind}): \${g.fix}\`);
+  if (WAVE_FILTER && g.wave !== WAVE_FILTER) continue;
+  if (RULE_FILTER && g.rule_id.toUpperCase() !== RULE_FILTER) continue;
+  if (ONLY_MECH && g.patch_kind !== "mechanical-replace") continue;
+  console.log(\`\\n[Wave \${g.wave} | \${g.severity.toUpperCase()}] \${g.rule_id} (\${g.patch_kind}): \${g.fix}\`);
   for (const t of g.targets) {
-    const lines = fs.readFileSync(t.file, "utf8").split("\n");
-    // Edit in descending line order (lines_desc) so earlier edits never shift later line numbers
+    if (!fs.existsSync(t.file)) { console.log(\`  [skip] missing file: \${t.file}\`); continue; }
+    const orig = fs.readFileSync(t.file, "utf8");
+    const lines = orig.split("\\n");
+    let changed = false;
+    // Process bottom-up (lines_desc) so earlier edits never shift later line numbers
     for (const ln of t.lines_desc) {
-      console.log(\`  \${t.file}:\${ln} -> \${(lines[ln - 1] || "").trim()}\`);
+      if (ln < 1 || ln > lines.length) continue;
+      const before = lines[ln - 1];
+      if (g.patch_kind === "mechanical-replace") {
+        const after = transformLine(g.rule_id, before);
+        if (after === null) {
+          console.log(\`  - \${t.file}:\${ln}: \${before.trim()}\`);
+          lines.splice(ln - 1, 1);
+          changed = true;
+        } else if (after !== before) {
+          console.log(\`  - \${t.file}:\${ln}: \${before.trim()}\\n  + \${t.file}:\${ln}: \${after.trim()}\`);
+          lines[ln - 1] = after;
+          changed = true;
+        } else {
+          console.log(\`  [manual] \${t.file}:\${ln} -> \${before.trim()}\`);
+        }
+      } else {
+        console.log(\`  [inspect] \${t.file}:\${ln} -> \${before.trim()}\`);
+      }
     }
-    if (APPLY) {
-      const tmp = \`\${t.file}.deslop.tmp\`;
-      fs.writeFileSync(tmp, lines.join("\n"), "utf8");
+    if (APPLY && changed) {
+      const st = fs.statSync(t.file);
+      const tmp = path.join(path.dirname(t.file), \`.\${path.basename(t.file)}.unsloppy.\${process.pid}.tmp\`);
+      fs.writeFileSync(tmp, lines.join("\\n"), { encoding: "utf8", mode: st.mode });
       fs.renameSync(tmp, t.file);
+      touched++;
     }
   }
 }
-execFileSync("deslop", ["check", "--changed", "--strict"], { stdio: "inherit" });
+console.log(APPLY ? \`\\nApplied atomic edits to \${touched} file(s).\` : "\\nDry-run complete (pass --apply to write safe mechanical edits).");
+if (APPLY && !NO_VERIFY) execFileSync("unsloppy", ["check", "--changed", "--strict"], { stdio: "inherit" });
 `;
       }
       if (mode === "prompt") {
-        const items = active.map(h => `- **${h.rule_id}** (${h.severity}, ${h.count} hits, \`${h.patch_kind}\`, parallel_safe=${h.parallel_safe}): ${h.fix}\n  Bottom-up targets: ${h.targets.map(t => `\`${t.file}\` (L${t.lines_desc.join(", L")})`).join(" | ")}`).join("\n");
-        return `Resolve these deslop findings using your native multi-edit tool (apply hunks bottom-up per file so line numbers never shift; keep every file <= ${state.cfg.maxLines} lines):\n\n${items}\n\nAfter editing, run: \`deslop check --changed --strict\``;
+        const fmt = (arr) => arr.map(h => `- **[Wave ${h.wave}] ${h.rule_id}** (${h.severity}, ${h.count} hits, \`${h.patch_kind}\`, parallel_safe=${h.parallel_safe}): ${h.fix}\n  Bottom-up targets: ${h.targets.map(t => `\`${t.file}\` (L${t.lines_desc.join(", L")})`).join(" | ")}`).join("\n");
+        const sections = [
+          waveA.length ? `### Wave A — Blockers\n${fmt(waveA)}` : "",
+          waveB.length ? `### Wave B — Cleanup\n${fmt(waveB)}` : ""
+        ].filter(Boolean).join("\n\n");
+        return `Resolve these unsloppy findings in wave order using file-disjoint ownership (apply hunks bottom-up per file so line numbers never shift; keep every file <= ${state.cfg.maxLines} lines):\n\n${sections}\n\nAfter editing, run: \`unsloppy check --changed --strict\``;
       }
       return `#!/usr/bin/env python3
-"""Run with: python3 deslop_batch_fix.py [--apply]"""
-import json, subprocess, sys
+"""Generated by unsloppy dashboard — dry-run by default with unified diff preview.
+Run with: python3 unsloppy_batch_fix.py [--apply] [--only-mechanical] [--wave A|B] [--rule ID] [--no-verify]
+"""
+import argparse, difflib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
-APPLY = "--apply" in sys.argv
 PLAN = json.loads(r'''${JSON.stringify(active, null, 2)}''')
+RE_DBG = re.compile(r"^\\s*dbg!\\([^;]*\\);\\s*$")
+RE_CONSOLE = re.compile(r"^\\s*console\\.(log|debug|info)\\([^;]*\\);?\\s*$")
+RE_GO_PRINT = re.compile(r"^\\s*fmt\\.Print(ln|f)?\\([^)]*\\)\\s*$")
 
-for g in PLAN:
-    print(f"[{g['severity'].upper()}] {g['rule_id']} ({g['patch_kind']}): {g['fix']}")
-    for t in g["targets"]:
-        p = Path(t["file"])
-        lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
-        # Process bottom-up (lines_desc) so line numbers never shift
-        for ln in t["lines_desc"]:
-            preview = lines[ln - 1].strip() if 1 <= ln <= len(lines) else ""
-            print(f"  {p}:{ln} -> {preview}")
-        if APPLY:
-            tmp = p.with_suffix(p.suffix + ".deslop.tmp")
-            tmp.write_text("".join(lines), encoding="utf-8")
-            tmp.replace(p)
+def transform_line(rule_id: str, line: str):
+    if rule_id in ("RUST_DBG_OR_TODO", "RUST_DBG_MACRO") and RE_DBG.match(line):
+        return None
+    if rule_id in ("TS_CONSOLE_IN_PROD", "TS_CONSOLE_LOG") and RE_CONSOLE.match(line):
+        return None
+    if rule_id == "GO_FMT_PRINT_PROD" and RE_GO_PRINT.match(line):
+        return None
+    if rule_id in ("RUST_ALLOW_WITHOUT_REASON", "RUST_ALLOW_ATTR", "RUST_ALLOW_CLIPPY_WITHOUT_REASON") and "#[allow(" in line and "reason =" not in line:
+        return line.replace("#[allow(", "#[expect(", 1).replace(")]", ', reason = "TODO: state invariant")]', 1)
+    return line
 
-subprocess.run(["deslop", "check", "--changed", "--strict"], check=True)
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--apply", action="store_true", help="Write safe mechanical edits atomically")
+    ap.add_argument("--only-mechanical", action="store_true", help="Skip contextual/structural groups")
+    ap.add_argument("--wave", choices=["A", "B"], help="Filter to Wave A or Wave B")
+    ap.add_argument("--rule", help="Filter to one rule ID")
+    ap.add_argument("--no-verify", action="store_true", help="Skip trailing unsloppy check")
+    args = ap.parse_args()
+    touched = 0
+    for g in PLAN:
+        if args.wave and g["wave"] != args.wave:
+            continue
+        if args.rule and g["rule_id"].upper() != args.rule.upper():
+            continue
+        if args.only_mechanical and g["patch_kind"] != "mechanical-replace":
+            continue
+        print(f"\\n[Wave {g['wave']} | {g['severity'].upper()}] {g['rule_id']} ({g['patch_kind']}): {g['fix']}")
+        for t in g["targets"]:
+            p = Path(t["file"])
+            if not p.is_file():
+                print(f"  [skip] missing file: {p}")
+                continue
+            orig_lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+            new_lines = list(orig_lines)
+            changed = False
+            # Process bottom-up (lines_desc) so earlier edits never shift later line numbers
+            for ln in t["lines_desc"]:
+                if not (1 <= ln <= len(new_lines)):
+                    continue
+                if g["patch_kind"] == "mechanical-replace":
+                    nxt = transform_line(g["rule_id"], new_lines[ln - 1])
+                    if nxt is None:
+                        del new_lines[ln - 1]
+                        changed = True
+                    elif nxt != new_lines[ln - 1]:
+                        new_lines[ln - 1] = nxt
+                        changed = True
+                    else:
+                        print(f"  [manual] {p}:{ln} -> {new_lines[ln - 1].strip()}")
+                else:
+                    print(f"  [inspect] {p}:{ln} -> {new_lines[ln - 1].strip()}")
+            if changed:
+                sys.stdout.writelines(difflib.unified_diff(orig_lines, new_lines, fromfile=f"a/{p}", tofile=f"b/{p}"))
+                if args.apply:
+                    tmp = p.with_name(f".{p.name}.unsloppy.{os.getpid()}.tmp")
+                    tmp.write_text("".join(new_lines), encoding="utf-8")
+                    shutil.copymode(p, tmp)
+                    tmp.replace(p)
+                    touched += 1
+    print(f"\\nApplied atomic edits to {touched} file(s)." if args.apply else "\\nDry-run complete (pass --apply to write safe mechanical edits).")
+    if args.apply and not args.no_verify:
+        subprocess.run(["unsloppy", "check", "--changed", "--strict"], check=True)
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
 `;
     }
 
@@ -1279,7 +1403,7 @@ subprocess.run(["deslop", "check", "--changed", "--strict"], check=True)
       const hints = computeHints(open);
       const plan = computeConcurrencyPlan(open);
       const code = generateScript(hints, state.scriptMode);
-      const fname = state.scriptMode === "python" ? "deslop_batch_fix.py" : state.scriptMode === "node" ? "deslop_batch_fix.mjs" : state.scriptMode === "shell" ? "deslop_batch_fix.sh" : "deslop_swarm_prompt.md";
+      const fname = state.scriptMode === "python" ? "unsloppy_batch_fix.py" : state.scriptMode === "node" ? "unsloppy_batch_fix.mjs" : state.scriptMode === "shell" ? "unsloppy_batch_fix.sh" : "unsloppy_swarm_prompt.md";
 
       stage.innerHTML = `
         <div class="split-2">

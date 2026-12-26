@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use ai_harness::hooks::{HookMode, HookProvider};
 use ai_harness::sync::SyncMode;
 use core_contract::types::{Lang, OutputFormat, Phase, StrictMode};
+use core_receipt::batch_script::{BatchScriptFalsePositives, BatchScriptFormat, BatchScriptScope};
 use core_receipt::organize::{FindingFilter, GroupBy};
 use core_receipt::render_opts::{RenderOptions, Verbosity};
 use core_runner::pack::FailFastMode;
@@ -20,6 +21,15 @@ use super::args_mcp::{CliOutput, McpAction, TaintPolicy};
 pub(crate) enum CrateContextMode {
     PrintOnly,
     WriteFile,
+}
+
+/// Configuration for emitting a runnable batch script from `unsloppy plan --script`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlanScriptConfig {
+    pub(crate) format: BatchScriptFormat,
+    pub(crate) scope: BatchScriptScope,
+    pub(crate) false_positives: BatchScriptFalsePositives,
+    pub(crate) rules: Vec<String>,
 }
 
 /// Parsed command ready for execution.
@@ -86,7 +96,7 @@ pub(crate) enum Command {
         format: OutputFormat,
         verbosity: Verbosity,
     },
-    /// Prioritized concurrency wave & batch-edit remediation plan (`deslop plan`).
+    /// Prioritized concurrency wave & batch-edit remediation plan (`unsloppy plan`).
     Plan {
         root: PathBuf,
         scope: ScanScope,
@@ -94,6 +104,8 @@ pub(crate) enum Command {
         group_by: GroupBy,
         format: OutputFormat,
         verbosity: Verbosity,
+        script: Option<PlanScriptConfig>,
+        out_file: Option<PathBuf>,
     },
     /// List deterministic rules (`deslop rules list`).
     RulesList {

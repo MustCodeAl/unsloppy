@@ -27,7 +27,7 @@ fn assert_or_update(rel_path: &str, generated: &str) {
     let committed = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         committed == generated,
-        "{rel_path} is stale — run: UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p cli-app --bin unsloppy generated_artifacts_match_cli"
+        "{rel_path} is stale — run: UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli"
     );
 }
 

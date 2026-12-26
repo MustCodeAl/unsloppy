@@ -1,14 +1,23 @@
 [package]
-name = "cli-app"
+name = "unsloppy-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-cli"
+readme = "../../README.md"
+description = "CLI binary (`unsloppy`) for layered static analysis, batch-fix scripts, verification gates, DSM architecture checks, and MCP server hosting."
+keywords.workspace = true
+categories.workspace = true
+default-run = "unsloppy"
+exclude = ["tests/cli_e2e.rs", "tests/doc_counts.rs"]
 
 [[bin]]
 name = "unsloppy"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 ai-harness.workspace = true
@@ -30,8 +39,8 @@ serde_json.workspace = true
 usage-rs.workspace = true
 
 [dev-dependencies]
-usage_lib = { package = "usage-lib", version = "7.6", default-features = false, features = ["markdown", "manpage"] }
-usage-rs = { version = "7.6", features = ["test", "completions", "config"] }
+usage_lib = { package = "usage-lib", version = "7.7", default-features = false, features = ["markdown", "manpage"] }
+usage-rs = { version = "7.7", features = ["test", "completions", "config"] }
 
 [lints]
 workspace = true

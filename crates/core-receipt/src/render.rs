@@ -12,7 +12,9 @@ use crate::batch_hints::{
 use crate::concurrency::build_concurrency_plan_json;
 use crate::diff::ReceiptDiff;
 use crate::organize::{build_facets_summary_json, build_organized_json};
-use crate::render_opts::{RenderOptions, finding_to_json, score_colored, shape_top_level_json};
+use crate::render_opts::{
+    RenderOptions, finding_to_json, score_colored, score_meter_bar, shape_top_level_json,
+};
 
 /// Formats `unsloppy check` findings and summary into Human, JSON, SARIF 2.1.0, or GitHub Annotations.
 #[must_use]
@@ -40,14 +42,6 @@ pub fn render_check_with_options(
         OutputFormat::Sarif => crate::sarif::render_check_sarif(findings),
         OutputFormat::Github => render_check_github(findings),
     }
-}
-
-/// Renders a compact 10-cell visual score meter bar (`[████████░░]`) colored by verdict.
-pub(crate) fn score_meter_bar(style: Style, score: u32, errors: usize, warnings: usize) -> String {
-    let filled = usize::try_from(score.min(100) / 10).unwrap_or(10);
-    let empty = 10usize.saturating_sub(filled);
-    let bar = format!("[{}{}]", "█".repeat(filled), "░".repeat(empty));
-    score_colored(style, errors, warnings, &bar)
 }
 
 /// Renders a self-explanatory summary of `unsloppy gate` steps and resulting receipt.

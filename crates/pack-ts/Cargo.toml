@@ -1,10 +1,23 @@
 [package]
-name = "pack-ts"
+name = "unsloppy-pack-ts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-ts"
+readme = "../../README.md"
+description = "TypeScript and JavaScript OXC AST static analysis pack, boundary checker, and TLA+ model gate for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "pack_ts"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 core-contract.workspace = true

@@ -192,3 +192,61 @@ fn deslop_check_supports_rule_and_file_filters() {
 
     cleanup_dir(&root);
 }
+
+#[test]
+fn unsloppy_batch_script_generates_wave_ordered_scripts_and_validates_args() {
+    let root = temp_repo("batch-script");
+    assert!(
+        fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"batchdemo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .is_ok()
+    );
+    assert!(
+        fs::write(
+            root.join("src/lib.rs"),
+            "pub fn f(v: Option<i32>) -> i32 {\n    dbg!(v);\n    v.unwrap()\n}\n",
+        )
+        .is_ok()
+    );
+
+    let rust = RustPack;
+    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+
+    let py_args = cwd_args(&root, &[("format", json!("python"))]);
+    let py = execute_tool("unsloppy_batch_script", Some(&py_args), &packs, &[]);
+    assert!(!py.is_error, "python batch script failed: {}", py.text);
+    assert!(py.text.contains("difflib.unified_diff"));
+    assert!(py.text.contains("RUST_DBG_OR_TODO"));
+    if let Some(s) = py.structured {
+        assert_eq!(s["format"], "python");
+        assert_eq!(s["filename"], "unsloppy_batch_fix.py");
+        assert!(s["mechanical_groups"].as_u64().unwrap_or(0) >= 1);
+    }
+
+    let mech_args = cwd_args(
+        &root,
+        &[
+            ("format", json!("node")),
+            ("scope", json!("mechanical-only")),
+        ],
+    );
+    let node = execute_tool("unsloppy_batch_script", Some(&mech_args), &packs, &[]);
+    assert!(!node.is_error, "node batch script failed: {}", node.text);
+    assert!(node.text.contains("unsloppy_batch_fix.mjs"));
+    assert!(node.text.contains("RUST_DBG_OR_TODO"));
+    assert!(!node.text.contains("RUST_PROD_UNWRAP"));
+
+    let sh_args = cwd_args(&root, &[("format", json!("shell"))]);
+    let sh = execute_tool("unsloppy_batch_script", Some(&sh_args), &packs, &[]);
+    assert!(!sh.is_error);
+    assert!(sh.text.contains("unsloppy check --changed --strict"));
+
+    let bad_args = cwd_args(&root, &[("format", json!("ruby"))]);
+    let bad = execute_tool("unsloppy_batch_script", Some(&bad_args), &packs, &[]);
+    assert!(bad.is_error);
+    assert!(bad.text.contains("Unknown script format"));
+
+    cleanup_dir(&root);
+}

@@ -4,11 +4,13 @@ use std::fs;
 use std::path::Path;
 
 use ai_harness::sync::{SyncMode, sync_harnesses};
+use core_contract::config::load_repo_config;
 use core_contract::time::{ExpiryCheck, check_expiry, today_ymd};
 use core_contract::types::{Lang, OutputFormat};
 use core_io::{Style, Tone, sanitize_terminal_text};
 use core_ratchet::load_project_waivers;
 use core_receipt::batch_hints::check_triage_json;
+use core_receipt::batch_script::{BatchScriptOptions, generate_batch_script};
 use core_receipt::builder::receipt_from_json;
 use core_receipt::concurrency::build_concurrency_plan_json;
 use core_receipt::organize::{
@@ -19,6 +21,7 @@ use core_runner::pack::{LanguagePack, ProbeLevel};
 use core_runner::runner::{CheckOptions, ScanScope, run_check, run_doctor};
 use serde_json::{Value, json};
 
+use crate::args::PlanScriptConfig;
 use crate::io_out::{write_err, write_out};
 
 /// Runs unified repository health snapshot (`deslop status`).
@@ -170,7 +173,11 @@ pub(crate) fn handle_status(
     }
 }
 
-/// Emits prioritized concurrency wave & batch-edit plan (`deslop plan`).
+/// Emits prioritized concurrency wave & batch-edit plan (`unsloppy plan`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "CLI plan dispatch forwards parsed scope, grouping, script, and output options directly"
+)]
 pub(crate) fn handle_plan(
     root: &Path,
     scope: ScanScope,
@@ -178,6 +185,8 @@ pub(crate) fn handle_plan(
     group_by: GroupBy,
     format: OutputFormat,
     verbosity: Verbosity,
+    script: Option<&PlanScriptConfig>,
+    out_file: Option<&Path>,
     packs: &[&dyn LanguagePack],
 ) -> i32 {
     let mut opts = CheckOptions::default_now();
@@ -185,32 +194,53 @@ pub(crate) fn handle_plan(
     opts.lang_filter = lang;
     match run_check(root, &opts, packs) {
         Ok(rep) => {
-            let (by_file, batch_hints) = check_triage_json(&rep.findings);
-            let plan = build_concurrency_plan_json(&rep.findings);
-            let facets = build_facets_summary_json(&rep.findings);
-            let organized = build_organized_json(&rep.findings, group_by);
-
-            if format == OutputFormat::Json {
-                let val = json!({
-                    "errors": rep.summary.errors,
-                    "warnings": rep.summary.warnings,
-                    "score": rep.summary.score,
-                    "facets": facets,
-                    "organized": organized,
-                    "by_file": by_file,
-                    "batch_hints": batch_hints,
-                    "concurrency_plan": plan,
-                });
-                write_out(&format!("{val:#}\n"));
-            } else if format == OutputFormat::Markdown {
-                write_out(&render_plan_markdown(&plan, &organized, rep.findings.len()));
+            let rendered = if let Some(sc) = script {
+                let max_lines = load_repo_config(root).map_or(450, |c| c.max_prod_file_lines);
+                let script_opts = BatchScriptOptions::new(sc.format)
+                    .scope(sc.scope)
+                    .false_positives(sc.false_positives)
+                    .rules(sc.rules.iter().cloned())
+                    .max_file_lines(max_lines);
+                let generated = generate_batch_script(&rep.findings, &script_opts);
+                if format == OutputFormat::Json {
+                    format!("{:#}\n", generated.to_json_value())
+                } else {
+                    generated.content
+                }
             } else {
-                write_out(&render_plan_human(
-                    &plan,
-                    &organized,
-                    rep.findings.len(),
-                    verbosity,
-                ));
+                let (by_file, batch_hints) = check_triage_json(&rep.findings);
+                let plan = build_concurrency_plan_json(&rep.findings);
+                let facets = build_facets_summary_json(&rep.findings);
+                let organized = build_organized_json(&rep.findings, group_by);
+
+                if format == OutputFormat::Json {
+                    let val = json!({
+                        "errors": rep.summary.errors,
+                        "warnings": rep.summary.warnings,
+                        "score": rep.summary.score,
+                        "facets": facets,
+                        "organized": organized,
+                        "by_file": by_file,
+                        "batch_hints": batch_hints,
+                        "concurrency_plan": plan,
+                    });
+                    format!("{val:#}\n")
+                } else if format == OutputFormat::Markdown {
+                    render_plan_markdown(&plan, &organized, rep.findings.len())
+                } else {
+                    render_plan_human(&plan, &organized, rep.findings.len(), verbosity)
+                }
+            };
+            if let Some(target) = out_file {
+                if let Err(err) = core_io::atomic_write(target, rendered.as_bytes()) {
+                    write_err(&format!(
+                        "Failed writing plan output to '{}': {err}\n",
+                        target.display()
+                    ));
+                    return 1;
+                }
+            } else {
+                write_out(&rendered);
             }
             0
         }
@@ -228,7 +258,7 @@ fn render_plan_markdown(plan: &Value, organized: &Value, total: usize) -> String
         .and_then(Value::as_u64)
         .unwrap_or(1);
     let mut out = format!(
-        "## deslop remediation plan ({total} findings · {waves} wave(s) · max {max_p} parallel)\n\n"
+        "## unsloppy remediation plan ({total} findings · {waves} wave(s) · max {max_p} parallel)\n\n"
     );
     if let Some(arr) = plan.get("waves").and_then(Value::as_array) {
         for w in arr {
