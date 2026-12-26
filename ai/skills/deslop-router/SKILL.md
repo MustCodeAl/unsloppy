@@ -22,10 +22,10 @@ Before editing code, state the concrete goal, identify the minimal set of files 
 | **Formal verification** | Run `/formal-verification` | Build finite-state or invariant model -> prove it catches an injected break -> record covered files & sync commit SHA |
 | **Pre-PR ship** | Compare receipts with `unsloppy inspect --diff <base-receipt.json> <head-receipt.json>` | Commit clean tree -> run `unsloppy selftest` + `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` -> verify `CLEAN (UNTAINTED)` -> run `/copy-clarity-review` |
 
-## MCP Tool Quick Routing (14 Tools)
+## MCP Tool Quick Routing (15 Tools)
 
 - **Health & Setup**: `unsloppy_doctor`, `unsloppy_init`, `unsloppy_hooks_install`, `unsloppy_ai_sync`, `unsloppy_rules`
-- **Fast Verification**: `unsloppy_check` (`changed: true`), `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`
+- **Fast Verification & Batch Scripts**: `unsloppy_check` (`changed: true`), `unsloppy_batch_script` (`python`/`node`/`shell`/`prompt`), `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`
 - **Build Gate & Receipts**: `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_timings`, `unsloppy_selftest`, `unsloppy_review_copy`
 
 ## CLI Lifecycle, Config & MCP Routing
@@ -41,7 +41,7 @@ Before editing code, state the concrete goal, identify the minimal set of files 
 
 Embed `unsloppy` directly in Rust `xtask` runners, build tools, or integration tests without spawning a subprocess:
 - Entry point: `Unsloppy::new(root)` returning typed `Result<_, UnsloppyError>`.
-- Request builders: `CheckRequest::changed().strict()` (or `::full_repo()`) -> `client.check(...)`; `GateRequest::pre_commit()` / `::post_build()` / `::pre_pr()` -> `client.gate(...)`.
+- Request builders: `CheckRequest::changed().strict()` (or `::full_repo()`) -> `client.check(...)`; `BatchScriptOptions::new(BatchScriptFormat::Python)` -> `client.batch_script(...)`; `GateRequest::pre_commit()` / `::post_build()` / `::pre_pr()` -> `client.gate(...)`.
 - Additional methods: `.config()`, `.doctor()`, `.init(mode)`, `.dsm()`, `.deps()`, `.timings(...)`, `.crate_context()`, `.selftest(...)`, `.hooks(provider, mode)`, `.sync_harnesses(mode)`, plus `Unsloppy::packs()` and `Unsloppy::rules()`.
 
 ## Harness Adapter Reference

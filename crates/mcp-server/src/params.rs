@@ -183,6 +183,31 @@ pub struct HooksInstallParams {
     pub apply: bool,
 }
 
+/// Parameters for `unsloppy_batch_script`.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct BatchScriptParams {
+    /// Repository directory path (default: '.').
+    pub cwd: Option<String>,
+    /// Optional language filter: `rust`, `go`, `typescript` (`ts`), or `wire`.
+    pub lang: Option<String>,
+    /// Scan only uncommitted/untracked files (default: false).
+    #[serde(default)]
+    pub changed: bool,
+    /// Target script format: `python` (default), `node`, `shell`, or `prompt`.
+    pub format: Option<String>,
+    /// Inclusion scope: `all` (default), `mechanical-only`, or `blockers-only`.
+    pub scope: Option<String>,
+    /// Optional allow-list of rule IDs (comma-separated or JSON array).
+    #[serde(default, deserialize_with = "de_string_list")]
+    #[schemars(with = "Option<StringListSchema>")]
+    pub rules: Vec<String>,
+    /// Include findings flagged as likely false positives (default: false).
+    #[serde(default)]
+    pub include_false_positives: bool,
+    /// Optional post-edit verification command override.
+    pub verify_cmd: Option<String>,
+}
+
 /// Empty parameter object for parameterless tools such as `unsloppy_review_copy`.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct EmptyParams {}
@@ -305,6 +330,20 @@ pub struct InitOutputSchema {
 pub struct HooksInstallOutputSchema {
     pub dry_run: bool,
     pub actions: Vec<Value>,
+}
+
+/// Output schema for `unsloppy_batch_script`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct BatchScriptOutputSchema {
+    pub format: String,
+    pub filename: String,
+    pub included_groups: usize,
+    pub included_findings: usize,
+    pub mechanical_groups: usize,
+    pub contextual_groups: usize,
+    pub excluded_false_positives: usize,
+    pub verify_cmd: String,
+    pub content: String,
 }
 
 fn de_string_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

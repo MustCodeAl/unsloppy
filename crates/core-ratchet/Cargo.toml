@@ -1,10 +1,23 @@
 [package]
-name = "core-ratchet"
+name = "unsloppy-core-ratchet"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-core-ratchet"
+readme = "../../README.md"
+description = "Human-only waiver ledger, expiry checks, and regression ratchet logic for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "core_ratchet"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 core-contract.workspace = true

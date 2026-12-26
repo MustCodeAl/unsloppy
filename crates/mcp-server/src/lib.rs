@@ -24,12 +24,12 @@ use rmcp::transport::io::stdio;
 use rmcp::{serve_server, tool, tool_router};
 
 use crate::params::{
-    AiSyncOutputSchema, AiSyncParams, CheckOutputSchema, CheckParams, CrateContextOutputSchema,
-    CrateContextParams, CwdParams, DepsOutputSchema, DoctorOutputSchema, DsmOutputSchema,
-    EmptyParams, GateOutputSchema, GateParams, HooksInstallOutputSchema, HooksInstallParams,
-    InitOutputSchema, InitParams, InspectOutputSchema, InspectParams, ReviewCopyOutputSchema,
-    RulesOutputSchema, RulesParams, SelftestOutputSchema, SelftestParams, TimingsOutputSchema,
-    TimingsParams,
+    AiSyncOutputSchema, AiSyncParams, BatchScriptOutputSchema, BatchScriptParams,
+    CheckOutputSchema, CheckParams, CrateContextOutputSchema, CrateContextParams, CwdParams,
+    DepsOutputSchema, DoctorOutputSchema, DsmOutputSchema, EmptyParams, GateOutputSchema,
+    GateParams, HooksInstallOutputSchema, HooksInstallParams, InitOutputSchema, InitParams,
+    InspectOutputSchema, InspectParams, ReviewCopyOutputSchema, RulesOutputSchema, RulesParams,
+    SelftestOutputSchema, SelftestParams, TimingsOutputSchema, TimingsParams,
 };
 use crate::tools::{
     ToolCallResult, cwd_path, run_ai_sync_tool, run_check_tool, run_crate_context_tool,
@@ -37,7 +37,8 @@ use crate::tools::{
     run_selftest_tool, waive_blocked_result,
 };
 use crate::tools_extra::{
-    run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool, run_timings_tool,
+    run_batch_script_tool, run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool,
+    run_timings_tool,
 };
 
 const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: run `unsloppy_check` (D0 + deslop-please/deslopfy/tokensave/anti-slop), `unsloppy_gate` (D0+D1+D2), `unsloppy_doctor`, `unsloppy_dsm`, `unsloppy_deps`, and `unsloppy_crate_context`. Waivers stay human-only in the CLI.";
@@ -56,7 +57,7 @@ pub enum McpServerError {
     TokioInit(#[source] std::io::Error),
 }
 
-/// `rmcp` [`ServerHandler`] exposing all 14 `unsloppy_*` tools and 6 guided prompts.
+/// `rmcp` [`ServerHandler`] exposing all 15 `unsloppy_*` tools and 6 guided prompts.
 #[derive(Clone)]
 pub struct UnsloppyMcpServer {
     packs: Arc<[&'static dyn LanguagePack]>,
@@ -382,6 +383,26 @@ impl UnsloppyMcpServer {
         })
         .await
     }
+
+    #[tool(
+        name = "unsloppy_batch_script",
+        description = "Generate a runnable, wave-ordered, atomic batch-fix script (python, node, shell) or file-disjoint swarm prompt from static D0 findings with safe mechanical auto-transforms and dry-run unified diff preview.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn unsloppy_batch_script(
+        &self,
+        Parameters(params): Parameters<BatchScriptParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run_blocking(move |packs, _| {
+            let root = cwd_path(params.cwd.as_deref());
+            run_batch_script_tool(&root, params, packs)
+        })
+        .await
+    }
 }
 
 fn attach_output_schema(mut tool: Tool) -> Tool {
@@ -400,6 +421,7 @@ fn attach_output_schema(mut tool: Tool) -> Tool {
         "unsloppy_rules" => Some(schema_for_output::<RulesOutputSchema>()),
         "unsloppy_init" => Some(schema_for_output::<InitOutputSchema>()),
         "unsloppy_hooks_install" => Some(schema_for_output::<HooksInstallOutputSchema>()),
+        "unsloppy_batch_script" => Some(schema_for_output::<BatchScriptOutputSchema>()),
         _ => None,
     };
     if let Some(s) = schema {

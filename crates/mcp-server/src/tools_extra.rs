@@ -1,20 +1,26 @@
 //! Extended MCP tool handlers (`unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`,
-//! and `unsloppy_hooks_install`) plus the shared `ToolCallResult` response type.
+//! `unsloppy_hooks_install`, and `unsloppy_batch_script`) plus the shared `ToolCallResult` response type.
 
 use std::path::Path;
 
 use ai_harness::hooks::{HookMode, HookProvider, install_hooks};
 use core_contract::config::load_repo_config;
 use core_contract::types::{Lang, RuleSpec};
+use core_receipt::batch_script::{
+    BatchScriptFalsePositives, BatchScriptFormat, BatchScriptOptions, BatchScriptScope,
+    generate_batch_script,
+};
 use core_runner::pack::LanguagePack;
-use core_runner::runner::{ApplyMode, run_init};
+use core_runner::runner::{ApplyMode, CheckOptions, ScanScope, run_check, run_init};
 use core_scanner::dsm::{build_dsm, load_workspace_graph};
 use core_scanner::rules::CORE_RULES;
 use pack_rust::timings::analyze_build_timings;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Value, json};
 
-use crate::params::{HooksInstallParams, InitParams, RulesParams, TimingsParams};
+use crate::params::{
+    BatchScriptParams, HooksInstallParams, InitParams, RulesParams, TimingsParams,
+};
 
 /// Normalized result returned to MCP clients.
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +220,81 @@ pub(crate) fn run_hooks_install_tool(root: &Path, params: HooksInstallParams) ->
             structured: Some(rep.to_json_value()),
         },
         Err(err) => err_out(format!("Hook installation failed: {err}")),
+    }
+}
+
+pub(crate) fn run_batch_script_tool(
+    root: &Path,
+    params: BatchScriptParams,
+    packs: &[&dyn LanguagePack],
+) -> ToolCallResult {
+    let lang_filter = match params.lang.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => match Lang::parse(raw) {
+            Some(l) => Some(l),
+            None => {
+                return err_out(format!(
+                    "Unknown language '{raw}' for `lang`. Supported: rust, go, typescript, ts, wire."
+                ));
+            }
+        },
+        None => None,
+    };
+    let format = match params.format.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => match BatchScriptFormat::parse(raw) {
+            Some(f) => f,
+            None => {
+                return err_out(format!(
+                    "Unknown script format '{raw}'. Supported: python, node, shell, prompt."
+                ));
+            }
+        },
+        None => BatchScriptFormat::Python,
+    };
+    let scope = match params.scope.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => match BatchScriptScope::parse(raw) {
+            Some(s) => s,
+            None => {
+                return err_out(format!(
+                    "Unknown script scope '{raw}'. Supported: all, mechanical-only, blockers-only."
+                ));
+            }
+        },
+        None => BatchScriptScope::All,
+    };
+
+    let mut check_opts = CheckOptions::default_now();
+    check_opts.scope = if params.changed {
+        ScanScope::ChangedOnly
+    } else {
+        ScanScope::FullRepo
+    };
+    check_opts.lang_filter = lang_filter;
+
+    let report = match run_check(root, &check_opts, packs) {
+        Ok(rep) => rep,
+        Err(err) => return err_out(format!("Batch script check failed: {err}")),
+    };
+
+    let max_lines = load_repo_config(root).map_or(450, |c| c.max_prod_file_lines);
+    let mut script_opts = BatchScriptOptions::new(format)
+        .scope(scope)
+        .false_positives(if params.include_false_positives {
+            BatchScriptFalsePositives::Include
+        } else {
+            BatchScriptFalsePositives::Exclude
+        })
+        .rules(params.rules)
+        .max_file_lines(max_lines);
+    if let Some(cmd) = params.verify_cmd.filter(|s| !s.trim().is_empty()) {
+        script_opts = script_opts.verify_cmd(cmd);
+    }
+
+    let generated = generate_batch_script(&report.findings, &script_opts);
+    let structured = generated.to_json_value();
+    ToolCallResult {
+        text: generated.content,
+        is_error: false,
+        structured: Some(structured),
     }
 }
 

@@ -4,9 +4,14 @@ members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
-version = "0.6.0"
+version = "0.7.0"
 license = "MIT"
 rust-version = "1.100"
+authors = ["MustCodeAl"]
+repository = "https://github.com/MustCodeAl/unsloppy"
+documentation = "https://docs.rs/unsloppy"
+keywords = ["linter", "static-analysis", "rust", "mcp", "verification"]
+categories = ["development-tools", "command-line-utilities"]
 
 [profile.dev]
 debug = "line-tables-only"
@@ -55,22 +60,22 @@ missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 
 [workspace.dependencies]
-core-contract = { path = "crates/core-contract" }
-core-io = { path = "crates/core-io" }
-core-ratchet = { path = "crates/core-ratchet" }
-core-receipt = { path = "crates/core-receipt" }
-core-scanner = { path = "crates/core-scanner" }
-core-runner = { path = "crates/core-runner" }
-pack-rust = { path = "crates/pack-rust" }
-pack-go = { path = "crates/pack-go" }
-pack-ts = { path = "crates/pack-ts" }
-pack-wire = { path = "crates/pack-wire" }
-ai-harness = { path = "crates/ai-harness" }
-mcp-server = { path = "crates/mcp-server" }
+core-contract = { package = "unsloppy-core-contract", path = "crates/core-contract", version = "0.7.0" }
+core-io = { package = "unsloppy-core-io", path = "crates/core-io", version = "0.7.0" }
+core-ratchet = { package = "unsloppy-core-ratchet", path = "crates/core-ratchet", version = "0.7.0" }
+core-receipt = { package = "unsloppy-core-receipt", path = "crates/core-receipt", version = "0.7.0" }
+core-scanner = { package = "unsloppy-core-scanner", path = "crates/core-scanner", version = "0.7.0" }
+core-runner = { package = "unsloppy-core-runner", path = "crates/core-runner", version = "0.7.0" }
+pack-rust = { package = "unsloppy-pack-rust", path = "crates/pack-rust", version = "0.7.0" }
+pack-go = { package = "unsloppy-pack-go", path = "crates/pack-go", version = "0.7.0" }
+pack-ts = { package = "unsloppy-pack-ts", path = "crates/pack-ts", version = "0.7.0" }
+pack-wire = { package = "unsloppy-pack-wire", path = "crates/pack-wire", version = "0.7.0" }
+ai-harness = { package = "unsloppy-ai-harness", path = "crates/ai-harness", version = "0.7.0" }
+mcp-server = { package = "unsloppy-mcp-server", path = "crates/mcp-server", version = "0.7.0" }
 anstream = "1.0"
 anstyle = "1.0"
 ignore = "0.4"
-mcp-dock-lib-rs = { git = "https://github.com/MustCodeAl/mcp-dock-lib-rs", tag = "v0.4.0" }
+mcp-dock-lib-rs = "0.4.3"
 mimalloc = { version = "0.1", default-features = false }
 oxc_allocator = "0.75"
 oxc_ast = "0.75"
@@ -89,5 +94,5 @@ tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-t
 toml = { version = "1", default-features = false, features = ["parse", "serde", "display"] }
 tree-sitter = "0.26"
 tree-sitter-go = "0.25"
-usage-rs = { version = "7.6", features = ["completions", "config"] }
+usage-rs = { version = "7.7", features = ["completions", "config"] }
 wait-timeout = "0.2"

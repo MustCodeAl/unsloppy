@@ -1,13 +1,13 @@
-//! Embedded canonical Markdown knowledge base (`ai/`).
+//! Embedded canonical Markdown knowledge base (`assets/ai/`, mirrored from repo-root `ai/`).
 
 /// Core engineering charter including self-explanatory copy rules.
-pub const PRINCIPLES_MD: &str = include_str!("../../../ai/principles.md");
+pub const PRINCIPLES_MD: &str = include_str!("../assets/ai/principles.md");
 
 /// Blinded A/B evaluation rubric.
-pub const EVAL_RUBRIC_MD: &str = include_str!("../../../ai/eval-rubric.md");
+pub const EVAL_RUBRIC_MD: &str = include_str!("../assets/ai/eval-rubric.md");
 
 /// Interactive HTML dashboard UI for the Google Antigravity plugin.
-pub const ANTIGRAVITY_DASHBOARD_HTML: &str = include_str!("../../../ai/ui/deslop-dashboard.html");
+pub const ANTIGRAVITY_DASHBOARD_HTML: &str = include_str!("../assets/ai/ui/deslop-dashboard.html");
 
 /// Embedded skill asset emitted into all supported agent harnesses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,52 +34,52 @@ pub const SKILLS: &[SkillAsset] = &[
     SkillAsset {
         slug: "setup-deslop",
         disable_model_invocation: false,
-        markdown: include_str!("../../../ai/skills/setup-deslop/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/setup-deslop/SKILL.md"),
     },
     SkillAsset {
         slug: "deslop-router",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/deslop-router/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/deslop-router/SKILL.md"),
     },
     SkillAsset {
         slug: "formal-verification",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/formal-verification/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/formal-verification/SKILL.md"),
     },
     SkillAsset {
         slug: "deletion-first-audit",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/deletion-first-audit/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/deletion-first-audit/SKILL.md"),
     },
     SkillAsset {
         slug: "comment-and-prose-hygiene",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/comment-and-prose-hygiene/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/comment-and-prose-hygiene/SKILL.md"),
     },
     SkillAsset {
         slug: "blast-radius",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/blast-radius/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/blast-radius/SKILL.md"),
     },
     SkillAsset {
         slug: "copy-clarity-review",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/copy-clarity-review/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/copy-clarity-review/SKILL.md"),
     },
     SkillAsset {
         slug: "rust-metacognition",
         disable_model_invocation: false,
-        markdown: include_str!("../../../ai/skills/rust-metacognition/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/rust-metacognition/SKILL.md"),
     },
     SkillAsset {
         slug: "rust-review",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/rust-review/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/rust-review/SKILL.md"),
     },
     SkillAsset {
         slug: "rust-port",
         disable_model_invocation: true,
-        markdown: include_str!("../../../ai/skills/rust-port/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/rust-port/SKILL.md"),
     },
 ];
 
@@ -87,10 +87,10 @@ pub const SKILLS: &[SkillAsset] = &[
 pub const AGENTS: &[AgentAsset] = &[
     AgentAsset {
         slug: "copy-clarity-reviewer",
-        markdown: include_str!("../../../ai/agents/copy-clarity-reviewer.md"),
+        markdown: include_str!("../assets/ai/agents/copy-clarity-reviewer.md"),
     },
     AgentAsset {
         slug: "deslop-verifier",
-        markdown: include_str!("../../../ai/agents/deslop-verifier.md"),
+        markdown: include_str!("../assets/ai/agents/deslop-verifier.md"),
     },
 ];

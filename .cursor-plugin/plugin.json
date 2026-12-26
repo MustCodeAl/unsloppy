@@ -1,6 +1,6 @@
 {
   "name": "unsloppy",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Lean static checks, BeautifulRust + API guidelines, multi-language companion orchestration, and honest verification receipts for Rust, Go, and TypeScript.",
   "license": "MIT",
   "keywords": [

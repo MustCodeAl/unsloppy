@@ -149,6 +149,10 @@ pub(crate) fn summarize_by_file(findings: &[Finding]) -> Vec<FileFindingSummary>
 
 fn classify_patch_kind(rule_id: &str) -> &'static str {
     if rule_id.contains("TOO_LONG")
+        || rule_id.contains("LONG_FILE")
+        || rule_id.contains("WIDE_DIRECTORY")
+        || rule_id.contains("FIELD_LEAK")
+        || rule_id.contains("TANGLE")
         || rule_id.contains("CYCLE")
         || rule_id.contains("SHALLOW")
         || rule_id.contains("LAYER")
@@ -156,7 +160,9 @@ fn classify_patch_kind(rule_id: &str) -> &'static str {
         "structural-split"
     } else if rule_id.contains("DBG")
         || rule_id.contains("CONSOLE")
+        || rule_id.contains("FMT_PRINT_PROD")
         || rule_id.contains("ALLOW_ATTR")
+        || rule_id.contains("ALLOW_WITHOUT_REASON")
         || rule_id.contains("TODO")
     {
         "mechanical-replace"
@@ -215,6 +221,7 @@ fn tool_recipes_json(h: &BatchEditHint) -> Value {
             "Apply bottom-up (`lines_desc`) with atomic temp-file writes, then inspect `git diff`."
         }
     };
+    let rule_flag = format!("--rule '{}'", h.rule_id.replace('\'', "'\\''"));
     json!({
         "edit_order": "bottom_up",
         "safety_note": apply_warning,
@@ -223,10 +230,17 @@ fn tool_recipes_json(h: &BatchEditHint) -> Value {
             first_inspect, h.verify_cmd
         ),
         "posix_shell": format!(
-            "for f in {files_joined}; do echo \"=== $f ===\"; nl -ba \"$f\" | head -n 20; done  # write via tmpfile + mv, never blind sed -i on contextual refactors"
+            "unsloppy plan --script shell {rule_flag} > unsloppy_batch_fix.sh && sh unsloppy_batch_fix.sh --inspect  # targets: {files_joined}"
         ),
-        "node_bun": "node -e 'const fs=require(\"fs\"); /* read file, apply edits in lines_desc order, write to file.tmp then fs.renameSync */'",
-        "python": "python3 -c 'from pathlib import Path; # read text, apply edits in lines_desc order, write tmp + replace()'",
+        "node_bun": format!(
+            "unsloppy plan --script node {rule_flag} > unsloppy_batch_fix.mjs && node unsloppy_batch_fix.mjs --diff  # add --apply for safe mechanical edits"
+        ),
+        "python": format!(
+            "unsloppy plan --script python {rule_flag} > unsloppy_batch_fix.py && python3 unsloppy_batch_fix.py --diff  # add --apply for safe mechanical edits"
+        ),
+        "swarm_prompt": format!(
+            "unsloppy plan --script prompt {rule_flag}"
+        ),
     })
 }
 

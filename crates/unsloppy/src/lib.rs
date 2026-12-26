@@ -22,6 +22,10 @@ pub use core_contract::types::{
     Finding, Lang, Layer, OutputFormat, Phase, RepoConfig, RuleSpec, Severity, Status, StepResult,
     StrictMode, VerificationReceipt,
 };
+pub use core_receipt::batch_script::{
+    BatchScriptFalsePositives, BatchScriptFormat, BatchScriptOptions, BatchScriptScope,
+    GeneratedBatchScript, generate_batch_script,
+};
 pub use core_receipt::diff::{ReceiptDiff, diff_receipts};
 pub use core_receipt::organize::{FalsePositiveFilter, FindingFilter, GroupBy};
 pub use core_receipt::render::render_check_with_options;
@@ -178,6 +182,12 @@ impl CheckOutcome {
     #[must_use]
     pub fn render_human(&self) -> String {
         self.render(OutputFormat::Human)
+    }
+
+    /// Generates a runnable, wave-ordered, atomic batch-fix script or swarm prompt from these findings.
+    #[must_use]
+    pub fn generate_batch_script(&self, options: &BatchScriptOptions) -> GeneratedBatchScript {
+        generate_batch_script(&self.report.findings, options)
     }
 }
 
@@ -382,6 +392,19 @@ impl Unsloppy {
         })
     }
 
+    /// Runs sub-second static D0 checks and builds a runnable, wave-ordered batch-fix script or swarm prompt.
+    ///
+    /// # Errors
+    /// Returns [`UnsloppyError::Check`] if configuration loading or scanning fails.
+    pub fn batch_script(
+        &self,
+        request: CheckRequest,
+        options: &BatchScriptOptions,
+    ) -> Result<GeneratedBatchScript, UnsloppyError> {
+        let outcome = self.check(request)?;
+        Ok(outcome.generate_batch_script(options))
+    }
+
     /// Runs a staged verification gate (`D0` + `D1` + optional `D2`).
     ///
     /// # Errors
@@ -503,6 +526,22 @@ mod tests {
         let good = client.check(CheckRequest::full_repo().strict()).unwrap();
         assert!(good.is_clean());
         assert!(!Unsloppy::rules().is_empty());
+
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "pub fn f(x: Option<i32>) -> i32 { dbg!(x); x.unwrap() }\n",
+        )
+        .unwrap();
+        let script = client
+            .batch_script(
+                CheckRequest::full_repo(),
+                &BatchScriptOptions::new(BatchScriptFormat::Python),
+            )
+            .unwrap();
+        assert_eq!(script.format, BatchScriptFormat::Python);
+        assert!(script.mechanical_groups >= 1);
+        assert!(script.content.contains("RUST_DBG_OR_TODO"));
+        assert!(script.content.contains("difflib.unified_diff"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

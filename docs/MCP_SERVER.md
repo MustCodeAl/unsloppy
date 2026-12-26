@@ -1,14 +1,14 @@
 # MCP Server & 46-Client Multi-Agent Reference
 
-`unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp` `3.14`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **14 `unsloppy_*` verification/architecture/setup tools**, and **6 guided prompts**.
+`unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp` `3.14`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **15 `unsloppy_*` verification/architecture/setup tools**, and **6 guided prompts**.
 
-Client discovery, registration, drift detection, and snippet generation are powered by **[`mcp-dock-lib-rs`](https://github.com/MustCodeAl/mcp-dock-lib-rs) `v0.4.0`** across **46 verified AI clients**.
+Client discovery, registration, drift detection, and snippet generation are powered by **[`mcp-dock-lib-rs`](https://crates.io/crates/mcp-dock-lib-rs) `0.4.3`** across **46 verified AI clients**.
 
 ---
 
-## 1. Supported AI Clients (`mcp-dock-lib-rs` `v0.4.0`, 46 Clients)
+## 1. Supported AI Clients (`mcp-dock-lib-rs` `0.4.3`, 46 Clients)
 
-`unsloppy mcp install --provider all` and `unsloppy mcp status` auto-detect installed configurations across all 46 native client targets in `mcp-dock-lib-rs` `v0.4.0`:
+`unsloppy mcp install --provider all` and `unsloppy mcp status` auto-detect installed configurations across all 46 native client targets in `mcp-dock-lib-rs` `0.4.3`:
 
 | Category | Count | Supported Clients |
 |---|---|---|
@@ -62,7 +62,7 @@ Passing `--with-tokensave` to `unsloppy mcp print` bundles both `unsloppy` (`uns
 
 ---
 
-## 3. Exposed MCP Tools (All 14 Tools)
+## 3. Exposed MCP Tools (All 15 Tools)
 
 Every tool runs on a blocking worker pool (`tokio::task::spawn_blocking`) and returns both human-readable text in `content[0].text` and typed JSON in `structuredContent`.
 
@@ -84,6 +84,7 @@ Every tool runs on a blocking worker pool (`tokio::task::spawn_blocking`) and re
 | `unsloppy_rules` | `true` | `false` | `true` | Search or list the deterministic rule catalog by `lang` or `query`. |
 | `unsloppy_init` | `false` | `false` | `true` | Preview (`apply: false` default) or write starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks. |
 | `unsloppy_hooks_install` | `false` | `false` | `true` | Preview (`apply: false` default) or install hooks for `claude`, `codex`, `cursor`, `antigravity`, `git`, or `all`. |
+| `unsloppy_batch_script` | `true` | `false` | `true` | Generate a runnable, wave-ordered, atomic batch-fix script (`python`, `node`, `shell`) or file-disjoint swarm `prompt` with safe mechanical auto-transforms. |
 
 ---
 
@@ -212,6 +213,19 @@ Every tool runs on a blocking worker pool (`tokio::task::spawn_blocking`) and re
   - `apply: bool` — Write hook config changes atomically (default: `false`, dry-run preview).
 - **Output (`HooksInstallOutputSchema`)**:
   - `dry_run: bool`, `actions: Vec<Value>` (`provider`, `path`, `status`, `detail`).
+
+#### 3.15 `unsloppy_batch_script`
+- **Input (`BatchScriptParams`)**:
+  - `cwd: Option<String>` — Repository directory path (default: `"."`).
+  - `lang: Option<String>` — Optional language filter (`rust`, `go`, `typescript`/`ts`, or `wire`).
+  - `changed: bool` — Scan only uncommitted/untracked files (default: `false`).
+  - `format: Option<String>` — Target format: `python` (default), `node`, `shell`, or `prompt`.
+  - `scope: Option<String>` — Rule inclusion scope: `all` (default), `mechanical-only`, or `blockers-only`.
+  - `rules: Vec<String> | String` — Optional rule ID allow-list.
+  - `include_false_positives: bool` — Include findings flagged as likely false positives (default: `false`).
+  - `verify_cmd: Option<String>` — Optional post-edit verification command override.
+- **Output (`BatchScriptOutputSchema`)**:
+  - `format`, `filename`, `included_groups`, `included_findings`, `mechanical_groups`, `contextual_groups`, `excluded_false_positives`, `verify_cmd`, `content`.
 
 ---
 

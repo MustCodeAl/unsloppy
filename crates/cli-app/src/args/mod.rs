@@ -39,7 +39,7 @@ use self::args_sub::{
     AiArgs, CompletionsArgs, InspectArgs, RootOutputArgs, SelftestArgs, TimingsArgs, WaiveArgs,
     convert_ai, convert_completions, convert_inspect, convert_selftest, convert_waive,
 };
-pub(crate) use self::args_types::{Command, CrateContextMode};
+pub(crate) use self::args_types::{Command, CrateContextMode, PlanScriptConfig};
 
 /// Root `unsloppy` CLI definition compiled by `usage-rs` (single source of truth for parsing,
 /// help text, shell completions, Usage KDL spec, man pages, and Markdown reference).

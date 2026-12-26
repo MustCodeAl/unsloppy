@@ -1,10 +1,23 @@
 [package]
-name = "pack-go"
+name = "unsloppy-pack-go"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-go"
+readme = "../../README.md"
+description = "Go tree-sitter static analysis pack, architecture boundary checker, and verification gate runner for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "pack_go"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 core-contract.workspace = true

@@ -3,15 +3,18 @@
 use std::path::PathBuf;
 
 use core_contract::types::{OutputFormat, Phase, StrictMode};
+use core_receipt::batch_script::{BatchScriptFalsePositives, BatchScriptScope};
 use core_receipt::organize::GroupBy;
 use core_receipt::render_opts::Verbosity;
 use core_runner::pack::FailFastMode;
 use core_runner::runner::ScanScope;
 use usage_rs::{Args, Subcommands};
 
-use super::args_enums::{GroupByArg, LangArg, LangFilterArg, OutputFormatArg};
+use super::args_enums::{
+    BatchScriptFormatArg, BatchScriptScopeArg, GroupByArg, LangArg, LangFilterArg, OutputFormatArg,
+};
 use super::args_mcp::{CliOutput, TaintPolicy};
-use super::args_types::Command;
+use super::args_types::{Command, PlanScriptConfig};
 
 /// Shared quiet/verbose output-detail flags (keeps structs <= 3 bools).
 #[derive(Debug, Args)]
@@ -67,7 +70,7 @@ pub(crate) struct PreCommitArgs {
     /// Language filter.
     #[usage(long, value_enum)]
     pub(crate) lang: Option<LangArg>,
-    /// Output format.
+    /// Rendered report encoding (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`).
     #[usage(long, value_enum, conflicts("--json"))]
     pub(crate) format: Option<OutputFormatArg>,
     /// Shorthand for `--format json`.
@@ -136,6 +139,26 @@ pub(crate) struct StatusArgs {
     pub(crate) detail: VerbosityFlags,
 }
 
+/// Batch script generation options flattened into `unsloppy plan`.
+#[derive(Debug, Args)]
+pub(crate) struct PlanScriptArgs {
+    /// Emit a runnable batch-fix script (`python`, `node`, `shell`) or swarm `prompt`.
+    #[usage(long, value_enum)]
+    pub(crate) script: Option<BatchScriptFormatArg>,
+    /// Limit generated script to `all`, `mechanical-only`, or `blockers-only`.
+    #[usage(long, value_enum)]
+    pub(crate) script_scope: Option<BatchScriptScopeArg>,
+    /// Restrict generated script to specific rule IDs (comma-separated or repeatable).
+    #[usage(long, delimiter = ',', value_hint = ValueHint::Other)]
+    pub(crate) rule: Vec<String>,
+    /// Include findings flagged as likely false positives in generated scripts.
+    #[usage(long)]
+    pub(crate) include_fp: bool,
+    /// Write plan or generated batch script atomically to a file.
+    #[usage(short = 'o', long = "out", value_hint = ValueHint::FilePath)]
+    pub(crate) out_file: Option<PathBuf>,
+}
+
 /// Arguments for `unsloppy plan`.
 #[derive(Debug, Args)]
 #[usage(
@@ -144,6 +167,10 @@ pub(crate) struct StatusArgs {
     example(
         "unsloppy plan --json",
         help = "Emit prioritized concurrency waves and batch-edit schedule"
+    ),
+    example(
+        "unsloppy plan --script python -o unsloppy_batch_fix.py",
+        help = "Generate a wave-ordered dry-run/apply Python batch-fix script"
     )
 )]
 pub(crate) struct PlanArgs {
@@ -168,6 +195,9 @@ pub(crate) struct PlanArgs {
     /// Verbosity flags (`-q`/`--quiet`, `-v`/`--verbose`).
     #[usage(flatten)]
     pub(crate) detail: VerbosityFlags,
+    /// Batch script generation and file output options.
+    #[usage(flatten)]
+    pub(crate) script_opts: PlanScriptArgs,
 }
 
 /// Arguments for `unsloppy rules`.
@@ -360,6 +390,19 @@ pub(crate) fn convert_plan(a: PlanArgs) -> Command {
     } else {
         OutputFormat::Human
     };
+    let script = a.script_opts.script.map(|script_fmt| PlanScriptConfig {
+        format: script_fmt.into_format(),
+        scope: a
+            .script_opts
+            .script_scope
+            .map_or(BatchScriptScope::All, BatchScriptScopeArg::into_scope),
+        false_positives: if a.script_opts.include_fp {
+            BatchScriptFalsePositives::Include
+        } else {
+            BatchScriptFalsePositives::Exclude
+        },
+        rules: a.script_opts.rule,
+    });
     Command::Plan {
         root: a.cwd,
         scope: if a.changed {
@@ -371,6 +414,8 @@ pub(crate) fn convert_plan(a: PlanArgs) -> Command {
         group_by: a.group_by.map_or(GroupBy::File, GroupByArg::into_group_by),
         format,
         verbosity: a.detail.into_verbosity(),
+        script,
+        out_file: a.script_opts.out_file,
     }
 }
 

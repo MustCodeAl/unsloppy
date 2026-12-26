@@ -1,8 +1,81 @@
 //! Shared CLI output flags and `usage-rs` argument definitions for `unsloppy mcp`.
 
-use usage_rs::{Args, Subcommands};
+use usage_rs::{Args, Subcommands, ValueEnum};
 
-use super::args_enums::{McpClientArg, McpProviderArg, McpScopeArg};
+/// Target MCP client config format (`unsloppy mcp print --client`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum McpClientArg {
+    /// Claude Code (`.mcp.json` or `~/.claude.json`).
+    #[usage(alias = "claude-code")]
+    Claude,
+    /// OpenAI Codex (`~/.codex/config.toml`).
+    Codex,
+    /// Cursor IDE (`.cursor/mcp.json` or `~/.cursor/mcp.json`).
+    Cursor,
+    /// Google Antigravity (`mcp_config.json`).
+    #[usage(visible_alias = "agy", alias = "google-antigravity")]
+    Antigravity,
+    /// Print configs for every supported client.
+    All,
+}
+
+impl McpClientArg {
+    pub(crate) const fn into_filter(self) -> McpClientFilter {
+        match self {
+            Self::Claude => McpClientFilter::Claude,
+            Self::Codex => McpClientFilter::Codex,
+            Self::Cursor => McpClientFilter::Cursor,
+            Self::Antigravity => McpClientFilter::Antigravity,
+            Self::All => McpClientFilter::All,
+        }
+    }
+}
+
+/// Target MCP provider (`unsloppy mcp install|uninstall --provider`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum McpProviderArg {
+    #[usage(alias = "claude-code")]
+    Claude,
+    Codex,
+    Cursor,
+    #[usage(visible_alias = "agy", alias = "google-antigravity")]
+    Antigravity,
+    #[usage(alias = "both")]
+    All,
+}
+
+impl McpProviderArg {
+    pub(crate) const fn into_provider(self) -> McpProvider {
+        match self {
+            Self::Claude => McpProvider::Claude,
+            Self::Codex => McpProvider::Codex,
+            Self::Cursor => McpProvider::Cursor,
+            Self::Antigravity => McpProvider::Antigravity,
+            Self::All => McpProvider::All,
+        }
+    }
+}
+
+/// MCP registration scope (`--scope`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum McpScopeArg {
+    User,
+    Project,
+    Local,
+}
+
+impl McpScopeArg {
+    pub(crate) const fn into_scope(self) -> McpScope {
+        match self {
+            Self::User => McpScope::User,
+            Self::Project => McpScope::Project,
+            Self::Local => McpScope::Local,
+        }
+    }
+}
 
 /// Output encoding for subcommands supporting human text or structured JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

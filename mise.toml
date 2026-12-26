@@ -95,11 +95,19 @@ run = "if command -v cargo-nextest >/dev/null 2>&1; then cargo nextest run --wor
 
 [tasks."test:doc-counts"]
 description = "Verify README.md and docs/ARCHITECTURE.md rule count parity"
-run = "cargo test -p cli-app --test doc_counts"
+run = "cargo test -p unsloppy-cli --test doc_counts"
 
 [tasks."test:harness"]
 description = "Verify zero-drift parity between ai/ sources and generated agent harnesses"
-run = "cargo test -p ai-harness --test sync_test"
+run = "cargo test -p unsloppy-ai-harness --test sync_test"
+
+[tasks.doc]
+description = "Build workspace rustdoc with warnings denied"
+run = 'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps'
+
+[tasks."package:check"]
+description = "Verify crates.io tarball contents and packaging order without publishing"
+run = "sh scripts/publish-crates.sh --check"
 
 # --- Self-Hosted deslop Workflows ---
 
@@ -144,8 +152,8 @@ description = "Fast local pre-commit check (format, clippy, harness & doc parity
 run = [
   "cargo fmt --all -- --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
-  "cargo test -p ai-harness --test sync_test",
-  "cargo test -p cli-app --test doc_counts",
+  "cargo test -p unsloppy-ai-harness --test sync_test",
+  "cargo test -p unsloppy-cli --test doc_counts",
 ]
 
 [tasks.ci]

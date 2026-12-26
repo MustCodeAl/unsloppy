@@ -1,10 +1,23 @@
 [package]
-name = "core-runner"
+name = "unsloppy-core-runner"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-core-runner"
+readme = "../../README.md"
+description = "Staged D0/D1/D2 verification runner, companion tool orchestrator, and planted-defect selftest engine for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "core_runner"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 core-contract.workspace = true

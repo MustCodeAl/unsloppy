@@ -102,7 +102,7 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
 
 #[test]
 fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
-    let ui = include_str!("../../../ai/ui/deslop-dashboard.html");
+    let ui = include_str!("../assets/ai/ui/deslop-dashboard.html");
     for tool in [
         "unsloppy_doctor",
         "unsloppy_check",
@@ -118,6 +118,7 @@ fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
         "unsloppy_rules",
         "unsloppy_init",
         "unsloppy_hooks_install",
+        "unsloppy_batch_script",
     ] {
         assert!(
             ui.contains(tool),
@@ -127,4 +128,45 @@ fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
     assert!(ui.contains("session-start"));
     assert!(ui.contains("post-edit"));
     assert!(ui.contains("lines_desc"));
+}
+
+#[test]
+fn bundled_ai_assets_match_workspace_root_ai_directory() {
+    let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace_ai = crate_dir.join("../../ai");
+    let bundled_ai = crate_dir.join("assets/ai");
+    for rel in [
+        "principles.md",
+        "eval-rubric.md",
+        "ui/deslop-dashboard.html",
+        "agents/copy-clarity-reviewer.md",
+        "agents/deslop-verifier.md",
+        "skills/setup-deslop/SKILL.md",
+        "skills/deslop-router/SKILL.md",
+        "skills/formal-verification/SKILL.md",
+        "skills/deletion-first-audit/SKILL.md",
+        "skills/comment-and-prose-hygiene/SKILL.md",
+        "skills/blast-radius/SKILL.md",
+        "skills/copy-clarity-review/SKILL.md",
+        "skills/rust-metacognition/SKILL.md",
+        "skills/rust-review/SKILL.md",
+        "skills/rust-port/SKILL.md",
+    ] {
+        let copy = fs::read_to_string(bundled_ai.join(rel));
+        assert!(copy.is_ok(), "missing bundled assets/ai/{rel}: {copy:?}");
+        let copy_text = copy.unwrap_or_default();
+        assert!(
+            !copy_text.is_empty(),
+            "bundled assets/ai/{rel} must not be empty"
+        );
+        if workspace_ai.is_dir() {
+            let src = fs::read_to_string(workspace_ai.join(rel));
+            assert!(src.is_ok(), "missing workspace ai/{rel}: {src:?}");
+            assert_eq!(
+                copy_text,
+                src.unwrap_or_default(),
+                "crates/ai-harness/assets/ai/{rel} drifted from repo-root ai/{rel}; sync with `cp -R ai crates/ai-harness/assets/`"
+            );
+        }
+    }
 }

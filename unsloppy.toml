@@ -2,22 +2,22 @@ languages = ["rust"]
 max_prod_file_lines = 600
 layer_order = ["core", "pack", "ai", "mcp", "cli"]
 crate_order = [
-  "core-contract",
-  "core-io",
-  "core-ratchet",
-  "core-receipt",
-  "core-scanner",
-  "core-runner",
-  "pack-rust",
-  "pack-go",
-  "pack-ts",
-  "pack-wire",
-  "ai-harness",
+  "unsloppy-core-contract",
+  "unsloppy-core-io",
+  "unsloppy-core-ratchet",
+  "unsloppy-core-receipt",
+  "unsloppy-core-scanner",
+  "unsloppy-core-runner",
+  "unsloppy-pack-rust",
+  "unsloppy-pack-go",
+  "unsloppy-pack-ts",
+  "unsloppy-pack-wire",
+  "unsloppy-ai-harness",
   "unsloppy",
-  "mcp-server",
-  "cli-app",
+  "unsloppy-mcp-server",
+  "unsloppy-cli",
 ]
-exclude_dirs = ["tests/fixtures"]
-# Internal publish=false workspace crates currently pass Result<_, String> across
-# internal helper seams; RUST_PUBLIC_STRING_ERROR stays enabled by default for all users.
+exclude_dirs = ["tests/fixtures", "crates/ai-harness/assets"]
+# Workspace helper crates still pass Result<_, String> across internal seams while
+# the public `unsloppy` and `unsloppy-mcp-server` APIs expose structured thiserror enums.
 disabled_rules = ["RUST_PUBLIC_STRING_ERROR"]

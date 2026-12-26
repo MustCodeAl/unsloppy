@@ -1,10 +1,23 @@
 [package]
-name = "pack-rust"
+name = "unsloppy-pack-rust"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-rust"
+readme = "../../README.md"
+description = "Rust AST static analysis pack (BeautifulRust + API guidelines R1-R50), crate context extractor, Cargo.lock auditor, and build-timings analyzer for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "pack_rust"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 core-contract.workspace = true

@@ -3,11 +3,10 @@
 use ai_harness::hooks::HookProvider;
 use core_contract::types::{Lang, OutputFormat, Phase};
 use core_io::ColorChoice;
+use core_receipt::batch_script::{BatchScriptFormat, BatchScriptScope};
 use core_receipt::organize::{FalsePositiveFilter, GroupBy};
 use usage_rs::ValueEnum;
 use usage_rs::complete::Shell;
-
-use super::args_mcp::{McpClientFilter, McpProvider, McpScope};
 
 /// Terminal ANSI color policy (`--color`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -351,81 +350,6 @@ impl ToolFilterArg {
     }
 }
 
-/// Target MCP client config format (`unsloppy mcp print --client`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-#[usage(ignore_case)]
-pub(crate) enum McpClientArg {
-    /// Claude Code (`.mcp.json` or `~/.claude.json`).
-    #[usage(alias = "claude-code")]
-    Claude,
-    /// OpenAI Codex (`~/.codex/config.toml`).
-    Codex,
-    /// Cursor IDE (`.cursor/mcp.json` or `~/.cursor/mcp.json`).
-    Cursor,
-    /// Google Antigravity (`mcp_config.json`).
-    #[usage(visible_alias = "agy", alias = "google-antigravity")]
-    Antigravity,
-    /// Print configs for every supported client.
-    All,
-}
-
-impl McpClientArg {
-    pub(crate) const fn into_filter(self) -> McpClientFilter {
-        match self {
-            Self::Claude => McpClientFilter::Claude,
-            Self::Codex => McpClientFilter::Codex,
-            Self::Cursor => McpClientFilter::Cursor,
-            Self::Antigravity => McpClientFilter::Antigravity,
-            Self::All => McpClientFilter::All,
-        }
-    }
-}
-
-/// Target MCP provider (`unsloppy mcp install|uninstall --provider`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-#[usage(ignore_case)]
-pub(crate) enum McpProviderArg {
-    #[usage(alias = "claude-code")]
-    Claude,
-    Codex,
-    Cursor,
-    #[usage(visible_alias = "agy", alias = "google-antigravity")]
-    Antigravity,
-    #[usage(alias = "both")]
-    All,
-}
-
-impl McpProviderArg {
-    pub(crate) const fn into_provider(self) -> McpProvider {
-        match self {
-            Self::Claude => McpProvider::Claude,
-            Self::Codex => McpProvider::Codex,
-            Self::Cursor => McpProvider::Cursor,
-            Self::Antigravity => McpProvider::Antigravity,
-            Self::All => McpProvider::All,
-        }
-    }
-}
-
-/// MCP registration scope (`--scope`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-#[usage(ignore_case)]
-pub(crate) enum McpScopeArg {
-    User,
-    Project,
-    Local,
-}
-
-impl McpScopeArg {
-    pub(crate) const fn into_scope(self) -> McpScope {
-        match self {
-            Self::User => McpScope::User,
-            Self::Project => McpScope::Project,
-            Self::Local => McpScope::Local,
-        }
-    }
-}
-
 /// Hook installer target provider (`unsloppy ai hooks --provider`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 #[usage(ignore_case)]
@@ -478,6 +402,59 @@ impl ShellArg {
             Self::Fish => Shell::Fish,
             Self::Powershell => Shell::PowerShell,
             Self::Elvish => Shell::Elvish,
+        }
+    }
+}
+
+/// Target batch remediation script format (`unsloppy plan --script`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum BatchScriptFormatArg {
+    /// Standalone Python 3 stdlib dry-run/apply script with unified diff preview.
+    #[usage(visible_alias = "py")]
+    Python,
+    /// Standalone Node.js / Bun ESM dry-run/apply script with diff preview.
+    #[usage(visible_alias = "bun", alias = "js", alias = "mjs")]
+    Node,
+    /// Zero-dependency POSIX `/bin/sh` wave inspector and verification runner.
+    #[usage(visible_alias = "sh", alias = "posix")]
+    Shell,
+    /// File-disjoint multi-agent swarm prompt with wave and serial-barrier checklists.
+    #[usage(visible_alias = "swarm", alias = "md")]
+    Prompt,
+}
+
+impl BatchScriptFormatArg {
+    pub(crate) const fn into_format(self) -> BatchScriptFormat {
+        match self {
+            Self::Python => BatchScriptFormat::Python,
+            Self::Node => BatchScriptFormat::Node,
+            Self::Shell => BatchScriptFormat::Shell,
+            Self::Prompt => BatchScriptFormat::Prompt,
+        }
+    }
+}
+
+/// Rule inclusion scope for `unsloppy plan --script-scope`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum BatchScriptScopeArg {
+    /// Include all rule groups (safe mechanical auto-transforms + contextual inspection).
+    All,
+    /// Include only mechanical-replace rule groups safe for scripted removal/rewriting.
+    #[usage(visible_alias = "mechanical")]
+    MechanicalOnly,
+    /// Include only P0/P1 blocking findings (Wave A).
+    #[usage(visible_alias = "blockers")]
+    BlockersOnly,
+}
+
+impl BatchScriptScopeArg {
+    pub(crate) const fn into_scope(self) -> BatchScriptScope {
+        match self {
+            Self::All => BatchScriptScope::All,
+            Self::MechanicalOnly => BatchScriptScope::MechanicalOnly,
+            Self::BlockersOnly => BatchScriptScope::BlockersOnly,
         }
     }
 }

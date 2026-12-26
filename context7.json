@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "unsloppy",
-  "description": "Lean Rust engineering harness, programmatic Rust library API (crates/unsloppy), and rmcp 3.14 MCP server (14 tools, 6 prompts, 46 clients) enforcing 98 deterministic D0 rules plus deslop-please, cargo-deslopfy, anti-slop, and tokensave across Rust, Go, TypeScript, and cross-language contracts.",
+  "description": "Lean Rust engineering harness, programmatic Rust library API (crates/unsloppy), and rmcp 3.14 MCP server (15 tools, 6 prompts, 46 clients) enforcing 98 deterministic D0 rules plus deslop-please, cargo-deslopfy, anti-slop, and tokensave across Rust, Go, TypeScript, and cross-language contracts.",
   "folders": [
     "docs",
     "ai"
@@ -31,7 +31,8 @@
     "Filter and shape check output with `--format human|json|jsonl|md|tsv|compact|sarif|github`, `--group-by`, `--fields`, `--sections`, and `-q`/`-v` (see `docs/OUTPUT_AND_FILTERING.md`).",
     "Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` before completing work and diff PRs with `unsloppy inspect --diff`; never hide or misrepresent DEGRADED or TAINTED verdicts (see `docs/RECEIPTS_AND_GATES.md`).",
     "Waivers (`unsloppy waive`) are strictly human-only CLI governance and are intentionally blocked in the MCP server.",
-    "Use `unsloppy mcp install --provider <claude|codex|cursor|antigravity|all>` (powered by mcp-dock-lib-rs v0.4.0 across 46 AI clients; pass `--dry-run` to preview) to register the 14-tool / 6-prompt stdio MCP server (see `docs/MCP_SERVER.md`).",
+    "Use `unsloppy plan --script python|node|shell|prompt` or MCP `unsloppy_batch_script` to generate wave-ordered, atomic batch-fix scripts with dry-run unified diff previews and safe mechanical auto-transforms.",
+    "Use `unsloppy mcp install --provider <claude|codex|cursor|antigravity|all>` (powered by mcp-dock-lib-rs 0.4.3 across 46 AI clients; pass `--dry-run` to preview) to register the 15-tool / 6-prompt stdio MCP server (see `docs/MCP_SERVER.md`).",
     "Install, upgrade, or uninstall cleanly via `mise`, `install.sh`, or system `rustc` (`unsloppy install|upgrade|uninstall`) and verify environment health with `unsloppy doctor` (see `docs/INSTALL_AND_LIFECYCLE.md`).",
     "Inspect 6-layer configuration precedence (`defaults < global < mise < project < local < env`) via `unsloppy config` and `unsloppy.toml` / `mise.toml` (see `docs/CONFIGURATION.md`).",
     "For programmatic Rust integration without spawning subprocesses, depend on the `unsloppy` crate (`crates/unsloppy`, see `docs/LIBRARY_API.md`).",

@@ -175,7 +175,7 @@ pub(crate) fn handle_install(req: InstallRequest<'_>) -> i32 {
                 v.push("--tag".to_string());
                 v.push(ver.to_string());
             }
-            v.push("cli-app".to_string());
+            v.push("unsloppy-cli".to_string());
             v
         }
         InstallMethod::Archive => vec![
@@ -357,7 +357,7 @@ pub(crate) fn handle_uninstall(req: UninstallRequest<'_>) -> i32 {
     let mut actions = Vec::new();
     let uninstall_cmd = match method {
         InstallMethod::Mise => Some(vec!["mise", "uninstall", "unsloppy"]),
-        InstallMethod::Cargo => Some(vec!["cargo", "uninstall", "cli-app"]),
+        InstallMethod::Cargo => Some(vec!["cargo", "uninstall", "unsloppy-cli"]),
         InstallMethod::Archive => None,
     };
 

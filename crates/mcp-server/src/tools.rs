@@ -28,12 +28,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::params::{
-    AiSyncParams, CheckParams, CrateContextParams, CwdParams, GateParams, HooksInstallParams,
-    InitParams, InspectParams, RulesParams, SelftestParams, TimingsParams,
+    AiSyncParams, BatchScriptParams, CheckParams, CrateContextParams, CwdParams, GateParams,
+    HooksInstallParams, InitParams, InspectParams, RulesParams, SelftestParams, TimingsParams,
 };
 pub use crate::tools_extra::ToolCallResult;
 use crate::tools_extra::{
-    run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool, run_timings_tool,
+    run_batch_script_tool, run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool,
+    run_timings_tool,
 };
 
 const DEFAULT_MAX_FINDINGS: usize = 50;
@@ -100,6 +101,10 @@ pub fn execute_tool(
         },
         "unsloppy_hooks_install" => match parse_params::<HooksInstallParams>(args) {
             Ok(p) => run_hooks_install_tool(&cwd_path(p.cwd.as_deref()), p),
+            Err(msg) => err_result(msg),
+        },
+        "unsloppy_batch_script" => match parse_params::<BatchScriptParams>(args) {
+            Ok(p) => run_batch_script_tool(&cwd_path(p.cwd.as_deref()), p, packs),
             Err(msg) => err_result(msg),
         },
         other => ToolCallResult {

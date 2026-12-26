@@ -22,6 +22,7 @@ fn is_manifest_or_root_lock(path: &str) -> bool {
         base,
         "Cargo.toml"
             | "Cargo.lock"
+            | "unsloppy.toml"
             | "deslop.toml"
             | "package.json"
             | "tsconfig.json"
