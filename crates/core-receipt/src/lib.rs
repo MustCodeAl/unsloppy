@@ -11,6 +11,7 @@ pub mod render;
 mod render_batch;
 mod render_formats;
 mod render_human;
+mod render_human_helpers;
 pub mod render_opts;
 mod render_verbose;
 mod sarif;

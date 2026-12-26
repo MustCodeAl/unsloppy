@@ -240,8 +240,8 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
         } => handle_ai_hooks(&root, provider, mode, output),
         Command::Selftest { keep, output } => handle_selftest(keep, packs, output),
         Command::Mcp(action) => handle_mcp_action(action, packs),
-        Command::Completions { shell } => {
-            write_out(&completion_script(shell));
+        Command::Completions { target } => {
+            write_out(&completion_script(target));
             0
         }
         Command::Spec => {

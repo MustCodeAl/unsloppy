@@ -9,17 +9,25 @@ use pack_wire::WirePack;
 
 #[test]
 fn readme_and_architecture_rule_counts_match_catalogs() {
-    let core = CORE_RULES.len();
+    let core = CORE_RULES
+        .iter()
+        .filter(|r| r.id.starts_with("CORE_"))
+        .count();
+    let ui = CORE_RULES
+        .iter()
+        .filter(|r| r.id.starts_with("UI_"))
+        .count();
     let rust = RustPack.rules().len();
     let go = GoPack.rules().len();
     let ts = TypeScriptPack.rules().len();
     let wire = WirePack.rules().len();
-    let total = core + rust + go + ts + wire;
+    let total = CORE_RULES.len() + rust + go + ts + wire;
 
     let readme = include_str!("../../../README.md");
     for expected in [
-        format!("{total} deterministic rules"),
-        format!("`CORE_*` ({core})"),
+        format!("{total} native deterministic rules"),
+        format!("`CORE_*` ({core}"),
+        format!("`UI_*` ({ui}"),
         format!("`RUST_*` ({rust})"),
         format!("`GO_*` ({go}"),
         format!("`TS_*` ({ts})"),
@@ -31,7 +39,7 @@ fn readme_and_architecture_rule_counts_match_catalogs() {
         );
     }
 
-    let arch = include_str!("../../../docs/ARCHITECTURE.md");
+    let arch = include_str!("../../../docs/architecture.mdx");
     for expected in [
         format!("{rust}-rule static scanner"),
         format!("{go} static D0 rules"),
@@ -40,7 +48,7 @@ fn readme_and_architecture_rule_counts_match_catalogs() {
     ] {
         assert!(
             arch.contains(&expected),
-            "docs/ARCHITECTURE.md missing catalog-aligned count `{expected}`"
+            "docs/architecture.mdx missing catalog-aligned count `{expected}`"
         );
     }
 }

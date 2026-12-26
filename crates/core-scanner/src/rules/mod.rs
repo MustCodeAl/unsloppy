@@ -1,134 +1,31 @@
 //! Language-agnostic D0 rules: secrets, file size, inline waivers, atomic writes, cryptic error copy, custom project rules, and crate DAG.
 
+mod catalog;
 mod predicates;
+pub use catalog::CORE_RULES;
 pub use predicates::{extract_reason_attr, parse_inline_waiver_comment};
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use core_contract::types::{
-    CustomRule, FileScope, Finding, Lang, Layer, RepoConfig, RuleSpec, Severity,
-};
+use core_contract::types::{CustomRule, FileScope, Finding, Lang, Layer, RepoConfig, Severity};
 use core_ratchet::waiver::InlineWaiver;
 use rayon::prelude::*;
 
 use self::predicates::{
-    TrivialWaiverPolicy, eval_inline_waiver, has_cryptic_error_literal, has_hardcoded_secret,
-    has_non_atomic_secret_write,
+    TrivialWaiverPolicy, eval_inline_waiver, find_hardcoded_local_path, has_cryptic_error_literal,
+    has_hardcoded_secret, has_non_atomic_secret_write,
 };
 use crate::dag::check_workspace_dag;
 use crate::walker::{ScannedFile, read_file_text};
 use crate::workspace_roots::path_glob_matches;
-
-/// Canonical catalog of all language-agnostic `CORE_*` rules.
-pub const CORE_RULES: &[RuleSpec] = &[
-    RuleSpec {
-        id: "CORE_HARDCODED_SECRET",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "Hardcoded API token or private key literal found in non-test code.",
-        why: "Committed credentials leak to anyone with repository access and force emergency key rotation.",
-        fix: "Read the secret from an environment variable or encrypted secret store instead of embedding it in source code.",
-    },
-    RuleSpec {
-        id: "CORE_LARGE_FILE",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Production source file exceeds `max_prod_file_lines` in `deslop.toml` (default: 800 lines).",
-        why: "Monolithic files accumulate unrelated responsibilities, slow reviews, and obscure bugs.",
-        fix: "Split cohesive responsibilities into smaller focused modules under the same domain directory.",
-    },
-    RuleSpec {
-        id: "CORE_TRIVIAL_WAIVER",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "Inline or project waiver lacks a concrete technical justification.",
-        why: "Placeholder reasons like 'fix' or 'todo' turn waivers into silent rule bypasses without accountability.",
-        fix: "Write a concrete explanation (>= 12 chars) naming the invariant or external constraint that makes this exception safe.",
-    },
-    RuleSpec {
-        id: "CORE_NON_ATOMIC_SECRET_WRITE",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "Direct non-atomic write to a credential, token, or config file.",
-        why: "A crash or power loss mid-write leaves a truncated or corrupted secret/config file on disk.",
-        fix: "Write to a sibling temporary file in the same directory, flush/fsync to disk, and atomically rename into place.",
-    },
-    RuleSpec {
-        id: "CORE_CRYPTIC_ERROR_COPY",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Error constructor emits a bare or vague message such as \"error\" or \"failed\".",
-        why: "Vague error messages force operators and users to read source code to learn what failed or how to recover.",
-        fix: "Rewrite the error message to state what failed, the relevant path/value, and what action fixes it.",
-    },
-    RuleSpec {
-        id: "CORE_BOUNDARY_DAG",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "Workspace crate dependency violates layer ordering or introduces a dependency cycle.",
-        why: "Upward or cyclic crate edges break modular architecture and cause unnecessary rebuild cascades.",
-        fix: "Move shared contracts into a lower-layer crate matching `layer_order` in `deslop.toml` so dependencies only point downward without cycles.",
-    },
-    RuleSpec {
-        id: "CORE_EXPIRED_WAIVER",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "Project waiver has passed its `expires_on` deadline.",
-        why: "Expired exceptions allow temporary debt to silently stay permanently unfixed.",
-        fix: "Resolve the underlying finding and delete the waiver entry from `.deslop/waivers.json`.",
-    },
-    RuleSpec {
-        id: "CORE_STALE_WAIVER",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Project waiver matches zero findings or references a missing file.",
-        why: "Dead waiver entries clutter verification receipts and risk masking future bugs at the same file path.",
-        fix: "Remove unused entries from `.deslop/waivers.json`.",
-    },
-    RuleSpec {
-        id: "CORE_GHA_TEMPLATE_INJECTION",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "GitHub Actions `run:` script directly interpolates untrusted `${{ github.event.* }}` input.",
-        why: "Untrusted PR/issue titles, bodies, branch names, and comments execute arbitrary shell commands in CI runners.",
-        fix: "Bind `${{ ... }}` to a step `env:` variable and reference it via quoted `\"$VAR\"` inside `run:`.",
-    },
-    RuleSpec {
-        id: "CORE_GHA_UNSAFE_TRIGGER_OR_PERMS",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "GitHub Actions workflow uses `permissions: write-all` or checks out untrusted PR head under `pull_request_target`.",
-        why: "Excessive `GITHUB_TOKEN` permissions or running untrusted fork code in `pull_request_target` leaks repository write tokens and secrets.",
-        fix: "Declare minimal `permissions` (`contents: read`) and avoid checking out `github.event.pull_request.head.*` under `pull_request_target`.",
-    },
-    RuleSpec {
-        id: "CORE_GHA_TAR_MACOS_METADATA",
-        lang: Lang::Agnostic,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "GitHub Actions workflow creates a `tar` archive without `COPYFILE_DISABLE=1` or `--no-mac-metadata`.",
-        why: "On macOS runners, BSD `tar` embeds `._*` AppleDouble resource-fork files that pollute extracted archives and fail GNU/cross-platform checks.",
-        fix: "Prefix the command with `COPYFILE_DISABLE=1 tar ...` or pass `--no-mac-metadata` (or set `COPYFILE_DISABLE: \"1\"` in step `env:`).",
-    },
-];
 
 /// Output of scanning a workspace with language-agnostic rules.
 #[derive(Debug, Clone, Default)]
 pub struct CoreScanOutput {
     /// Active raw core findings (before applying valid waivers).
     pub findings: Vec<Finding>,
-    /// Valid inline `deslop:allow` waivers discovered in files.
+    /// Valid inline `unsloppy:allow` waivers discovered in files.
     pub inline_waivers: Vec<InlineWaiver>,
 }
 
@@ -227,6 +124,9 @@ fn is_scannable_agnostic_file(rel: &str) -> bool {
     if name == ".env" || name.starts_with(".env.") {
         return true;
     }
+    if crate::ui_rules::is_ui_asset_path(rel) {
+        return true;
+    }
     let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
     matches!(
         ext,
@@ -286,6 +186,8 @@ fn scan_single_core_file(
     if crate::gha::is_gha_workflow_path(&file.rel_path) {
         crate::gha::scan_gha_workflow(file, content, disabled, &mut out.findings);
     }
+    crate::twelve_factor::scan_twelve_factor_file(file, content, disabled, &mut out.findings);
+    crate::ui_rules::scan_ui_and_copy_file(file, content, disabled, &mut out.findings);
 
     let max_lines = config.max_lines_for(file.lang);
     if !disabled.contains("CORE_LARGE_FILE")
@@ -328,6 +230,8 @@ fn scan_file_lines(
         TrivialWaiverPolicy::EmitFinding
     };
     let check_secret = !disabled.contains("CORE_HARDCODED_SECRET") && file.scope != FileScope::Test;
+    let check_local_path =
+        !disabled.contains("CORE_HARDCODED_LOCAL_PATH") && file.scope != FileScope::Test;
     let check_write =
         !disabled.contains("CORE_NON_ATOMIC_SECRET_WRITE") && file.scope.is_production_code();
     let check_cryptic =
@@ -337,7 +241,7 @@ fn scan_file_lines(
         let line_no = idx + 1;
         let trimmed = raw_line.trim();
 
-        if trimmed.contains("deslop:allow ")
+        if (trimmed.contains("unsloppy:allow ") || trimmed.contains("deslop:allow "))
             && let Some(outcome) =
                 eval_inline_waiver(trimmed, &file.rel_path, file.lang, line_no, waiver_policy)
         {
@@ -379,6 +283,21 @@ fn scan_file_lines(
                 "Credentials checked into source control expose accounts and require immediate key revocation.",
                 "Load the secret at runtime from an environment variable or secret manager.",
                 "[redacted secret candidate]",
+            ));
+        }
+
+        if check_local_path && let Some(leaked) = find_hardcoded_local_path(trimmed) {
+            out.findings.push(core_finding(
+                "CORE_HARDCODED_LOCAL_PATH",
+                Severity::Warning,
+                file,
+                line_no,
+                format!(
+                    "Hardcoded local user directory path `{leaked}` breaks portability across machines."
+                ),
+                "Machine-specific `/Users/<name>/`, `/home/<name>/`, or `C:\\Users\\<name>\\` paths fail on other developer machines and CI and leak local usernames.",
+                "Derive the directory from `$HOME`/`%USERPROFILE%`, `dirs`/`os.homedir()`, or a workspace-relative path.",
+                trimmed,
             ));
         }
 

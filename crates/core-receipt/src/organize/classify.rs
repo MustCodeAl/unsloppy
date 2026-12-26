@@ -23,6 +23,8 @@ pub(super) fn classify_type(id: &str) -> &'static str {
         "testing"
     } else if id.starts_with("FAST_ANYTHING_") {
         "performance"
+    } else if id.starts_with("UI_") || id.starts_with("ANTISLOP_") {
+        "ui-a11y"
     } else if id.starts_with("CARGO_HAKARI_") {
         "build"
     } else if id.contains("WAIVER") || id.contains("FIXED_ALLOWED") {

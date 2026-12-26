@@ -34,7 +34,7 @@ pub enum ScanScope {
     ChangedOnly,
 }
 
-/// Apply mode for `deslop init`.
+/// Apply mode for `unsloppy init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApplyMode {
     /// Preview actions without modifying files on disk.
@@ -43,7 +43,7 @@ pub enum ApplyMode {
     Apply,
 }
 
-/// Options controlling `deslop check`.
+/// Options controlling `unsloppy check`.
 #[derive(Debug, Clone)]
 pub struct CheckOptions {
     /// Scan whole workspace or changed files only.
@@ -66,7 +66,7 @@ impl CheckOptions {
     }
 }
 
-/// Complete output from `deslop check`.
+/// Complete output from `unsloppy check`.
 #[derive(Debug, Clone)]
 pub struct CheckReport {
     /// Active findings after applying valid waivers.
@@ -77,7 +77,7 @@ pub struct CheckReport {
     pub assumptions: CodeAssumptions,
 }
 
-/// Options controlling `deslop gate`.
+/// Options controlling `unsloppy gate`.
 #[derive(Debug, Clone)]
 pub struct GateOptions {
     /// Target verification phase (`PreCommit` stops after static D0; `PostBuild`/`PrePr` also run D1).
@@ -115,7 +115,7 @@ impl GateOptions {
     }
 }
 
-/// Complete output from `deslop gate`.
+/// Complete output from `unsloppy gate`.
 #[derive(Debug, Clone)]
 pub struct GateReport {
     /// Static check findings.
@@ -129,7 +129,7 @@ pub struct GateReport {
 /// Runs fast deterministic static D0 checks across `core-scanner` and matching language packs.
 ///
 /// # Errors
-/// Returns a self-explanatory message if `deslop.toml` or `.deslop/baseline.json` is malformed.
+/// Returns a self-explanatory message if `unsloppy.toml` or `.unsloppy/baseline.json` is malformed.
 pub fn run_check(
     root: &Path,
     opts: &CheckOptions,
@@ -143,8 +143,6 @@ pub fn run_check(
     let files_to_scan = select_files(root, opts.scope, all_files);
     let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
 
-    let core_out = scan_core_filtered(root, &files_to_scan, &config, opts.lang_filter);
-    let mut raw_findings = core_out.findings;
     let ctx = ScanContext {
         root,
         files: &files_to_scan,
@@ -164,7 +162,7 @@ pub fn run_check(
         ScanScope::ChangedOnly => Some(files_to_scan.iter().map(|f| f.rel_path.as_str()).collect()),
     };
 
-    let companion_findings = std::thread::scope(|scope| {
+    let (core_out, pack_scans, companion_findings) = std::thread::scope(|scope| {
         let h_comp = scope.spawn(|| {
             collect_companion_findings(
                 root,
@@ -175,26 +173,41 @@ pub fn run_check(
                 &disabled,
             )
         });
-        for pack in &enabled_packs {
-            let scan = pack.scan_static(&ctx);
-            raw_findings.extend(
-                scan.findings
-                    .into_iter()
-                    .filter(|f| !disabled.contains(f.rule_id.as_str())),
-            );
-            assumptions.allow_attributes += scan.assumptions.allow_attributes;
-            assumptions.unsafe_blocks += scan.assumptions.unsafe_blocks;
-            assumptions.ffi_externs += scan.assumptions.ffi_externs;
-            assumptions.inline_asm += scan.assumptions.inline_asm;
-            for (cap, count) in scan.assumptions.capabilities {
-                if count > 0 {
-                    let entry = assumptions.capabilities.entry(cap).or_insert(0);
-                    *entry = entry.saturating_add(count);
-                }
+        let h_core =
+            scope.spawn(|| scan_core_filtered(root, &files_to_scan, &config, opts.lang_filter));
+        let pack_handles: Vec<_> = enabled_packs
+            .iter()
+            .map(|pack| scope.spawn(|| pack.scan_static(&ctx)))
+            .collect();
+        let mut scans = Vec::with_capacity(pack_handles.len());
+        for handle in pack_handles {
+            if let Ok(scan) = handle.join() {
+                scans.push(scan);
             }
         }
-        h_comp.join().unwrap_or_default()
+        let core_res = h_core.join().unwrap_or_default();
+        let comp_res = h_comp.join().unwrap_or_default();
+        (core_res, scans, comp_res)
     });
+
+    let mut raw_findings = core_out.findings;
+    for scan in pack_scans {
+        raw_findings.extend(
+            scan.findings
+                .into_iter()
+                .filter(|f| !disabled.contains(f.rule_id.as_str())),
+        );
+        assumptions.allow_attributes += scan.assumptions.allow_attributes;
+        assumptions.unsafe_blocks += scan.assumptions.unsafe_blocks;
+        assumptions.ffi_externs += scan.assumptions.ffi_externs;
+        assumptions.inline_asm += scan.assumptions.inline_asm;
+        for (cap, count) in scan.assumptions.capabilities {
+            if count > 0 {
+                let entry = assumptions.capabilities.entry(cap).or_insert(0);
+                *entry = entry.saturating_add(count);
+            }
+        }
+    }
     raw_findings.extend(companion_findings);
 
     let (project_waivers, mut waiver_file_findings) = load_project_waivers(root);
@@ -265,7 +278,7 @@ pub fn run_check(
     })
 }
 
-/// Runs the staged verification gate and writes `.deslop/receipt.json` if requested.
+/// Runs the staged verification gate and writes `.unsloppy/receipt.json` if requested.
 ///
 /// # Errors
 /// Returns a clear error message if repository configuration fails or writing the receipt fails.
@@ -320,15 +333,31 @@ pub fn run_gate(
             fail_fast: opts.fail_fast,
             config: &config,
         };
-        for pack in &enabled_packs {
-            if opts.fail_fast == FailFastMode::StopOnFailure && failed_already {
-                break;
+        if opts.fail_fast == FailFastMode::RunAll && enabled_packs.len() > 1 {
+            let batches: Vec<Vec<StepResult>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = enabled_packs
+                    .iter()
+                    .map(|pack| scope.spawn(|| pack.run_build_steps(&gate_ctx)))
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            for pack_steps in batches {
+                if pack_steps.iter().any(|s| s.status == Status::Fail) {
+                    failed_already = true;
+                }
+                steps.extend(pack_steps);
             }
-            let pack_steps = pack.run_build_steps(&gate_ctx);
-            if pack_steps.iter().any(|s| s.status == Status::Fail) {
-                failed_already = true;
+        } else {
+            for pack in &enabled_packs {
+                if opts.fail_fast == FailFastMode::StopOnFailure && failed_already {
+                    break;
+                }
+                let pack_steps = pack.run_build_steps(&gate_ctx);
+                if pack_steps.iter().any(|s| s.status == Status::Fail) {
+                    failed_already = true;
+                }
+                steps.extend(pack_steps);
             }
-            steps.extend(pack_steps);
         }
         if !(opts.fail_fast == FailFastMode::StopOnFailure && failed_already)
             && run_companion_gate_steps(
@@ -360,8 +389,15 @@ pub fn run_gate(
 
     let mut toolchain_versions = BTreeMap::new();
     let mut lockfile_hashes = BTreeMap::new();
-    for pack in &enabled_packs {
-        let (tools, locks) = pack.collect_provenance(root);
+    let prov_batches: Vec<(BTreeMap<String, String>, BTreeMap<String, String>)> =
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = enabled_packs
+                .iter()
+                .map(|pack| scope.spawn(|| pack.collect_provenance(root)))
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+    for (tools, locks) in prov_batches {
         toolchain_versions.extend(tools);
         lockfile_hashes.extend(locks);
     }

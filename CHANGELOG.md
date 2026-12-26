@@ -2,6 +2,21 @@
 
 All notable changes to `unsloppy` are documented in this file.
 
+## [0.8.0] - 2026-12-26
+
+### Added
+
+- **Native Twelve-Factor App (`CORE_12F_*`), hardcoded local path, comment, and library-backed UI/WCAG/copy checks (`crates/core-scanner/src/{twelve_factor,ui_rules,rules}/`)**: Added 23 native first-party D0 rules (`CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, 5 Twelve-Factor rules `CORE_12F_HARDCODED_BACKING_URL` / `CORE_12F_COMMITTED_DOTENV` / `CORE_12F_HARDCODED_SERVER_BIND` / `CORE_12F_DAEMONIZE_OR_PIDFILE` / `CORE_12F_LOGFILE_ROUTING`, plus 16 `UI_*` rules backed by `cssparser`, `csscolorparser`, and `scraper` including `UI_MISSING_IMG_ALT`, `UI_UNLABELED_FORM_CONTROL`, `UI_SKIPPED_HEADING_LEVEL`, `UI_POSITIVE_TABINDEX`, and `UI_TRANSITION_ALL`, bringing native D0 rules to 121) with full planted-defect selftests (`124/124`).
+- **IDE & terminal completions via `usage-ide-completions = "0.1"` (`unsloppy completions warp|inshellisense|inshellisense-json|carapace|nushell|warp-workflows`)**: Powered by the standalone published `usage-ide-completions` crate with committed Warp Fig spec (`completions/warp/unsloppy.ts`) and Warp Workflows YAML (`completions/warp/unsloppy-workflows.yaml`).
+- **Docs7 documentation site (`docs/docs.json`, `docs/index.mdx`, and componentized `docs/*.mdx`)**: Added Docs7 configuration (`filterSidebar`, `agentSetup`, 4-tab navigation, redirects) and upgraded all 14 guides to Docs7 MDX components (`<Badge>`, `<Card>`, `<Columns>`, `<CodeGroup>`, `<Note>`, `<Tip>`, `<Warning>`, styled Mermaid diagrams), plus `rmcp 3.17` dependency alignment and `mise.toml` + `mr-boxington` CI caching.
+- **Rich ANSI human terminal output (`crates/core-io/src/style.rs`, `crates/core-receipt/src/{render_human,render_batch,render_opts,render}.rs`)**: Added high-contrast semantic badge pills (`ERROR`/`WARN`/`PASS`/`FAIL`/`SKIP`/`BATCH PLAN`), colorized left-rail rule cards (`╭─`/`│`/`╰─`), inline `` `code` `` highlighting, priority breakdown chips, dual-tone score meters, colorized legend items, and automatic shared-`what` deduplication with compact aligned per-file line grouping (`file : lines 12, 45, 89`).
+- **Resilient uncompilable-code verification gate (`crates/core-runner/src/step_exec.rs`, `crates/pack-rust/src/build_gate/mod.rs`)**: Added structured rustc compiler-error detection and extraction (`is_rust_compile_failure`, `count_rust_compile_errors`), keeping non-compiling checks (`static_audit`, `rust_fmt`, `rust_deny`, `rust_machete`, `rust_deslop_please`, `rust_deslopfy`) running in parallel while short-circuiting downstream compile-dependent steps (`rust_test`, `rust_doc`, `rust_kani`, `rust_semver_checks`) cleanly when compilation fails instead of re-compiling repeatedly.
+- **Fast pure-Rust `PATH` probing & full parallel check/gate execution (`crates/core-io/src/exec.rs`, `crates/core-runner/src/{runner,companion_tokensave,companion_findings,companion_deslop_please}.rs`, `crates/pack-rust/src/{lib,scan/test_mods,build_gate/mod}.rs`)**: Added `binary_exists_on_path` and process-wide `PATH`-keyed `probe_tool` caching, parallelized `scan_core_filtered` + all language packs + external companions + `tokensave` sub-commands + `collect_cfg_test_module_paths` + `collect_provenance`, and split `run_rust_build_steps` into concurrent non-compile and Cargo-compile tracks.
+
+### Changed
+
+- **Independent `unsloppy` identity (`ai/`, `crates/ai-harness/`, `crates/pack-rust/`, `DESIGN.md`, `mise.toml`, `README.md`, `docs/`)**: Renamed all remaining legacy harness/module/task names (`deslop-router` -> `unsloppy-workflow`, `setup-deslop` -> `unsloppy-setup`, `deslop-verifier` -> `unsloppy-auditor`, `deslop-dashboard.html` -> `unsloppy-workbench.html`, `.agents/rules/deslop-guardrails.md` -> `.agents/rules/unsloppy-guardrails.md`, `beautiful_rust.rs` -> `rust_idioms.rs` / `idiom_rules.rs`, `mise.toml` `deslop:*` -> `unsloppy:*`, new geometric `unsloppy` emblem SVG) and clearly documented optional user-installed external CLI companions separately from `unsloppy`'s native engine.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

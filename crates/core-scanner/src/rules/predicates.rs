@@ -228,3 +228,86 @@ pub(super) fn has_cryptic_error_literal(line: &str) -> bool {
     }
     false
 }
+
+const GENERIC_HOME_USERS: &[&str] = &[
+    "you",
+    "user",
+    "username",
+    "yourname",
+    "alice",
+    "bob",
+    "charlie",
+    "dev",
+    "developer",
+    "runner",
+    "ubuntu",
+    "vscode",
+    "codespace",
+    "admin",
+    "root",
+    "guest",
+    "example",
+    "me",
+    "myuser",
+    "foo",
+    "bar",
+    "test",
+    "tester",
+    "ci",
+    "build",
+    "default",
+    "public",
+    "seluser",
+    "sbrs",
+    "appuser",
+    "nonroot",
+    "node",
+    "checker",
+];
+
+/// Returns the first machine-specific hardcoded user home path (`/Users/<user>/`, `/home/<user>/`,
+/// `C:\Users\<user>\`, or `C:/Users/<user>/`) on `line`, ignoring generic documentation placeholders.
+pub(super) fn find_hardcoded_local_path(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    for (needle, sep) in [
+        ("/users/", '/'),
+        ("/home/", '/'),
+        ("c:\\users\\", '\\'),
+        ("c:/users/", '/'),
+    ] {
+        let mut search_from = 0usize;
+        while let Some(rel) = lower[search_from..].find(needle) {
+            let abs = search_from + rel;
+            let user_start = abs + needle.len();
+            let rest = &line[user_start..];
+            let Some(end_idx) = rest.find(sep) else {
+                search_from = user_start;
+                continue;
+            };
+            let username = &rest[..end_idx];
+            if is_personal_home_segment(username) {
+                let prefix = &line[abs..user_start];
+                return Some(format!("{prefix}{username}{sep}"));
+            }
+            search_from = user_start + end_idx;
+        }
+    }
+    None
+}
+
+fn is_personal_home_segment(segment: &str) -> bool {
+    if segment.len() < 2 || segment.len() > 40 {
+        return false;
+    }
+    if !segment
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    {
+        return false;
+    }
+    if segment.chars().all(|c| c == '.') {
+        return false;
+    }
+    let lower = segment.to_ascii_lowercase();
+    !GENERIC_HOME_USERS.contains(&lower.as_str())
+}

@@ -13,7 +13,7 @@ static SYNC_SEQ: AtomicU64 = AtomicU64::new(0);
 #[test]
 fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() {
     let id = SYNC_SEQ.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("deslop-ai-sync-{}-{id}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("unsloppy-ai-sync-{}-{id}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
 
@@ -22,17 +22,17 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     assert!(root.join(".antigravity-plugin/plugin.json").is_file());
     assert!(root.join("plugin.json").is_file());
     assert!(root.join("assets/logo.svg").is_file());
-    assert!(root.join("ui/deslop-dashboard.html").is_file());
+    assert!(root.join("ui/unsloppy-workbench.html").is_file());
     assert!(root.join("mcp_config.json").is_file());
     assert!(root.join("hooks.json").is_file());
     assert!(root.join("scripts/antigravity-hook.sh").is_file());
     assert!(root.join("rules/AGENTS.md").is_file());
     assert!(root.join("rules/rust-guardrails.md").is_file());
     assert!(root.join("rules/go-ts-guardrails.md").is_file());
-    assert!(root.join(".agents/rules/deslop-guardrails.md").is_file());
+    assert!(root.join(".agents/rules/unsloppy-guardrails.md").is_file());
     assert!(root.join(".agents/skills.json").is_file());
     assert!(root.join(".agents/agents.json").is_file());
-    let agy_rule = fs::read_to_string(root.join(".agents/rules/deslop-guardrails.md")).unwrap();
+    let agy_rule = fs::read_to_string(root.join(".agents/rules/unsloppy-guardrails.md")).unwrap();
     assert!(agy_rule.starts_with("---\ntrigger: always_on\n"));
     let rust_rule = fs::read_to_string(root.join("rules/rust-guardrails.md")).unwrap();
     assert!(rust_rule.contains("trigger: glob"));
@@ -41,12 +41,12 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     assert!(root.join(".cursor-plugin/plugin.json").is_file());
     assert!(root.join(".mcp.json").is_file());
     assert!(
-        root.join("skills/deslop-router/agents/openai.yaml")
+        root.join("skills/unsloppy-workflow/agents/openai.yaml")
             .is_file()
     );
     assert!(
         !root
-            .join("skills/setup-deslop/agents/openai.yaml")
+            .join("skills/unsloppy-setup/agents/openai.yaml")
             .is_file()
     );
     assert!(
@@ -60,7 +60,7 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     assert!(root.join("skills/rust-review/SKILL.md").is_file());
     assert!(root.join("skills/rust-port/SKILL.md").is_file());
     assert!(root.join("agents/copy-clarity-reviewer.md").is_file());
-    assert!(root.join("agents/deslop-verifier.md").is_file());
+    assert!(root.join("agents/unsloppy-auditor.md").is_file());
 
     for agent in AGENTS {
         let md = fs::read_to_string(root.join(format!("agents/{}.md", agent.slug))).unwrap();
@@ -102,7 +102,7 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
 
 #[test]
 fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
-    let ui = include_str!("../assets/ai/ui/deslop-dashboard.html");
+    let ui = include_str!("../assets/ai/ui/unsloppy-workbench.html");
     for tool in [
         "unsloppy_doctor",
         "unsloppy_check",
@@ -131,18 +131,18 @@ fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
 }
 
 #[test]
-fn bundled_ai_assets_match_workspace_root_ai_directory() {
+fn bundled_ai_assets_match_workspace_root_ai_directory() -> Result<(), String> {
     let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let workspace_ai = crate_dir.join("../../ai");
     let bundled_ai = crate_dir.join("assets/ai");
     for rel in [
         "principles.md",
         "eval-rubric.md",
-        "ui/deslop-dashboard.html",
+        "ui/unsloppy-workbench.html",
         "agents/copy-clarity-reviewer.md",
-        "agents/deslop-verifier.md",
-        "skills/setup-deslop/SKILL.md",
-        "skills/deslop-router/SKILL.md",
+        "agents/unsloppy-auditor.md",
+        "skills/unsloppy-setup/SKILL.md",
+        "skills/unsloppy-workflow/SKILL.md",
         "skills/formal-verification/SKILL.md",
         "skills/deletion-first-audit/SKILL.md",
         "skills/comment-and-prose-hygiene/SKILL.md",
@@ -152,21 +152,20 @@ fn bundled_ai_assets_match_workspace_root_ai_directory() {
         "skills/rust-review/SKILL.md",
         "skills/rust-port/SKILL.md",
     ] {
-        let copy = fs::read_to_string(bundled_ai.join(rel));
-        assert!(copy.is_ok(), "missing bundled assets/ai/{rel}: {copy:?}");
-        let copy_text = copy.unwrap_or_default();
-        assert!(
-            !copy_text.is_empty(),
-            "bundled assets/ai/{rel} must not be empty"
-        );
+        let copy_text = fs::read_to_string(bundled_ai.join(rel))
+            .map_err(|err| format!("missing bundled assets/ai/{rel}: {err}"))?;
+        if copy_text.is_empty() {
+            return Err(format!("bundled assets/ai/{rel} must not be empty"));
+        }
         if workspace_ai.is_dir() {
-            let src = fs::read_to_string(workspace_ai.join(rel));
-            assert!(src.is_ok(), "missing workspace ai/{rel}: {src:?}");
-            assert_eq!(
-                copy_text,
-                src.unwrap_or_default(),
-                "crates/ai-harness/assets/ai/{rel} drifted from repo-root ai/{rel}; sync with `cp -R ai crates/ai-harness/assets/`"
-            );
+            let src_text = fs::read_to_string(workspace_ai.join(rel))
+                .map_err(|err| format!("missing workspace ai/{rel}: {err}"))?;
+            if copy_text != src_text {
+                return Err(format!(
+                    "crates/ai-harness/assets/ai/{rel} drifted from repo-root ai/{rel}; sync with `cp -R ai crates/ai-harness/assets/`"
+                ));
+            }
         }
     }
+    Ok(())
 }

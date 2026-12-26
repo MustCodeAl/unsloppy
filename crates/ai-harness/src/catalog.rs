@@ -6,8 +6,9 @@ pub const PRINCIPLES_MD: &str = include_str!("../assets/ai/principles.md");
 /// Blinded A/B evaluation rubric.
 pub const EVAL_RUBRIC_MD: &str = include_str!("../assets/ai/eval-rubric.md");
 
-/// Interactive HTML dashboard UI for the Google Antigravity plugin.
-pub const ANTIGRAVITY_DASHBOARD_HTML: &str = include_str!("../assets/ai/ui/deslop-dashboard.html");
+/// Interactive HTML workbench UI for the Google Antigravity plugin.
+pub const ANTIGRAVITY_DASHBOARD_HTML: &str =
+    include_str!("../assets/ai/ui/unsloppy-workbench.html");
 
 /// Embedded skill asset emitted into all supported agent harnesses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,14 +33,14 @@ pub struct AgentAsset {
 /// Canonical skill list synced across Antigravity, Claude Code, Codex, and Cursor.
 pub const SKILLS: &[SkillAsset] = &[
     SkillAsset {
-        slug: "setup-deslop",
+        slug: "unsloppy-setup",
         disable_model_invocation: false,
-        markdown: include_str!("../assets/ai/skills/setup-deslop/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/unsloppy-setup/SKILL.md"),
     },
     SkillAsset {
-        slug: "deslop-router",
+        slug: "unsloppy-workflow",
         disable_model_invocation: true,
-        markdown: include_str!("../assets/ai/skills/deslop-router/SKILL.md"),
+        markdown: include_str!("../assets/ai/skills/unsloppy-workflow/SKILL.md"),
     },
     SkillAsset {
         slug: "formal-verification",
@@ -90,7 +91,7 @@ pub const AGENTS: &[AgentAsset] = &[
         markdown: include_str!("../assets/ai/agents/copy-clarity-reviewer.md"),
     },
     AgentAsset {
-        slug: "deslop-verifier",
-        markdown: include_str!("../assets/ai/agents/deslop-verifier.md"),
+        slug: "unsloppy-auditor",
+        markdown: include_str!("../assets/ai/agents/unsloppy-auditor.md"),
     },
 ];

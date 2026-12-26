@@ -122,9 +122,9 @@ fn build_expected_files() -> BTreeMap<String, String> {
         agy_manifest.clone(),
     );
     map.insert("plugin.json".to_string(), agy_manifest);
-    map.insert("assets/logo.svg".to_string(), DESLOP_LOGO_SVG.to_string());
+    map.insert("assets/logo.svg".to_string(), UNSLOPPY_LOGO_SVG.to_string());
     map.insert(
-        "ui/deslop-dashboard.html".to_string(),
+        "ui/unsloppy-workbench.html".to_string(),
         ANTIGRAVITY_DASHBOARD_HTML.to_string(),
     );
     map.insert("mcp_config.json".to_string(), render_mcp_manifest());
@@ -146,7 +146,7 @@ fn build_expected_files() -> BTreeMap<String, String> {
         ANTIGRAVITY_GO_TS_RULE.to_string(),
     );
     map.insert(
-        ".agents/rules/deslop-guardrails.md".to_string(),
+        ".agents/rules/unsloppy-guardrails.md".to_string(),
         ANTIGRAVITY_GUARDRAILS_RULE.to_string(),
     );
     map.insert(
@@ -192,11 +192,11 @@ fn build_expected_files() -> BTreeMap<String, String> {
     }
 
     map.insert(
-        "skills/deslop-router/references/principles.md".to_string(),
+        "skills/unsloppy-workflow/references/principles.md".to_string(),
         PRINCIPLES_MD.to_string(),
     );
     map.insert(
-        "skills/deslop-router/references/eval-rubric.md".to_string(),
+        "skills/unsloppy-workflow/references/eval-rubric.md".to_string(),
         EVAL_RUBRIC_MD.to_string(),
     );
 
@@ -353,7 +353,7 @@ fn common_manifest_fields() -> Map<String, Value> {
     m.insert("version".to_string(), json!(env!("CARGO_PKG_VERSION")));
     m.insert(
         "description".to_string(),
-        json!("Lean static checks, BeautifulRust + API guidelines, multi-language companion orchestration, and honest verification receipts for Rust, Go, and TypeScript."),
+        json!("Fast multi-language static verification, workspace layering, optional external companion orchestration, and honest receipts for Rust, Go, and TypeScript."),
     );
     m.insert("license".to_string(), json!("MIT"));
     m.insert(
@@ -372,10 +372,10 @@ fn common_manifest_fields() -> Map<String, Value> {
     m
 }
 
-const DESLOP_LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
-  <rect x="12" y="12" width="104" height="104" rx="24" fill="#1E293B"/>
-  <rect x="14" y="14" width="100" height="100" rx="22" stroke="#38BDF8" stroke-width="4"/>
-  <path d="M40 66L56 82L90 46" stroke="#34D399" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+const UNSLOPPY_LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <rect x="8" y="8" width="112" height="112" rx="18" fill="#111214" stroke="#0EA5E9" stroke-width="4"/>
+  <path d="M36 38V70C36 84 48 92 64 92C80 92 92 84 92 70V38" stroke="#E2E8F0" stroke-width="10" stroke-linecap="round"/>
+  <path d="M48 64L60 76L84 48" stroke="#22C55E" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
 "##;
 
@@ -393,7 +393,7 @@ if ! command -v unsloppy >/dev/null 2>&1; then
 fi
 case "$MODE" in
   session-start|SessionStart)
-    if [ -f ".unsloppy/crate-context.md" ] || [ -f ".deslop/crate-context.md" ]; then
+    if [ -f ".unsloppy/crate-context.md" ]; then
       printf '{"injectSteps":[{"userMessage":"unsloppy workspace context is ready at .unsloppy/crate-context.md. Prefer unsloppy_check/unsloppy_dsm MCP tools and keep parallel subagents read-only for receipts."}]}\n'
     else
       printf '{}\n'
@@ -423,7 +423,7 @@ const ANTIGRAVITY_PLUGIN_AGENTS_RULE: &str = "\
 2. **Verify after every edit**: Run `unsloppy check --changed --strict` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
 3. **Require honest build receipts**: Before concluding a task, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` (or `unsloppy_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
 4. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
-5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, or delegate to `deslop-verifier`). Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once in the orchestrator after worker edits land.
+5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, or delegate to `unsloppy-auditor`). Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once in the orchestrator after worker edits land.
 6. **Fast multi-worktree Rust builds**: In parallel Rust worktrees or swarms, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
 7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` receipt.
 ";
@@ -432,7 +432,7 @@ const ANTIGRAVITY_RUST_RULE: &str = "\
 ---
 trigger: glob
 globs: \"**/*.rs, **/Cargo.toml\"
-description: Enforce unsloppy Rust soundness, BeautifulRust + API guidelines, workspace layering, crate-context lookup, and zero-slop conventions.
+description: Enforce unsloppy Rust soundness, API ergonomics, workspace layering, crate-context lookup, and clean error handling.
 ---
 
 # Rust Guardrails (`unsloppy`)
@@ -468,7 +468,7 @@ description: \"Enforce unsloppy verification honesty, fast static checks, swarm/
 1. **Explore via `tokensave` when available**: Before scanning directories with repeated grep/glob/file reads, prefer `tokensave_context`, `tokensave_search`, `tokensave_callers`, and `tokensave_impact` over MCP to keep context tight and accurate.
 2. **Verify after every edit**: Run `unsloppy check --changed --strict` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
 3. **Require honest build receipts**: Before concluding a task, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` (or `unsloppy_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
-4. **Subagent, swarm & workflow coordination**: Parallel subagents and swarm workers should use read-only MCP checks (`unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`) or delegate to `deslop-verifier`; run the final `unsloppy gate --receipt` once in the orchestrator after edits merge.
+4. **Subagent, swarm & workflow coordination**: Parallel subagents and swarm workers should use read-only MCP checks (`unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`) or delegate to `unsloppy-auditor`; run the final `unsloppy gate --receipt` once in the orchestrator after edits merge.
 5. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
 6. **Fast Rust builds across worktrees**: In multi-worktree or swarm Rust sessions, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
 7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed for UI, copy, accessibility, or comment tasks alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` verification receipt.

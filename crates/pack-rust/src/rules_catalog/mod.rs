@@ -1,17 +1,17 @@
 //! Canonical catalog of all 54 Rust static D0 rules with self-explanatory descriptions.
 
-mod beautiful_rust;
+mod idiom_rules;
 mod probes;
 pub use probes::RUST_PROBES;
 
 use core_contract::types::{Finding, Lang, Layer, RuleSpec, Severity};
 use core_scanner::walker::ScannedFile;
 
-use beautiful_rust::{BEAUTIFUL_RUST_RULES, concat_arrays};
+use idiom_rules::{IDIOM_RULES, concat_arrays};
 
-const ALL_RUST_RULES: [RuleSpec; 54] = concat_arrays(&BASE_RUST_RULES, &BEAUTIFUL_RUST_RULES);
+const ALL_RUST_RULES: [RuleSpec; 54] = concat_arrays(&BASE_RUST_RULES, &IDIOM_RULES);
 
-/// All 54 Rust D0 rules (49 source rules including BeautifulRust & API Guidelines checks + 5 `Cargo.toml` manifest rules).
+/// All 54 Rust D0 rules (49 native source AST/lexical rules + 5 `Cargo.toml` manifest rules).
 pub const RUST_RULES: &[RuleSpec] = &ALL_RUST_RULES;
 
 const BASE_RUST_RULES: [RuleSpec; 39] = [

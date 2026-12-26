@@ -1,4 +1,4 @@
-//! Flagship Rust verification pack: 47 fast D0 static rules (including BeautifulRust checks), lockfile/timing analysis, D1 build gate, doctor, and init.
+//! Flagship Rust verification pack: 54 native D0 static rules, lockfile/timing analysis, D1 build gate, doctor, and init.
 
 mod ast;
 pub mod build_gate;
@@ -63,23 +63,12 @@ impl LanguagePack for RustPack {
         &self,
         root: &Path,
     ) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
-        let mut tools = BTreeMap::new();
-        if let Some(rustc) = probe_tool("rustc", "--version", root) {
-            tools.insert("rustc".to_string(), rustc);
-        }
-        if let Some(cargo) = probe_tool("cargo", "--version", root) {
-            tools.insert("cargo".to_string(), cargo);
-        }
-        if let Some(deslop_please) = probe_tool("deslop-please", "--version", root) {
-            tools.insert("deslop-please".to_string(), deslop_please);
-        }
-        if let Some(deslopfy) = probe_tool("cargo-deslopfy", "--version", root) {
-            tools.insert("cargo-deslopfy".to_string(), deslopfy);
-        }
-        if let Some(mbx) = probe_tool("mbx", "--version", root) {
-            tools.insert("mbx".to_string(), mbx);
-        }
-        for extra in [
+        const PROBE_TOOLS: &[&str] = &[
+            "rustc",
+            "cargo",
+            "deslop-please",
+            "cargo-deslopfy",
+            "mbx",
             "cargo-audit",
             "cargo-geiger",
             "cargo-llvm-cov",
@@ -88,11 +77,22 @@ impl LanguagePack for RustPack {
             "cargo-anneal",
             "cargo-hakari",
             "cargo-vet",
-        ] {
-            if let Some(ver) = probe_tool(extra, "--version", root) {
-                tools.insert(extra.to_string(), ver);
+        ];
+        let tools: BTreeMap<String, String> = std::thread::scope(|scope| {
+            let handles: Vec<_> = PROBE_TOOLS
+                .iter()
+                .map(|&name| {
+                    scope.spawn(move || probe_tool(name, "--version", root).map(|v| (name, v)))
+                })
+                .collect();
+            let mut map = BTreeMap::new();
+            for handle in handles {
+                if let Ok(Some((name, ver))) = handle.join() {
+                    map.insert(name.to_string(), ver);
+                }
             }
-        }
+            map
+        });
         let mut locks = BTreeMap::new();
         for sub in WorkspaceRoots::discover_on_disk(root).rust_roots() {
             let lock_path = if sub.is_empty() {

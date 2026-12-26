@@ -330,6 +330,6 @@ pub(crate) const fn convert_selftest(args: SelftestArgs) -> Command {
 
 pub(crate) const fn convert_completions(args: CompletionsArgs) -> Command {
     Command::Completions {
-        shell: args.shell.into_shell(),
+        target: args.shell.into_target(),
     }
 }

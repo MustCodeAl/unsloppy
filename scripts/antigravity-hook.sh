@@ -12,7 +12,7 @@ if ! command -v unsloppy >/dev/null 2>&1; then
 fi
 case "$MODE" in
   session-start|SessionStart)
-    if [ -f ".unsloppy/crate-context.md" ] || [ -f ".deslop/crate-context.md" ]; then
+    if [ -f ".unsloppy/crate-context.md" ]; then
       printf '{"injectSteps":[{"userMessage":"unsloppy workspace context is ready at .unsloppy/crate-context.md. Prefer unsloppy_check/unsloppy_dsm MCP tools and keep parallel subagents read-only for receipts."}]}\n'
     else
       printf '{}\n'

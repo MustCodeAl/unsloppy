@@ -21,11 +21,11 @@ use std::path::PathBuf;
 
 use core_contract::types::{OutputFormat, Phase, StrictMode};
 use core_runner::runner::{ApplyMode, ScanScope};
-use usage_rs::complete::Shell;
 use usage_rs::{Args, Cli, Error as UsageError, Subcommands};
 
 use self::args_check::{CheckFormatGroup, CheckTriageArgs, convert_check_triage};
 use self::args_config::UnsloppySettings;
+pub(crate) use self::args_enums::CompletionTarget;
 use self::args_enums::{ColorArg, LangArg, OutputFormatArg};
 use self::args_gate::{GateArgs, convert_gate};
 use self::args_lifecycle::{
@@ -47,8 +47,8 @@ pub(crate) use self::args_types::{Command, CrateContextMode, PlanScriptConfig};
 #[usage(
     bin = "unsloppy",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Layered code-slop, architecture, security, and verification-honesty harness",
-    long_about = "Catches AI-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop-please (v0.3.0+), cargo-deslopfy (v0.5.0+), anti-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server.",
+    about = "Fast multi-language static verification, architectural layering, and honest receipt engine",
+    long_about = "Catches soundness bugs, error-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop-please, cargo-deslopfy, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.",
     config = UnsloppySettings,
     unknown_flags = "error",
     args_override_self = false,
@@ -132,7 +132,7 @@ pub(crate) enum CliCommand {
     /// Sync multi-agent harnesses, inspect offline crate APIs, build copy-review packets, or install hooks.
     #[usage(help_heading = "Agent & CLI")]
     Ai(AiArgs),
-    /// Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations.
+    /// Run the `rmcp 3.17` stdio MCP server or print/check/install client registrations.
     #[usage(help_heading = "Agent & CLI")]
     Mcp(McpArgs),
     /// Generate shell completion scripts via `usage-rs`.
@@ -225,10 +225,15 @@ pub(crate) fn usage_spec_kdl() -> String {
     UnsloppyCli::to_kdl()
 }
 
-/// Generates a shell completion script for `shell` via `usage-rs`.
+/// Generates a shell completion script or IDE-style completion spec (`usage-ide-completions`) for `target`.
 #[must_use]
-pub(crate) fn completion_script(shell: Shell) -> String {
-    UnsloppyCli::completion_script(shell)
+pub(crate) fn completion_script(target: CompletionTarget) -> String {
+    match target {
+        CompletionTarget::Shell(shell) => UnsloppyCli::completion_script(shell),
+        CompletionTarget::Ide(ide_target) => {
+            usage_ide_completions::render(UnsloppyCli::spec(), ide_target)
+        }
+    }
 }
 
 /// Dynamically renders help pages for the root command and every visible subcommand directly from

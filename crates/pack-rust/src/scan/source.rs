@@ -27,10 +27,10 @@ use super::test_mods::{
 };
 use crate::ast::api_guidelines::collect_api_guidelines_findings;
 use crate::ast::async_rules::collect_async_findings;
-use crate::ast::beautiful_rust::{TargetKind, collect_beautiful_rust_findings};
 use crate::ast::regex_cache::collect_uncached_regex_findings;
 use crate::ast::regions::strip_rust_with_parsed_ast;
 use crate::ast::rules::collect_ast_signature_findings;
+use crate::ast::rust_idioms::{TargetKind, collect_rust_idiom_findings};
 use crate::ast::utf8_slice::collect_utf8_byte_slice_findings;
 use crate::rules_catalog::make_finding;
 use crate::strip::{StrippedLine, has_macro_call, has_method_call};
@@ -168,7 +168,7 @@ fn scan_single_rust_file(
             } else {
                 TargetKind::Other
             };
-            collect_beautiful_rust_findings(
+            collect_rust_idiom_findings(
                 file,
                 &raw_lines,
                 &stripped,

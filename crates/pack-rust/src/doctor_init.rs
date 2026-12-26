@@ -1,4 +1,4 @@
-//! Environment diagnostics (`deslop doctor`) and dry-run-first starter setup (`deslop init`) for Rust.
+//! Environment diagnostics (`unsloppy doctor`) and dry-run-first starter setup (`unsloppy init`) for Rust.
 
 use std::path::Path;
 
@@ -146,7 +146,7 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
         let h_mbx = scope.spawn(|| check_mbx_integration(root));
         let h_wrapper = scope.spawn(|| check_rustc_wrapper_conflict(root));
         let h_worktree = scope.spawn(|| check_worktree_and_build_cache(root));
-        let h_lints = scope.spawn(|| probe_beautifulrust_lints(root));
+        let h_lints = scope.spawn(|| probe_workspace_lints(root));
 
         for handle in [
             h_rustc,
@@ -205,7 +205,7 @@ pub fn plan_rust_init(root: &Path) -> Vec<InitAction> {
     let candidates = [
         (
             "clippy.toml",
-            "BeautifulRust clippy.toml: enforces zero raw boolean parameters while permitting unwrap/expect/panic/dbg/print inside unit tests.",
+            "Strict clippy.toml: flags raw boolean parameters while permitting unwrap/expect/panic/dbg/print inside unit tests.",
             "max-fn-params-bools = 0\nallow-unwrap-in-tests = true\nallow-expect-in-tests = true\nallow-panic-in-tests = true\nallow-dbg-in-tests = true\nallow-print-in-tests = true\n",
             InitExecutable::Regular,
         ),
@@ -254,11 +254,11 @@ pub fn plan_rust_init(root: &Path) -> Vec<InitAction> {
         .collect()
 }
 
-fn probe_beautifulrust_lints(root: &Path) -> DoctorCheck {
+fn probe_workspace_lints(root: &Path) -> DoctorCheck {
     let manifest_path = root.join("Cargo.toml");
     let Ok(text) = std::fs::read_to_string(&manifest_path) else {
         return DoctorCheck {
-            name: "beautifulrust-lints".to_string(),
+            name: "workspace-lints".to_string(),
             level: ProbeLevel::Healthy,
             observation: "no root Cargo.toml".to_string(),
             action: String::new(),
@@ -267,17 +267,19 @@ fn probe_beautifulrust_lints(root: &Path) -> DoctorCheck {
     let has_lints = text.contains("[lints.") || text.contains("[workspace.lints.");
     if has_lints {
         DoctorCheck {
-            name: "beautifulrust-lints".to_string(),
+            name: "workspace-lints".to_string(),
             level: ProbeLevel::Healthy,
             observation: "Cargo.toml defines [lints] / [workspace.lints]".to_string(),
             action: String::new(),
         }
     } else {
         DoctorCheck {
-            name: "beautifulrust-lints".to_string(),
+            name: "workspace-lints".to_string(),
             level: ProbeLevel::Degraded,
             observation: "Cargo.toml has no [lints] or [workspace.lints] table".to_string(),
-            action: "Run `unsloppy init --apply` and paste `.unsloppy/rust-lints.toml` (BeautifulRust lints/lints.toml) into Cargo.toml.".to_string(),
+            action:
+                "Run `unsloppy init --apply` and paste `.unsloppy/rust-lints.toml` into Cargo.toml."
+                    .to_string(),
         }
     }
 }
@@ -386,7 +388,7 @@ fn probe_optional(cmd: &str, arg: &str, root: &Path, install: &str) -> DoctorChe
 }
 
 const STARTER_RUST_LINTS_TOML: &str = "\
-# BeautifulRust idiomatic lints starter (https://github.com/morganlinton/BeautifulRust)
+# unsloppy strict Rust lints starter
 # Paste [lints.*] or [workspace.lints.*] into Cargo.toml (requires rust-version >= 1.81)
 [workspace.lints.rust]
 unsafe_code = \"forbid\"

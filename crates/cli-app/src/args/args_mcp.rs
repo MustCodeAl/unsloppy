@@ -98,7 +98,7 @@ pub(crate) enum TaintPolicy {
 /// Whether `unsloppy mcp print` also includes a companion `tokensave` MCP server block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpTokensaveMode {
-    DeslopOnly,
+    UnsloppyOnly,
     WithTokensave,
 }
 
@@ -174,7 +174,7 @@ pub(crate) struct McpArgs {
 /// Subcommands under `unsloppy mcp`.
 #[derive(Debug, Subcommands)]
 pub(crate) enum McpSubcommand {
-    /// Run the `rmcp 3.14` stdio MCP server.
+    /// Run the `rmcp 3.17` stdio MCP server.
     Serve,
     /// Print ready-to-paste MCP client configuration snippets.
     Print(McpPrintArgs),
@@ -233,7 +233,7 @@ pub(crate) const fn convert_mcp_args(args: McpArgs) -> McpAction {
             tokensave: if p.with_tokensave {
                 McpTokensaveMode::WithTokensave
             } else {
-                McpTokensaveMode::DeslopOnly
+                McpTokensaveMode::UnsloppyOnly
             },
         },
         Some(McpSubcommand::Status(s)) => McpAction::Status {

@@ -1,9 +1,11 @@
 //! Bounded subprocess execution with simultaneous dual-pipe draining and timeouts.
 
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use wait_timeout::ChildExt;
@@ -187,10 +189,99 @@ fn extract_probe_line(output: &CommandOutput) -> Option<String> {
     Some(sanitize_terminal_text(&first_line))
 }
 
-/// Checks whether an external binary is discoverable on `PATH` in `cwd`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ProbeScope {
+    Workspace,
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ProbeCacheKey {
+    program: String,
+    version_arg: String,
+    cwd: PathBuf,
+    scope: ProbeScope,
+    path_env: Option<OsString>,
+}
+
+static PROBE_CACHE: OnceLock<Mutex<HashMap<ProbeCacheKey, Option<String>>>> = OnceLock::new();
+
+fn probe_cache() -> &'static Mutex<HashMap<ProbeCacheKey, Option<String>>> {
+    PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// Fast pure-Rust `PATH` (and `$CARGO_HOME/bin`) executable check that avoids spawning
+/// failing subprocesses (or slow `cargo` shims) for uninstalled optional tools.
+#[must_use]
+pub fn binary_exists_on_path(program: &str) -> bool {
+    let candidate = Path::new(program);
+    if candidate.is_absolute() || program.contains(std::path::MAIN_SEPARATOR) {
+        return is_executable_file(candidate);
+    }
+    let exts: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for ext in exts {
+                let p = if ext.is_empty() {
+                    dir.join(program)
+                } else {
+                    dir.join(format!("{program}{ext}"))
+                };
+                if is_executable_file(&p) {
+                    return true;
+                }
+            }
+        }
+    }
+    if program.starts_with("cargo-") {
+        let cargo_bin = std::env::var_os("CARGO_HOME")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .or_else(|| std::env::var_os("USERPROFILE"))
+                    .map(|h| PathBuf::from(h).join(".cargo"))
+            })
+            .map(|home| home.join("bin"));
+        if let Some(bin_dir) = cargo_bin {
+            for ext in exts {
+                let p = if ext.is_empty() {
+                    bin_dir.join(program)
+                } else {
+                    bin_dir.join(format!("{program}{ext}"))
+                };
+                if is_executable_file(&p) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Checks whether an external binary is discoverable on `PATH` in `cwd` (cached in-process per `PATH`).
 #[must_use]
 pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String> {
-    probe_tool_inner(program, version_arg, cwd, &[])
+    probe_tool_cached(program, version_arg, cwd, ProbeScope::Workspace)
 }
 
 /// Probes an external binary against the **system** default toolchain by removing
@@ -198,14 +289,45 @@ pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String
 /// overrides so `unsloppy doctor` inspects system-installed tools instead of an isolated pinned toolchain.
 #[must_use]
 pub fn probe_system_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String> {
-    let probe_dir = std::env::temp_dir();
-    let dir = if probe_dir.is_dir() {
-        probe_dir.as_path()
-    } else {
-        cwd
+    probe_tool_cached(program, version_arg, cwd, ProbeScope::System)
+}
+
+fn probe_tool_cached(
+    program: &str,
+    version_arg: &str,
+    cwd: &Path,
+    scope: ProbeScope,
+) -> Option<String> {
+    let key = ProbeCacheKey {
+        program: program.to_string(),
+        version_arg: version_arg.to_string(),
+        cwd: cwd.to_path_buf(),
+        scope,
+        path_env: std::env::var_os("PATH"),
     };
-    probe_tool_inner(program, version_arg, dir, SYSTEM_TOOLCHAIN_REMOVE_ENVS)
-        .or_else(|| probe_tool_inner(program, version_arg, cwd, SYSTEM_TOOLCHAIN_REMOVE_ENVS))
+    if let Ok(guard) = probe_cache().lock()
+        && let Some(hit) = guard.get(&key)
+    {
+        return hit.clone();
+    }
+    let result = match scope {
+        ProbeScope::System => {
+            let probe_dir = std::env::temp_dir();
+            let dir = if probe_dir.is_dir() {
+                probe_dir.as_path()
+            } else {
+                cwd
+            };
+            probe_tool_inner(program, version_arg, dir, SYSTEM_TOOLCHAIN_REMOVE_ENVS).or_else(
+                || probe_tool_inner(program, version_arg, cwd, SYSTEM_TOOLCHAIN_REMOVE_ENVS),
+            )
+        }
+        ProbeScope::Workspace => probe_tool_inner(program, version_arg, cwd, &[]),
+    };
+    if let Ok(mut guard) = probe_cache().lock() {
+        guard.insert(key, result.clone());
+    }
+    result
 }
 
 fn probe_tool_inner(
@@ -214,6 +336,9 @@ fn probe_tool_inner(
     cwd: &Path,
     remove_envs: &[&str],
 ) -> Option<String> {
+    if !binary_exists_on_path(program) {
+        return None;
+    }
     if let Ok(output) = run_command_inner(program, &[version_arg], &[], remove_envs, cwd, 4_000)
         && let Some(line) = extract_probe_line(&output)
     {
@@ -233,4 +358,26 @@ fn probe_tool_inner(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{binary_exists_on_path, probe_tool};
+
+    #[test]
+    fn nonexistent_binary_short_circuits_without_false_positive() {
+        assert!(!binary_exists_on_path(
+            "unsloppy_definitely_missing_binary_9f8e7d"
+        ));
+        assert!(
+            probe_tool(
+                "unsloppy_definitely_missing_binary_9f8e7d",
+                "--version",
+                Path::new("."),
+            )
+            .is_none()
+        );
+    }
 }

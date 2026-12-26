@@ -11,8 +11,8 @@ use core_receipt::render_opts::{RenderOptions, Verbosity};
 use core_runner::pack::FailFastMode;
 use core_runner::runner::{ApplyMode, ScanScope};
 use core_runner::selftest::SelftestKeepMode;
-use usage_rs::complete::Shell;
 
+use super::args_enums::CompletionTarget;
 use super::args_manage::InstallMethodArg;
 use super::args_mcp::{CliOutput, McpAction, TaintPolicy};
 
@@ -189,8 +189,8 @@ pub(crate) enum Command {
     },
     /// Run or configure the stdio JSON-RPC 2.0 MCP server (`deslop mcp`).
     Mcp(McpAction),
-    /// Generate shell completion scripts via `usage-rs` (`deslop completions <shell>`).
-    Completions { shell: Shell },
+    /// Generate shell completion scripts or Warp/Fig TypeScript specs (`unsloppy completions <shell>`).
+    Completions { target: CompletionTarget },
     /// Print the portable Usage KDL CLI specification (`deslop spec`).
     Spec,
 }

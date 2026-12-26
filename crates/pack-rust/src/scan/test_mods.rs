@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use core_ratchet::reason::validate_reason;
 use core_scanner::rules::extract_reason_attr;
 use core_scanner::walker::{ScannedFile, read_file_text};
+use rayon::prelude::*;
 
 use crate::strip::{StrippedLine, has_method_call, has_word};
 
@@ -12,51 +13,56 @@ use crate::strip::{StrippedLine, has_method_call, has_word};
 /// out-of-line `#[cfg(test)] mod <name>;` declarations across `rust_files`.
 #[must_use]
 pub(crate) fn collect_cfg_test_module_paths(rust_files: &[&ScannedFile]) -> BTreeSet<String> {
-    let mut test_paths = BTreeSet::new();
-    for file in rust_files {
-        let Some(raw) = read_file_text(file) else {
-            continue;
-        };
-        if !raw.contains("cfg(") || !raw.contains("mod ") {
-            continue;
-        }
-        let lines: Vec<&str> = raw.lines().collect();
-        let file_stem = file
-            .abs_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        let rel_parent = file.rel_path.rsplit_once('/').map_or("", |(d, _)| d);
-        let is_crate_root = matches!(file_stem, "lib" | "main" | "mod")
-            || file.rel_path.contains("/src/bin/")
-            || file.rel_path.starts_with("src/bin/")
-            || lines.iter().any(|l| l.contains("fn main("));
-        let rel_base = if is_crate_root {
-            rel_parent.to_string()
-        } else if rel_parent.is_empty() {
-            file_stem.to_string()
-        } else {
-            format!("{rel_parent}/{file_stem}")
-        };
-
-        for (idx, raw_line) in lines.iter().enumerate() {
-            let trimmed = raw_line.trim();
-            let Some(mod_name) = parse_out_of_line_mod_name(trimmed) else {
-                continue;
+    rust_files
+        .par_iter()
+        .fold(BTreeSet::new, |mut test_paths, file| {
+            let Some(raw) = read_file_text(file) else {
+                return test_paths;
             };
-            if !has_preceding_cfg_test_attr(&lines, idx) {
-                continue;
+            if !raw.contains("cfg(") || !raw.contains("mod ") {
+                return test_paths;
             }
-            if let Some(explicit_path) = extract_preceding_path_attr(&lines, idx) {
-                let target = join_rel(rel_parent, &explicit_path);
-                test_paths.insert(target);
+            let lines: Vec<&str> = raw.lines().collect();
+            let file_stem = file
+                .abs_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let rel_parent = file.rel_path.rsplit_once('/').map_or("", |(d, _)| d);
+            let is_crate_root = matches!(file_stem, "lib" | "main" | "mod")
+                || file.rel_path.contains("/src/bin/")
+                || file.rel_path.starts_with("src/bin/")
+                || lines.iter().any(|l| l.contains("fn main("));
+            let rel_base = if is_crate_root {
+                rel_parent.to_string()
+            } else if rel_parent.is_empty() {
+                file_stem.to_string()
             } else {
-                test_paths.insert(join_rel(&rel_base, &format!("{mod_name}.rs")));
-                test_paths.insert(join_rel(&rel_base, &format!("{mod_name}/")));
+                format!("{rel_parent}/{file_stem}")
+            };
+
+            for (idx, raw_line) in lines.iter().enumerate() {
+                let trimmed = raw_line.trim();
+                let Some(mod_name) = parse_out_of_line_mod_name(trimmed) else {
+                    continue;
+                };
+                if !has_preceding_cfg_test_attr(&lines, idx) {
+                    continue;
+                }
+                if let Some(explicit_path) = extract_preceding_path_attr(&lines, idx) {
+                    let target = join_rel(rel_parent, &explicit_path);
+                    test_paths.insert(target);
+                } else {
+                    test_paths.insert(join_rel(&rel_base, &format!("{mod_name}.rs")));
+                    test_paths.insert(join_rel(&rel_base, &format!("{mod_name}/")));
+                }
             }
-        }
-    }
-    test_paths
+            test_paths
+        })
+        .reduce(BTreeSet::new, |mut acc, next| {
+            acc.extend(next);
+            acc
+        })
 }
 
 /// Returns `true` when `rel_path` is a child file of an out-of-line `#[cfg(test)] mod ...;`

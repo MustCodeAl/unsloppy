@@ -1,12 +1,12 @@
-//! Ingests structured findings from installed companion tools (`cargo deslopfy`, `deslop-please`,
-//! `tokensave`, and `anti-slop`) into `deslop`'s unified `Vec<Finding>` pipeline.
+//! Optional external companion ingestion (`cargo-deslopfy`, `deslop-please`,
+//! `tokensave`, and `anti-slop`) into `unsloppy`'s unified `Vec<Finding>` pipeline.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use core_contract::config::env_flag_with_legacy;
 use core_contract::types::{Finding, Lang, Layer, RepoConfig, Severity};
-use core_io::run_command_bounded;
+use core_io::{binary_exists_on_path, run_command_bounded};
 use serde_json::Value;
 
 use crate::companion_antislop::collect_antislop_findings;
@@ -133,6 +133,9 @@ pub(crate) fn collect_deslopfy_findings(
     {
         return Vec::new();
     }
+    if !binary_exists_on_path("cargo-deslopfy") {
+        return Vec::new();
+    }
     let mut args = vec!["deslopfy", "--format", "json"];
     if changed_files.is_some()
         && run_command_bounded("git", &["rev-parse", "--verify", "HEAD"], root, 2_000)
@@ -140,8 +143,7 @@ pub(crate) fn collect_deslopfy_findings(
     {
         args.extend(["--changed-since", "HEAD"]);
     }
-    let outcome = run_command_bounded("cargo-deslopfy", &args, root, DESLOPFY_TIMEOUT_MS)
-        .or_else(|_| run_command_bounded("cargo", &args, root, DESLOPFY_TIMEOUT_MS));
+    let outcome = run_command_bounded("cargo-deslopfy", &args, root, DESLOPFY_TIMEOUT_MS);
     let Ok(out) = outcome else {
         return Vec::new();
     };

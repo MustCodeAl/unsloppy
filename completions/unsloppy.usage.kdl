@@ -1,8 +1,8 @@
 name unsloppy
 bin unsloppy
-version "0.7.0"
-about "Layered code-slop, architecture, security, and verification-honesty harness"
-long_about "Catches AI-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop-please (v0.3.0+), cargo-deslopfy (v0.5.0+), anti-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server."
+version "0.8.0"
+about "Fast multi-language static verification, architectural layering, and honest receipt engine"
+long_about "Catches soundness bugs, error-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop-please, cargo-deslopfy, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
 unknown_flags error
 args_override_self #false
 flagset check-triage-args {
@@ -782,9 +782,9 @@ cmd ai help_heading="Agent & CLI" help="Sync multi-agent harnesses, inspect offl
         complete cwd type=dir
     }
 }
-cmd mcp help_heading="Agent & CLI" help="Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations." args_override_self=#false {
+cmd mcp help_heading="Agent & CLI" help="Run the `rmcp 3.17` stdio MCP server or print/check/install client registrations." args_override_self=#false {
     flag "-h --help" help="Print help" action=help builtin=#true
-    cmd serve help="Run the `rmcp 3.14` stdio MCP server." {
+    cmd serve help="Run the `rmcp 3.17` stdio MCP server." {
         flag "-h --help" help="Print help" action=help builtin=#true
     }
     cmd print help="Print ready-to-paste MCP client configuration snippets." args_override_self=#false {
@@ -887,6 +887,15 @@ cmd completions help_heading="Agent & CLI" help="Generate shell completion scrip
                 alias pwsh
             }
             choice elvish help="Elvish shell."
+            choice warp help="Warp Terminal TypeScript completion spec (`withfig/autocomplete` `Fig.Spec`)."
+            choice inshellisense help="Microsoft Inshellisense TypeScript completion spec (`withfig/autocomplete` `Fig.Spec`)."
+            choice inshellisense-json help="Microsoft Inshellisense JSON completion spec."
+            choice carapace help="Carapace multi-shell YAML completion spec (`carapace-spec`)."
+            choice nushell help="Nushell typed `export extern` completion module." {
+                alias nu
+            }
+            choice warp-workflows help="Warp Terminal Workflows YAML (`~/.warp/workflows/unsloppy.yaml`)."
+            choice fig help="Generic open-source `withfig/autocomplete` (`Fig.Spec`) TypeScript spec."
         }
     }
 }

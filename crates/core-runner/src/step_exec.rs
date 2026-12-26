@@ -1,4 +1,4 @@
-//! Shared bounded subprocess step execution and multi-root `--skip` matching for `deslop gate`.
+//! Shared bounded subprocess step execution, compiler-error extraction, and multi-root `--skip` matching for `unsloppy gate`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,7 +19,7 @@ pub const GATE_STEP_TIMEOUT_MS: u64 = 600_000;
 static GATE_TIMEOUT_OVERRIDE_MS: AtomicU64 = AtomicU64::new(0);
 static GATE_ONLY_STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Sets an explicit per-step timeout override (in seconds) for the current `deslop gate` run.
+/// Sets an explicit per-step timeout override (in seconds) for the current `unsloppy gate` run.
 pub fn set_gate_timeout_override_secs(secs: Option<u64>) {
     let ms = secs
         .filter(|&s| s > 0)
@@ -41,7 +41,7 @@ pub fn gate_step_timeout_ms() -> u64 {
         .map_or(GATE_STEP_TIMEOUT_MS, |secs| secs.saturating_mul(1_000))
 }
 
-/// Restricts the current `deslop gate` run to only the listed step names (empty = run all).
+/// Restricts the current `unsloppy gate` run to only the listed step names (empty = run all).
 pub fn set_gate_only_steps(only_steps: Vec<String>) {
     if let Ok(mut guard) = GATE_ONLY_STEPS.lock() {
         *guard = only_steps;
@@ -122,7 +122,7 @@ pub fn step_from_command_output(
             status: Status::Fail,
             duration_ms: out.duration_ms,
             summary: format!(
-                "Step timed out after {}s while running `{program}` (override with `--timeout <secs>` or `DESLOP_GATE_TIMEOUT_SECS`).",
+                "Step timed out after {}s while running `{program}` (override with `--timeout <secs>` or `UNSLOPPY_GATE_TIMEOUT_SECS`).",
                 timeout_ms / 1_000
             ),
             details: Vec::new(),
@@ -158,8 +158,72 @@ pub fn step_from_command_output(
     }
 }
 
-/// Extracts up to 25 high-signal diagnostic lines from stderr/stdout, preserving `build.rs`
-/// `--- stderr` / `CMake Error` / compiler error headers instead of only trailing backtraces.
+/// Returns `true` when Cargo/rustc output indicates a hard compilation failure (syntax, type,
+/// borrow, name-resolution, or build-script error) rather than Clippy-only `-D warnings` lints.
+#[must_use]
+pub fn is_rust_compile_failure(stdout: &str, stderr: &str) -> bool {
+    let mut has_error_code = false;
+    let mut has_build_script_err = false;
+    let mut has_abort = false;
+    let mut has_clippy_lint_marker = false;
+    let mut non_clippy_error_line = false;
+
+    for line in stderr.lines().chain(stdout.lines()) {
+        let t = line.trim();
+        if t.starts_with("error[E") {
+            has_error_code = true;
+        } else if t.starts_with("error: failed to run custom build command")
+            || t.starts_with("error: expected ")
+            || t.starts_with("error: unexpected ")
+            || t.starts_with("error: cannot ")
+            || t.starts_with("error: couldn't read ")
+            || t.starts_with("error: failed to parse manifest")
+            || t.starts_with("error: no matching package")
+            || t.starts_with("error: failed to select a version")
+        {
+            has_build_script_err = true;
+        } else if t.starts_with("error: aborting due to") {
+            has_abort = true;
+        } else if t.contains("rust-lang.github.io/rust-clippy")
+            || t.contains("#[deny(warnings)]")
+            || t.contains("-D warnings")
+            || t.contains("clippy::")
+        {
+            has_clippy_lint_marker = true;
+        } else if t.starts_with("error: ")
+            && !t.starts_with("error: could not compile")
+            && !t.starts_with("error: aborting due to")
+        {
+            non_clippy_error_line = true;
+        }
+    }
+
+    if has_error_code || has_build_script_err {
+        return true;
+    }
+    has_abort && non_clippy_error_line && !has_clippy_lint_marker
+}
+
+/// Counts concrete rustc error headlines (`error[E...]` or non-summary `error:` lines) in Cargo output.
+#[must_use]
+pub fn count_rust_compile_errors(stdout: &str, stderr: &str) -> usize {
+    stderr
+        .lines()
+        .chain(stdout.lines())
+        .map(str::trim)
+        .filter(|t| {
+            t.starts_with("error[E")
+                || (t.starts_with("error: ")
+                    && !t.starts_with("error: could not compile")
+                    && !t.starts_with("error: aborting due to")
+                    && !t.starts_with("error: target ")
+                    && !t.starts_with("error: process didn't exit"))
+        })
+        .count()
+}
+
+/// Extracts up to 28 high-signal diagnostic lines from stderr/stdout, prioritizing rustc compiler
+/// errors (`error[E...]` + `--> file:line:col` + `help:`) and `build.rs` failures over trailing noise.
 #[must_use]
 pub fn collect_failure_tail(stdout: &str, stderr: &str) -> Vec<String> {
     let all: Vec<String> = stderr
@@ -169,7 +233,7 @@ pub fn collect_failure_tail(stdout: &str, stderr: &str) -> Vec<String> {
         .filter(|l| !l.trim().is_empty())
         .map(ToString::to_string)
         .collect();
-    if all.len() <= 25 {
+    if all.len() <= 28 {
         return all;
     }
     if let Some(pos) = all.iter().position(|l| {
@@ -177,7 +241,7 @@ pub fn collect_failure_tail(stdout: &str, stderr: &str) -> Vec<String> {
             || l.contains("CMake Error")
             || l.contains("error: failed to run custom build command")
     }) {
-        let mut focused: Vec<String> = all[pos..].iter().take(18).cloned().collect();
+        let mut focused: Vec<String> = all[pos..].iter().take(20).cloned().collect();
         let tail_start = all.len().saturating_sub(7);
         if tail_start > pos + focused.len() {
             focused.push("...".to_string());
@@ -185,7 +249,42 @@ pub fn collect_failure_tail(stdout: &str, stderr: &str) -> Vec<String> {
         }
         return focused;
     }
-    all[all.len() - 25..].to_vec()
+    let mut compiler_lines = Vec::new();
+    let mut keep_context = 0usize;
+    for line in &all {
+        let t = line.trim();
+        let is_header = t.starts_with("error[E")
+            || (t.starts_with("error: ")
+                && !t.starts_with("error: could not compile")
+                && !t.starts_with("error: aborting due to"));
+        if is_header {
+            compiler_lines.push(line.clone());
+            keep_context = 4;
+        } else if keep_context > 0
+            && (t.starts_with("-->")
+                || t.starts_with('|')
+                || t.starts_with("help:")
+                || t.starts_with("note:")
+                || t.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        {
+            compiler_lines.push(line.clone());
+            keep_context -= 1;
+        } else if t.starts_with("error: could not compile")
+            || t.starts_with("error: aborting due to")
+        {
+            compiler_lines.push(line.clone());
+            keep_context = 0;
+        } else {
+            keep_context = 0;
+        }
+        if compiler_lines.len() >= 28 {
+            break;
+        }
+    }
+    if !compiler_lines.is_empty() {
+        return compiler_lines;
+    }
+    all[all.len() - 28..].to_vec()
 }
 
 /// Computes a smooth, density-normalized 0..=100 audit health score so large repositories
@@ -336,4 +435,33 @@ pub fn evaluate_optional_baseline(
     }
     let report = evaluate_ratchet(&baseline, &current, existing_files, &BTreeSet::new());
     Ok(report.regressions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{collect_failure_tail, count_rust_compile_errors, is_rust_compile_failure};
+
+    #[test]
+    fn detects_rustc_compile_failure_distinct_from_clippy_warnings() {
+        let compile_err = "error[E0308]: mismatched types\n  --> src/lib.rs:4:5\n   |\n4  |     \"oops\"\n   |     ^^^^^^ expected `usize`, found `&str`\nerror: could not compile `demo` (lib) due to 1 previous error\n";
+        assert!(is_rust_compile_failure("", compile_err));
+        assert_eq!(count_rust_compile_errors("", compile_err), 1);
+
+        let clippy_only = "error: redundant clone\n  --> src/lib.rs:8:12\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#redundant_clone\n   = note: `-D warnings` implied by `-D warnings`\nerror: aborting due to 1 previous error\n";
+        assert!(!is_rust_compile_failure("", clippy_only));
+    }
+
+    #[test]
+    fn failure_tail_prioritizes_compiler_errors_over_trailing_noise() {
+        let mut stderr = String::new();
+        stderr.push_str("error[E0425]: cannot find value `missing` in this scope\n");
+        stderr.push_str("  --> src/main.rs:12:9\n");
+        stderr.push_str("help: a local variable with a similar name exists\n");
+        for i in 0..40 {
+            stderr.push_str(&format!("   Compiling dep_{i} v0.1.0\n"));
+        }
+        let tail = collect_failure_tail("", &stderr);
+        assert!(tail.iter().any(|l| l.contains("error[E0425]")));
+        assert!(tail.iter().any(|l| l.contains("src/main.rs:12:9")));
+    }
 }
