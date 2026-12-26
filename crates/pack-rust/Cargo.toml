@@ -8,7 +8,7 @@ authors.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/unsloppy-pack-rust"
 readme = "../../README.md"
-description = "Rust AST static analysis pack (BeautifulRust + API guidelines R1-R50), crate context extractor, Cargo.lock auditor, and build-timings analyzer for unsloppy."
+description = "Native Rust AST static analysis pack, crate context extractor, Cargo.lock auditor, and build-timings analyzer for unsloppy."
 keywords.workspace = true
 categories.workspace = true
 

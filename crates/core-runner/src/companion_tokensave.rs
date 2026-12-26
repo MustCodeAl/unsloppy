@@ -1,5 +1,5 @@
-//! Ingests structured findings from `tokensave` (`quality-diff`, `verify`, and `status`)
-//! into `deslop`'s unified `Vec<Finding>` pipeline.
+//! Ingests structured findings from optional external `tokensave` (`quality-diff`, `verify`, and `status`)
+//! into `unsloppy`'s unified `Vec<Finding>` pipeline.
 
 use std::path::Path;
 
@@ -30,47 +30,61 @@ pub(crate) fn collect_tokensave_findings(
     }
 
     let mut out = Vec::new();
-    if let Some(base) = resolve_tokensave_base_branch(root)
-        && let Ok(diff) = run_command_bounded(
-            "tokensave",
-            &[
-                "quality-diff",
-                "--base",
-                &base,
-                "--target",
-                "HEAD",
-                "--json",
-            ],
-            root,
-            TOKENSAVE_TIMEOUT_MS,
-        )
-        && !diff.timed_out
-        && !diff.stdout.trim().is_empty()
-    {
-        out.extend(parse_tokensave_quality_json(root, &diff.stdout));
-    }
+    std::thread::scope(|scope| {
+        let h_diff = scope.spawn(|| {
+            let base = resolve_tokensave_base_branch(root)?;
+            let diff = run_command_bounded(
+                "tokensave",
+                &[
+                    "quality-diff",
+                    "--base",
+                    &base,
+                    "--target",
+                    "HEAD",
+                    "--json",
+                ],
+                root,
+                TOKENSAVE_TIMEOUT_MS,
+            )
+            .ok()?;
+            if diff.timed_out || diff.stdout.trim().is_empty() {
+                return None;
+            }
+            Some(parse_tokensave_quality_json(root, &diff.stdout))
+        });
+        let h_verify = scope.spawn(|| {
+            let verify = run_command_bounded(
+                "tokensave",
+                &["verify", "--json"],
+                root,
+                TOKENSAVE_TIMEOUT_MS,
+            )
+            .ok()?;
+            if verify.timed_out || verify.stdout.trim().is_empty() {
+                return None;
+            }
+            Some(parse_tokensave_verify_json(root, &verify.stdout))
+        });
+        let h_status = scope.spawn(|| {
+            let status = run_command_bounded(
+                "tokensave",
+                &["status", "--json"],
+                root,
+                TOKENSAVE_TIMEOUT_MS,
+            )
+            .ok()?;
+            if status.timed_out || status.stdout.trim().is_empty() {
+                return None;
+            }
+            Some(parse_tokensave_status_json(&status.stdout, workspace_files))
+        });
 
-    if let Ok(verify) = run_command_bounded(
-        "tokensave",
-        &["verify", "--json"],
-        root,
-        TOKENSAVE_TIMEOUT_MS,
-    ) && !verify.timed_out
-        && !verify.stdout.trim().is_empty()
-    {
-        out.extend(parse_tokensave_verify_json(root, &verify.stdout));
-    }
-
-    if let Ok(status) = run_command_bounded(
-        "tokensave",
-        &["status", "--json"],
-        root,
-        TOKENSAVE_TIMEOUT_MS,
-    ) && !status.timed_out
-        && !status.stdout.trim().is_empty()
-    {
-        out.extend(parse_tokensave_status_json(&status.stdout, workspace_files));
-    }
+        for h in [h_diff, h_verify, h_status] {
+            if let Ok(Some(batch)) = h.join() {
+                out.extend(batch);
+            }
+        }
+    });
 
     out
 }

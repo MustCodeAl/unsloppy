@@ -1,0 +1,166 @@
+{
+  "$schema": "https://context7.com/schema/docs7.json",
+  "name": "unsloppy",
+  "colors": {
+    "primary": "#C2410C",
+    "light": "#EA580C",
+    "dark": "#9A3412"
+  },
+  "background": {
+    "decoration": "gradient"
+  },
+  "feedback": {
+    "thumbsRating": true
+  },
+  "filterSidebar": true,
+  "agentSetup": [
+    {
+      "title": "Install via mise",
+      "description": "Install the latest prebuilt unsloppy release binary globally with mise.",
+      "icon": "download",
+      "copy": "mise use -g github:MustCodeAl/unsloppy"
+    },
+    {
+      "title": "Register MCP Server (46 AI Clients)",
+      "description": "Auto-detect and install the unsloppy stdio MCP server across installed AI coding clients.",
+      "icon": "plug",
+      "copy": "unsloppy mcp install --provider all"
+    },
+    {
+      "title": "Copy verification agent prompt",
+      "description": "Paste into Antigravity, Claude Code, Codex, Cursor, or Gemini CLI.",
+      "icon": "sparkles",
+      "copy": "Use unsloppy (v0.8.0, 121 native deterministic rules + integrated companions) as the single verification gate in this repository. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict` and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts, and never bypass waivers (waivers are human-only via CLI)."
+    },
+    {
+      "title": "Open llms.txt",
+      "description": "Machine-readable documentation index for AI coding agents.",
+      "icon": "file-lines",
+      "href": "/llms.txt"
+    },
+    {
+      "title": "MCP Server & Antigravity Guide",
+      "description": "All 15 MCP tools, 6 guided prompts, and 46 supported clients.",
+      "icon": "robot",
+      "href": "/mcp-server"
+    }
+  ],
+  "seo": {
+    "indexing": "navigable",
+    "trailingSlash": false,
+    "metatags": {
+      "canonical": "https://mustcodeal-unsloppy.docs7.io",
+      "robots": "index, follow",
+      "og:site_name": "unsloppy"
+    },
+    "organization": {
+      "name": "unsloppy",
+      "url": "https://github.com/MustCodeAl/unsloppy",
+      "sameAs": [
+        "https://github.com/MustCodeAl/unsloppy",
+        "https://github.com/MustCodeAl/mcp-dock-lib-rs",
+        "https://github.com/MustCodeAl/usage-ide-completions",
+        "https://github.com/MustCodeAl/usage-mcp-bridge"
+      ]
+    }
+  },
+  "redirects": [
+    { "source": "/GETTING_STARTED", "destination": "/getting-started", "permanent": true },
+    { "source": "/INSTALL_AND_LIFECYCLE", "destination": "/install-and-lifecycle", "permanent": true },
+    { "source": "/CONFIGURATION", "destination": "/configuration", "permanent": true },
+    { "source": "/OUTPUT_AND_FILTERING", "destination": "/output-and-filtering", "permanent": true },
+    { "source": "/RULES_CATALOG", "destination": "/rules-catalog", "permanent": true },
+    { "source": "/CLI_REFERENCE", "destination": "/cli-reference", "permanent": true },
+    { "source": "/ARCHITECTURE", "destination": "/architecture", "permanent": true },
+    { "source": "/RECEIPTS_AND_GATES", "destination": "/receipts-and-gates", "permanent": true },
+    { "source": "/RECEIPTS_AND_CI", "destination": "/receipts-and-ci", "permanent": true },
+    { "source": "/INTEGRATIONS", "destination": "/integrations", "permanent": true },
+    { "source": "/MCP_SERVER", "destination": "/mcp-server", "permanent": true },
+    { "source": "/ANTIGRAVITY", "destination": "/antigravity", "permanent": true },
+    { "source": "/LIBRARY_API", "destination": "/library-api", "permanent": true }
+  ],
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "icon": "book-open",
+        "groups": [
+          {
+            "group": "Get Started",
+            "icon": "rocket",
+            "pages": [
+              "index",
+              "getting-started",
+              "install-and-lifecycle"
+            ]
+          },
+          {
+            "group": "Daily Workflow",
+            "icon": "sliders",
+            "pages": [
+              "configuration",
+              "output-and-filtering",
+              "receipts-and-gates",
+              "receipts-and-ci"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Rules & Reference",
+        "icon": "shield-halved",
+        "groups": [
+          {
+            "group": "Rulebook",
+            "icon": "scale-balanced",
+            "pages": [
+              "rules-catalog"
+            ]
+          },
+          {
+            "group": "CLI & Rust API",
+            "icon": "terminal",
+            "pages": [
+              "cli-reference",
+              "library-api"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "AI & Integrations",
+        "icon": "robot",
+        "groups": [
+          {
+            "group": "AI Coding Agents",
+            "icon": "sparkles",
+            "pages": [
+              "mcp-server",
+              "antigravity"
+            ]
+          },
+          {
+            "group": "Toolchain Ecosystem",
+            "icon": "puzzle-piece",
+            "pages": [
+              "integrations"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Architecture",
+        "icon": "sitemap",
+        "groups": [
+          {
+            "group": "Internals",
+            "icon": "cubes",
+            "pages": [
+              "architecture"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -17,7 +17,12 @@ crate_order = [
   "unsloppy-mcp-server",
   "unsloppy-cli",
 ]
-exclude_dirs = ["tests/fixtures", "crates/ai-harness/assets"]
+exclude_dirs = [
+  "tests/fixtures",
+  "crates/ai-harness/assets",
+  "completions",
+  "crates/core-runner/src/selftest_fixtures",
+]
 # Workspace helper crates still pass Result<_, String> across internal seams while
 # the public `unsloppy` and `unsloppy-mcp-server` APIs expose structured thiserror enums.
 disabled_rules = ["RUST_PUBLIC_STRING_ERROR"]

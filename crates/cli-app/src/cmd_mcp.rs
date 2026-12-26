@@ -57,7 +57,7 @@ pub(crate) fn handle_mcp_mutate_quiet(provider: McpProvider, scope: McpScope, op
     let Ok(env) = Env::detect() else {
         return 1;
     };
-    let entries = unsloppy_entries(McpTokensaveMode::DeslopOnly);
+    let entries = unsloppy_entries(McpTokensaveMode::UnsloppyOnly);
     let targets = resolve_targets(provider, &env);
     let job = Job {
         env: &env,
@@ -191,7 +191,7 @@ fn handle_mcp_print(client: McpClientFilter, tokensave: McpTokensaveMode) -> i32
 fn handle_mcp_status(output: CliOutput) -> i32 {
     let cwd = Path::new(".");
     let style = Style::stdout();
-    let entries = unsloppy_entries(McpTokensaveMode::DeslopOnly);
+    let entries = unsloppy_entries(McpTokensaveMode::UnsloppyOnly);
     let mut rows = Vec::new();
     let mut text = style.section("MCP Registration Status");
 
@@ -326,7 +326,7 @@ fn handle_mcp_mutate(
             return 1;
         }
     };
-    let entries = unsloppy_entries(McpTokensaveMode::DeslopOnly);
+    let entries = unsloppy_entries(McpTokensaveMode::UnsloppyOnly);
     let targets = resolve_targets(provider, &env);
     let job = Job {
         env: &env,

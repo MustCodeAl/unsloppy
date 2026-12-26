@@ -377,7 +377,16 @@ impl HookProviderArg {
     }
 }
 
-/// Shell target for `unsloppy completions <shell>`.
+use usage_ide_completions::IdeTarget;
+
+/// Target completion format for `unsloppy completions <shell>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompletionTarget {
+    Shell(Shell),
+    Ide(IdeTarget),
+}
+
+/// Shell or IDE-style terminal target for `unsloppy completions <shell>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 #[usage(ignore_case)]
 pub(crate) enum ShellArg {
@@ -392,16 +401,40 @@ pub(crate) enum ShellArg {
     Powershell,
     /// Elvish shell.
     Elvish,
+    /// Warp Terminal TypeScript completion spec (`withfig/autocomplete` `Fig.Spec`).
+    Warp,
+    /// Microsoft Inshellisense TypeScript completion spec (`withfig/autocomplete` `Fig.Spec`).
+    Inshellisense,
+    /// Microsoft Inshellisense JSON completion spec.
+    #[usage(name = "inshellisense-json")]
+    InshellisenseJson,
+    /// Carapace multi-shell YAML completion spec (`carapace-spec`).
+    Carapace,
+    /// Nushell typed `export extern` completion module.
+    #[usage(visible_alias = "nu")]
+    Nushell,
+    /// Warp Terminal Workflows YAML (`~/.warp/workflows/unsloppy.yaml`).
+    #[usage(name = "warp-workflows")]
+    WarpWorkflows,
+    /// Generic open-source `withfig/autocomplete` (`Fig.Spec`) TypeScript spec.
+    Fig,
 }
 
 impl ShellArg {
-    pub(crate) const fn into_shell(self) -> Shell {
+    pub(crate) const fn into_target(self) -> CompletionTarget {
         match self {
-            Self::Bash => Shell::Bash,
-            Self::Zsh => Shell::Zsh,
-            Self::Fish => Shell::Fish,
-            Self::Powershell => Shell::PowerShell,
-            Self::Elvish => Shell::Elvish,
+            Self::Bash => CompletionTarget::Shell(Shell::Bash),
+            Self::Zsh => CompletionTarget::Shell(Shell::Zsh),
+            Self::Fish => CompletionTarget::Shell(Shell::Fish),
+            Self::Powershell => CompletionTarget::Shell(Shell::PowerShell),
+            Self::Elvish => CompletionTarget::Shell(Shell::Elvish),
+            Self::Warp => CompletionTarget::Ide(IdeTarget::Warp),
+            Self::Inshellisense => CompletionTarget::Ide(IdeTarget::Inshellisense),
+            Self::InshellisenseJson => CompletionTarget::Ide(IdeTarget::InshellisenseJson),
+            Self::Carapace => CompletionTarget::Ide(IdeTarget::Carapace),
+            Self::Nushell => CompletionTarget::Ide(IdeTarget::Nushell),
+            Self::WarpWorkflows => CompletionTarget::Ide(IdeTarget::WarpWorkflows),
+            Self::Fig => CompletionTarget::Ide(IdeTarget::Fig),
         }
     }
 }

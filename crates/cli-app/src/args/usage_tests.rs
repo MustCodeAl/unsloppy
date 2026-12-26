@@ -152,6 +152,41 @@ fn usage_spec_exposes_subcommands_completions_conflicts_and_defaults() {
     );
 }
 
+fn escape_mdx_cli_reference(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len() + 256);
+    let mut in_fence = false;
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if in_fence {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let mut in_code = false;
+        for ch in line.chars() {
+            match ch {
+                '`' => {
+                    in_code = !in_code;
+                    out.push(ch);
+                }
+                '<' if !in_code => out.push_str("&lt;"),
+                '>' if !in_code => out.push_str("&gt;"),
+                '{' if !in_code => out.push_str("\\{"),
+                '}' if !in_code => out.push_str("\\}"),
+                _ => out.push(ch),
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
 #[test]
 fn generated_artifacts_match_cli() {
     let kdl = UnsloppyCli::to_kdl();
@@ -167,5 +202,31 @@ fn generated_artifacts_match_cli() {
     let md = MarkdownRenderer::new(spec)
         .render_spec()
         .expect("usage-lib renders markdown reference");
-    assert_or_update("docs/CLI_REFERENCE.md", &md);
+    let cli_mdx = format!(
+        "---\ntitle: \"CLI Reference\"\ndescription: \"Auto-generated command-by-command CLI reference for unsloppy from usage-rs.\"\n---\n\n<Badge color=\"orange\">v0.8.0</Badge> <Badge color=\"blue\">usage-rs 7.7</Badge> <Badge color=\"gray\" stroke>Auto-Generated</Badge>\n\n<Note>\nGenerated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.\n</Note>\n\n{}",
+        escape_mdx_cli_reference(&md)
+    );
+    assert_or_update("docs/cli-reference.mdx", &cli_mdx);
+
+    let warp_fig =
+        usage_ide_completions::render(UnsloppyCli::spec(), usage_ide_completions::IdeTarget::Warp);
+    assert!(warp_fig.contains("const completionSpec: Fig.Spec"));
+    assert!(warp_fig.contains("\"check\""));
+    assert_or_update("completions/warp/unsloppy.ts", &warp_fig);
+
+    let inshellisense = usage_ide_completions::render(
+        UnsloppyCli::spec(),
+        usage_ide_completions::IdeTarget::Inshellisense,
+    );
+    assert!(inshellisense.contains("/// <reference types=\"@withfig/autocomplete-types\" />"));
+    let carapace = usage_ide_completions::render(
+        UnsloppyCli::spec(),
+        usage_ide_completions::IdeTarget::Carapace,
+    );
+    assert!(carapace.contains("name: \"unsloppy\"") || carapace.contains("name: unsloppy"));
+    let nushell = usage_ide_completions::render(
+        UnsloppyCli::spec(),
+        usage_ide_completions::IdeTarget::Nushell,
+    );
+    assert!(nushell.contains("export extern"));
 }

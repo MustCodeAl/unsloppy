@@ -53,7 +53,7 @@ struct ToolchainSection {
 }
 
 #[derive(Deserialize)]
-struct DeslopConfigSummary {
+struct UnsloppyConfigSummary {
     crate_order: Option<Vec<String>>,
 }
 
@@ -75,7 +75,7 @@ struct WsLintsSection {
     clippy: Option<BTreeMap<String, toml::Value>>,
 }
 
-/// Inspects `Cargo.toml`, `rust-toolchain.toml`, `deslop.toml`, and standard config files offline.
+/// Inspects `Cargo.toml`, `rust-toolchain.toml`, `unsloppy.toml`, and standard config files offline.
 #[must_use]
 pub(crate) fn inspect_workspace_policy(root: &Path) -> WorkspacePolicySummary {
     let mut policy = WorkspacePolicySummary::default();
@@ -86,8 +86,9 @@ pub(crate) fn inspect_workspace_policy(root: &Path) -> WorkspacePolicySummary {
         policy.toolchain_channel = doc.toolchain.and_then(|t| t.channel);
     }
 
-    if let Ok(raw) = fs::read_to_string(root.join("deslop.toml"))
-        && let Ok(doc) = toml::from_str::<DeslopConfigSummary>(&raw)
+    if let Ok(raw) = fs::read_to_string(root.join("unsloppy.toml"))
+        .or_else(|_| fs::read_to_string(root.join("deslop.toml")))
+        && let Ok(doc) = toml::from_str::<UnsloppyConfigSummary>(&raw)
     {
         policy.crate_order = doc.crate_order.unwrap_or_default();
     }

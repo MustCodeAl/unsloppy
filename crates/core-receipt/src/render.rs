@@ -58,27 +58,61 @@ pub fn render_gate_human(steps: &[StepResult], receipt: &VerificationReceipt) ->
         let badge = match step.status {
             Status::Pass => {
                 pass_count += 1;
-                style.paint(Tone::GreenBold, "[PASS    ]")
+                style.pill(Tone::PassPill, "PASS")
             }
             Status::Fail => {
                 fail_count += 1;
-                style.paint(Tone::RedBold, "[FAIL    ]")
+                style.pill(Tone::ErrorPill, "FAIL")
             }
             Status::Degraded => {
                 degraded_count += 1;
-                style.paint(Tone::YellowBold, "[DEGRADED]")
+                if step.summary.starts_with("Skipped:") {
+                    style.pill(Tone::WarnPill, "SKIP")
+                } else {
+                    style.pill(Tone::WarnPill, "DEGR")
+                }
             }
         };
-        let timing = style.paint(Tone::Dim, &format!("({} ms)", step.duration_ms));
+        let dur_tone = if step.duration_ms < 1_000 {
+            Tone::Green
+        } else if step.duration_ms < 10_000 {
+            Tone::Cyan
+        } else {
+            Tone::Yellow
+        };
+        let timing = style.paint(dur_tone, &format!("{:>6} ms", step.duration_ms));
+        let summary_tone = match step.status {
+            Status::Pass => None,
+            Status::Fail => Some(Tone::BrightRedBold),
+            Status::Degraded => Some(Tone::Yellow),
+        };
         out.push_str(&format!(
-            "  {badge} {:<20} {timing}  {}\n",
-            style.paint(Tone::Bold, &step.name),
-            sanitize_terminal_text(&step.summary)
+            "  {badge}  {:<22} {timing}  {}\n",
+            style.paint(Tone::WhiteBold, &step.name),
+            style.paint_prose_with_code(
+                summary_tone,
+                Tone::BrightCyan,
+                &sanitize_terminal_text(&step.summary),
+            ),
         ));
         for detail in &step.details {
+            let clean = sanitize_terminal_text(detail);
+            let trimmed = clean.trim_start();
+            let det_tone = if trimmed.starts_with("error[") || trimmed.starts_with("error:") {
+                Tone::BrightRedBold
+            } else if trimmed.starts_with("-->") {
+                Tone::BrightCyan
+            } else if trimmed.starts_with("help:") {
+                Tone::Green
+            } else if trimmed.starts_with("warning") {
+                Tone::Yellow
+            } else {
+                Tone::Dim
+            };
             out.push_str(&format!(
-                "             {}\n",
-                style.paint(Tone::Dim, &sanitize_terminal_text(detail))
+                "             {} {}\n",
+                style.paint(Tone::Dim, "│"),
+                style.paint(det_tone, &clean),
             ));
         }
     }
@@ -107,15 +141,24 @@ pub fn render_receipt_human(receipt: &VerificationReceipt) -> String {
     let style = Style::stdout();
     let mut out = String::new();
     let trust_badge = receipt_trust_badge(receipt);
-    let styled_badge = if receipt.status == Status::Fail {
-        style.paint(Tone::RedBold, trust_badge)
+    let (verdict_pill, styled_badge) = if receipt.status == Status::Fail {
+        (
+            style.pill(Tone::ErrorPill, "FAIL"),
+            style.paint(Tone::BrightRedBold, trust_badge),
+        )
     } else if receipt.tainted {
-        style.paint(Tone::YellowBold, trust_badge)
+        (
+            style.pill(Tone::WarnPill, "TAINTED"),
+            style.paint(Tone::BrightYellowBold, trust_badge),
+        )
     } else {
-        style.paint(Tone::GreenBold, trust_badge)
+        (
+            style.pill(Tone::PassPill, "CLEAN"),
+            style.paint(Tone::BrightGreenBold, trust_badge),
+        )
     };
     out.push_str(&format!(
-        "{} {styled_badge}\n",
+        "{} {verdict_pill} {styled_badge}\n",
         style.paint(Tone::Bold, "Receipt Verdict:")
     ));
     out.push_str(&format!(

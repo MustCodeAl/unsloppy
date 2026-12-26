@@ -1,6 +1,6 @@
-//! Full `deslop-please` (v0.3.0+) integration across `deslop check`, `deslop gate`, and `deslop doctor`.
+//! Optional external `deslop-please` (v0.3.0+) companion integration across `unsloppy check`, `unsloppy gate`, and `unsloppy doctor`.
 //!
-//! Translates `deslop.toml` settings (`disabled_rules`, Rust feature selection, `rust_target`) and
+//! Translates `unsloppy.toml` settings (`disabled_rules`, Rust feature selection, `rust_target`) and
 //! `.deslop-please.allow` into `deslop-please` CLI flags across all 8 supported languages.
 
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use core_contract::types::{
     DefaultFeaturesMode, Finding, Lang, Layer, RepoConfig, RustFeatureSelection, Severity, Status,
     StepResult,
 };
-use core_io::{probe_tool, run_command_bounded};
+use core_io::{binary_exists_on_path, probe_tool, run_command_bounded};
 use serde_json::Value;
 
 use crate::companion_util::{
@@ -239,7 +239,7 @@ pub(crate) fn collect_deslop_please_findings(
     config: &RepoConfig,
     disabled_rules: &BTreeSet<&str>,
 ) -> Vec<Finding> {
-    if !has_supported_manifest(root, lang_filter) {
+    if !has_supported_manifest(root, lang_filter) || !binary_exists_on_path("deslop-please") {
         return Vec::new();
     }
 

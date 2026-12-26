@@ -107,23 +107,37 @@ pub fn write_stderr(text: &str) -> io::Result<()> {
     }
 }
 
-/// Standard terminal-native ANSI emphasis/color tones.
+/// Standard terminal-native ANSI emphasis/color tones and high-contrast badge pills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Bold,
     Dim,
     Red,
     RedBold,
+    BrightRedBold,
     Green,
     GreenBold,
+    BrightGreenBold,
     Yellow,
     YellowBold,
+    BrightYellowBold,
     Blue,
     BlueBold,
+    BrightBlueBold,
     Magenta,
     MagentaBold,
+    BrightMagenta,
+    BrightMagentaBold,
     Cyan,
     CyanBold,
+    BrightCyan,
+    BrightCyanBold,
+    WhiteBold,
+    ErrorPill,
+    WarnPill,
+    PassPill,
+    InfoPill,
+    AccentPill,
 }
 
 impl Tone {
@@ -135,9 +149,15 @@ impl Tone {
             Self::RedBold => AnstyleStyle::new()
                 .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Red)))
                 .bold(),
+            Self::BrightRedBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightRed)))
+                .bold(),
             Self::Green => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Green))),
             Self::GreenBold => AnstyleStyle::new()
                 .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Green)))
+                .bold(),
+            Self::BrightGreenBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightGreen)))
                 .bold(),
             Self::Yellow => {
                 AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
@@ -145,9 +165,15 @@ impl Tone {
             Self::YellowBold => AnstyleStyle::new()
                 .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
                 .bold(),
+            Self::BrightYellowBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightYellow)))
+                .bold(),
             Self::Blue => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Blue))),
             Self::BlueBold => AnstyleStyle::new()
                 .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Blue)))
+                .bold(),
+            Self::BrightBlueBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightBlue)))
                 .bold(),
             Self::Magenta => {
                 AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
@@ -155,9 +181,44 @@ impl Tone {
             Self::MagentaBold => AnstyleStyle::new()
                 .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
                 .bold(),
+            Self::BrightMagenta => {
+                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightMagenta)))
+            }
+            Self::BrightMagentaBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightMagenta)))
+                .bold(),
             Self::Cyan => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan))),
             Self::CyanBold => AnstyleStyle::new()
                 .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan)))
+                .bold(),
+            Self::BrightCyan => {
+                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightCyan)))
+            }
+            Self::BrightCyanBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightCyan)))
+                .bold(),
+            Self::WhiteBold => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightWhite)))
+                .bold(),
+            Self::ErrorPill => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightWhite)))
+                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Red)))
+                .bold(),
+            Self::WarnPill => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Black)))
+                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
+                .bold(),
+            Self::PassPill => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Black)))
+                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Green)))
+                .bold(),
+            Self::InfoPill => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Black)))
+                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan)))
+                .bold(),
+            Self::AccentPill => AnstyleStyle::new()
+                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightWhite)))
+                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
                 .bold(),
         }
     }
@@ -194,6 +255,12 @@ impl Style {
         Self { enabled: true }
     }
 
+    /// Returns `true` when ANSI color emission is enabled on this `Style`.
+    #[must_use]
+    pub const fn is_colored(self) -> bool {
+        self.enabled
+    }
+
     /// Wraps `text` with a standard 16-color `anstyle` tone when styling is enabled.
     #[must_use]
     pub fn paint(self, tone: Tone, text: &str) -> String {
@@ -205,14 +272,59 @@ impl Style {
         }
     }
 
-    /// Renders a clean section heading with a subtle horizontal rule when colored.
+    /// Renders a padded high-contrast badge pill (` ERROR `) when colored, or compact text (`ERROR`) when plain.
+    #[must_use]
+    pub fn pill(self, tone: Tone, label: &str) -> String {
+        if self.enabled {
+            let s = tone.anstyle();
+            format!("{s} {label} {s:#}")
+        } else {
+            label.to_string()
+        }
+    }
+
+    /// Highlights backtick-quoted inline code spans (`` `foo` ``) with `code_tone` while keeping prose in `prose_tone`.
+    #[must_use]
+    pub fn paint_prose_with_code(
+        self,
+        prose_tone: Option<Tone>,
+        code_tone: Tone,
+        text: &str,
+    ) -> String {
+        if !self.enabled || !text.contains('`') {
+            return match prose_tone {
+                Some(t) => self.paint(t, text),
+                None => text.to_string(),
+            };
+        }
+        let mut out = String::with_capacity(text.len() + 32);
+        let mut in_code = false;
+        for chunk in text.split('`') {
+            if in_code {
+                out.push_str(&self.paint(code_tone, &format!("`{chunk}`")));
+            } else if !chunk.is_empty() {
+                match prose_tone {
+                    Some(t) => out.push_str(&self.paint(t, chunk)),
+                    None => out.push_str(chunk),
+                }
+            }
+            in_code = !in_code;
+        }
+        out
+    }
+
+    /// Renders a clean section heading with a colored accent rule when colored.
     #[must_use]
     pub fn section(self, title: &str) -> String {
         if self.enabled {
             format!(
-                "{}\n{}\n",
+                "{} {}\n{}\n",
+                self.paint(Tone::BrightCyanBold, "◆"),
                 self.paint(Tone::Bold, title),
-                self.paint(Tone::Dim, &"─".repeat(title.len().max(24)))
+                self.paint(
+                    Tone::Blue,
+                    &"━".repeat(title.len().saturating_add(2).max(28))
+                )
             )
         } else {
             format!("=== {title} ===\n")

@@ -1,0 +1,143 @@
+---
+title: "unsloppy"
+sidebarTitle: "Overview"
+description: "Deterministic verification harness, 121-rule polyglot static analyzer, Rust library API, and rmcp 3.17 MCP server for Rust, Go, TypeScript, and web UI codebases."
+---
+
+<Badge color="orange">v0.8.0</Badge>{" "}
+<Badge color="green">121 Native D0 Rules</Badge>{" "}
+<Badge color="blue">Rust Edition 2024</Badge>{" "}
+<Badge color="purple">rmcp 3.17 MCP</Badge>{" "}
+<Badge color="gray" stroke>MIT</Badge>
+
+`unsloppy` is a fast, deterministic verification harness, Rust library
+(`crates/unsloppy`), and stdio MCP server that stops AI-generated code slop,
+soundness regressions, architectural layer drift, Twelve-Factor violations,
+accessibility/WCAG contrast defects, and dishonest verification before they
+reach git history.
+
+<Visibility for="agents">
+
+Summary for AI exports (`unsloppy v0.8.0`): 121 native deterministic D0 static
+rules (`CORE_*` 18 incl. `CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, and
+5 Twelve-Factor `CORE_12F_*`; `UI_*` 16 backed by `cssparser`, `csscolorparser`,
+and `scraper`; `RUST_*` 54; `GO_*` 18; `TS_*` 11; `WIRE_*` 4) plus optional
+companion orchestration (`deslop-please v0.3.0+`, `cargo-deslopfy v0.5.0+`,
+`tokensave`, `anti-slop`). Run `unsloppy check --changed --strict` after edits,
+`unsloppy plan --script python` for multi-file cleanup waves, and
+`unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`
+before opening a PR. Waivers (`unsloppy waive`) are human-only CLI governance
+and blocked in the MCP server.
+
+</Visibility>
+
+## Quick install
+
+<CodeGroup>
+
+```bash mise (recommended)
+mise use -g github:MustCodeAl/unsloppy
+unsloppy --version && unsloppy selftest
+```
+
+```bash Shell installer
+curl -fsSL https://raw.githubusercontent.com/MustCodeAl/unsloppy/main/scripts/install.sh | sh
+unsloppy selftest
+```
+
+```bash Cargo (from Git)
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.0 --locked unsloppy-cli
+unsloppy selftest
+```
+
+```bash First verification run
+unsloppy doctor
+unsloppy check --changed --strict
+unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json
+```
+
+</CodeGroup>
+
+## Four-layer verification model
+
+```mermaid
+%%{init: {"theme": "base", "flowchart": {"curve": "basis", "nodeSpacing": 28, "rankSpacing": 38, "padding": 16}, "themeVariables": {"fontSize": "14px", "lineColor": "#64748B", "edgeLabelBackground": "#F8FAFC", "tertiaryColor": "#F8FAFC", "primaryTextColor": "#0F172A"}}}%%
+flowchart LR
+  D0("`LAYER D0 · SUB-SECOND
+**121 Native Static Rules**
+Core · Twelve-Factor · UI/WCAG
+Rust · Go · TypeScript · Wire`") --> D1("`LAYER D1 · COMPILER
+**Build and Toolchain Gate**
+fmt · clippy · nextest · doc
+deny · audit · shear · go/ts`") --> D2("`LAYER D2 · FORMAL
+**Runtime and Deep Checks**
+kani · llvm-cov · careful
+mutants · nilaway · tla-ts`") --> A1("`LAYER A1 · COGNITIVE
+**Review and Receipts**
+Taint-tracked JSON receipts
+inspect --diff · copy audit`")
+
+  classDef orange fill:#FFF7ED,stroke:#C2410C,color:#7C2D12,stroke-width:1.75px,rx:12px,ry:12px,text-align:left
+  classDef sky fill:#F0F9FF,stroke:#0284C7,color:#0C4A6E,stroke-width:1.5px,rx:12px,ry:12px,text-align:left
+  classDef violet fill:#F5F3FF,stroke:#7C3AED,color:#4C1D95,stroke-width:1.5px,rx:12px,ry:12px,text-align:left
+  classDef emerald fill:#047857,stroke:#065F46,color:#FFFFFF,stroke-width:2px,rx:12px,ry:12px,text-align:left
+  class D0 orange
+  class D1 sky
+  class D2 violet
+  class A1 emerald
+```
+
+*Each layer catches defects faster and more cheaply than the layer after it, culminating in a taint-tracked verification receipt.*
+
+## Native rule coverage at a glance
+
+| Family | Count | Highlights |
+| --- | ---: | --- |
+| `CORE_*` | 18 | Hardcoded local home paths (`CORE_HARDCODED_LOCAL_PATH`), AI comment slop (`CORE_COMMENT_SLOP`), 5 Twelve-Factor App rules (`CORE_12F_*`), oversized files, DAG boundaries, GitHub Actions safety |
+| `UI_*` | 16 | Native `cssparser`, `csscolorparser`, and `scraper` checks for WCAG 2.x contrast, missing `img alt`, unlabeled inputs, skipped heading levels, positive `tabindex`, `focus-visible` outlines, `100vh`, `transition: all`, and UI copy clichés |
+| `RUST_*` | 54 | `syn` AST soundness checks, preserved error sources, no `unwrap()`/`expect()`/`panic!()`/`unsafe` in libs, Rust API Guidelines (R1-R50), `#[expect(..., reason)]` over `#[allow]` |
+| `GO_*` | 18 | `tree-sitter-go` AST checks, ignored errors, unbounded `exec.Command`, HTTP timeouts, `.go-arch-lint.yml` v3, background UI mutations |
+| `TS_*` | 11 | `oxc_parser` AST checks, explicit `any`, empty `catch`, voided promises, type laundering, `ts_layer_order` boundaries |
+| `WIRE_*` | 4 | Exhaustive destructuring, stringly JSON scraping, raw RPC calls, orphan event topics |
+
+<Tip>
+Run `unsloppy selftest` on any machine to prove all 121 native rules and 3 receipt-regression probes catch deliberately planted defects while staying silent on clean baselines (`124/124`).
+</Tip>
+
+## Explore the documentation
+
+<Columns cols={2}>
+
+<Card title="Getting Started" icon="rocket" color="#C2410C" href="/getting-started">
+  Install `unsloppy`, run `doctor`, configure layers, and pass your first `check` and `gate`.
+</Card>
+
+<Card title="Rules Catalog (121 Rules)" icon="scale-balanced" color="#0284C7" href="/rules-catalog">
+  Every native `CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, and `WIRE_*` rule plus custom rules and waivers.
+</Card>
+
+<Card title="Output, Filtering & Batch Scripts" icon="wand-magic-sparkles" color="#059669" href="/output-and-filtering">
+  Terminal scorecards, SARIF/JSON/TSV outputs, batch edit hints, and `unsloppy plan --script python`.
+</Card>
+
+<Card title="Receipts, Gates & CI" icon="shield-halved" color="#7C3AED" href="/receipts-and-gates">
+  Honest `PASS` / `DEGRADED` / `TAINTED` verification receipts and PR regression blocking via `inspect --diff`.
+</Card>
+
+<Card title="MCP Server (46 AI Clients)" icon="robot" color="#D97706" href="/mcp-server">
+  Connect the `rmcp 3.17` stdio server (15 tools, 6 prompts) to Antigravity, Claude Code, Codex, Cursor, and more.
+</Card>
+
+<Card title="Rust Library API" icon="code" color="#2563EB" href="/library-api">
+  Embed `unsloppy` directly inside Rust `xtask` runners, integration tests, and MCP servers with zero subprocesses.
+</Card>
+
+<Card title="Toolchain Integrations" icon="puzzle-piece" color="#0D9488" href="/integrations">
+  Native `usage-ide-completions` (Warp, Inshellisense, Carapace, Nushell), `mr-boxington`, `mise`, and optional companions.
+</Card>
+
+<Card title="Architecture" icon="sitemap" color="#4F46E5" href="/architecture">
+  Five-layer lower-triangular 14-crate workspace DAG, parallel scanning, and zero-`unsafe` policy.
+</Card>
+
+</Columns>

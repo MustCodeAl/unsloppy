@@ -20,14 +20,23 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.12.0"
+          install: false
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          cache-key-suffix: check
+          save-on-pull-request: true
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: mise run fmt:check
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: mise run clippy
+      - name: Run rustdoc check
+        run: mise run doc
       - name: Run workspace tests
         run: cargo test --workspace
       - name: Run self-check and selftest
@@ -64,7 +73,7 @@ jobs:
             ext: zip
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2

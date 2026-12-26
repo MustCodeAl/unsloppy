@@ -1,4 +1,4 @@
-//! AST-backed Rust API Guidelines (R1–R50 delta beyond BeautifulRust) D0 rules:
+//! AST-backed Rust API ergonomics and contract rules (beyond `rust_idioms`):
 //! `RUST_PROCESS_EXIT_IN_LIB`, `RUST_PUB_REF_OWNED_PARAM`, `RUST_PUBLIC_STRING_ERROR`,
 //! `RUST_BUILDER_WITH_PREFIX`, `RUST_CATCH_UNWIND_IN_LIB`, `RUST_SILENT_RESULT_OK`,
 //! and `RUST_PUBLIC_RESULT_NO_ERRORS_DOC`.
@@ -13,8 +13,8 @@ use syn::{
     TraitItemFn, Type, Visibility,
 };
 
-use crate::ast::beautiful_rust::TargetKind;
 use crate::ast::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
+use crate::ast::rust_idioms::TargetKind;
 use crate::strip::StrippedLine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

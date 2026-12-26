@@ -56,13 +56,14 @@ pub(crate) fn render_batch_plan(
         String::new()
     };
 
+    let rail = style.paint(Tone::Blue, "│");
     out.push_str(&format!(
-        "{} {} {}\n\n",
-        style.paint(Tone::BlueBold, "▸"),
-        style.paint(Tone::Bold, "Batch-Fix Plan"),
+        "{} {} {}\n",
+        style.paint(Tone::BrightBlueBold, "╭─"),
+        style.pill(Tone::InfoPill, "BATCH PLAN"),
         style.paint(
-            Tone::Dim,
-            &format!("({waves} wave(s) · up to {max_p} parallel worker(s){fp_note})")
+            Tone::Cyan,
+            &format!("{waves} wave(s) · up to {max_p} parallel worker(s){fp_note}")
         ),
     ));
 
@@ -110,20 +111,25 @@ pub(crate) fn render_batch_plan(
         .collect();
     if !top_hotspots.is_empty() {
         out.push_str(&format!(
-            "  {} {}\n",
-            style.paint(Tone::YellowBold, "Hotspots:"),
-            style.paint(Tone::Cyan, &top_hotspots.join(", ")),
+            "{rail} {} {}\n",
+            style.paint(Tone::BrightYellowBold, "Hotspots:"),
+            style.paint(Tone::BrightCyan, &top_hotspots.join(", ")),
         ));
     }
 
     if let Some(first) = repeatable.first() {
         out.push_str(&format!(
-            "  {} {}\n",
-            style.paint(Tone::BlueBold, "Verify  :"),
-            style.paint(Tone::Green, &first.verify_cmd),
+            "{rail} {} {}\n",
+            style.paint(Tone::BrightBlueBold, "Verify  :"),
+            style.paint(Tone::BrightGreenBold, &first.verify_cmd),
+        ));
+        out.push_str(&format!(
+            "{rail} {} {}\n",
+            style.paint(Tone::BrightMagentaBold, "Script  :"),
+            style.paint(Tone::Cyan, "unsloppy plan --script python -o fix.py"),
         ));
     }
-    out.push('\n');
+    out.push_str(&format!("{}\n\n", style.paint(Tone::Blue, "╰───")));
 }
 
 fn render_hint_items(
@@ -235,7 +241,7 @@ fn actionable_playbook(h: &BatchEditHint) -> String {
 fn cli_tool_playbook(id: &str) -> Option<&'static str> {
     if id.starts_with("CARGO_AUDIT_") {
         Some(
-            "Run `cargo audit fix` or `cargo update -p <crate>`, then re-run `deslop pre-pr --with audit`.",
+            "Run `cargo audit fix` or `cargo update -p <crate>`, then re-run `unsloppy pre-pr --with audit`.",
         )
     } else if id.starts_with("CARGO_HAKARI_") {
         Some(

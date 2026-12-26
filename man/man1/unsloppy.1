@@ -1,10 +1,10 @@
 .TH UNSLOPPY 1
 .SH NAME
-unsloppy \- Layered code\-slop, architecture, security, and verification\-honesty harness
+unsloppy \- Fast multi\-language static verification, architectural layering, and honest receipt engine
 .SH SYNOPSIS
 \fBunsloppy\fR [OPTIONS] [COMMAND]
 .SH DESCRIPTION
-Catches AI\-generated shortcuts, API guideline regressions, missing error handling, concurrency hazards, and fake verification passes before they land in git history. Orchestrates deslop\-please (v0.3.0+), cargo\-deslopfy (v0.5.0+), anti\-slop, tokensave, and native BeautifulRust + Rust API Guidelines checks under one CLI and rmcp 3.14 server.
+Catches soundness bugs, error\-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve\-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop\-please, cargo\-deslopfy, tokensave, anti\-slop) under one CLI, Rust library, and rmcp 3.17 server.
 .PP
 .SH OPTIONS
 .TP
@@ -115,10 +115,10 @@ Generate offline crate\-context guidance or inspect a cached crate's `pub` API.
 Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git.
 .TP
 \fBmcp\fR
-Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations.
+Run the `rmcp 3.17` stdio MCP server or print/check/install client registrations.
 .TP
 \fBmcp serve\fR
-Run the `rmcp 3.14` stdio MCP server.
+Run the `rmcp 3.17` stdio MCP server.
 .TP
 \fBmcp print\fR
 Print ready\-to\-paste MCP client configuration snippets.
@@ -1131,7 +1131,7 @@ Emit JSON report.
 \fB\-h, \-\-help\fR
 Print help
 .SH "UNSLOPPY MCP"
-Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations.
+Run the `rmcp 3.17` stdio MCP server or print/check/install client registrations.
 .PP
 \fBUsage:\fR unsloppy mcp [OPTIONS] [COMMAND]
 .PP
@@ -1141,7 +1141,7 @@ Run the `rmcp 3.14` stdio MCP server or print/check/install client registrations
 \fB\-h, \-\-help\fR
 Print help
 .SH "UNSLOPPY MCP SERVE"
-Run the `rmcp 3.14` stdio MCP server.
+Run the `rmcp 3.17` stdio MCP server.
 .PP
 \fBUsage:\fR unsloppy mcp serve [OPTIONS]
 .PP

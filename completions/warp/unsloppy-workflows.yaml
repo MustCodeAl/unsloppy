@@ -1,0 +1,258 @@
+---
+name: "unsloppy doctor"
+command: "unsloppy doctor"
+description: "Diagnose local toolchains, companions (`deslop-please`, `deslopfy`, `anti-slop`), `tokensave`, and build-cache conflicts."
+tags:
+  - "unsloppy"
+  - "doctor"
+---
+name: "unsloppy init"
+command: "unsloppy init"
+description: "Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks."
+tags:
+  - "unsloppy"
+  - "init"
+---
+name: "unsloppy install"
+command: "unsloppy install"
+description: "Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup."
+tags:
+  - "unsloppy"
+  - "install"
+---
+name: "unsloppy upgrade"
+command: "unsloppy upgrade"
+description: "Check for updates or upgrade `unsloppy` to the latest release (alias: `update`)."
+tags:
+  - "unsloppy"
+  - "upgrade"
+---
+name: "unsloppy uninstall"
+command: "unsloppy uninstall"
+description: "Uninstall `unsloppy` and optionally remove user-scope MCP registrations."
+tags:
+  - "unsloppy"
+  - "uninstall"
+---
+name: "unsloppy config"
+command: "unsloppy config"
+description: "Show the resolved layered configuration (`global < mise < project < local < env`)."
+tags:
+  - "unsloppy"
+  - "config"
+---
+name: "unsloppy check"
+command: "unsloppy check"
+description: "Run sub-second static D0 checks and companion findings without compiling or invoking AI."
+tags:
+  - "unsloppy"
+  - "check"
+---
+name: "unsloppy pre-commit"
+command: "unsloppy pre-commit"
+description: "Lifecycle shortcut: fast D0 pre-commit verification."
+tags:
+  - "unsloppy"
+  - "pre-commit"
+---
+name: "unsloppy post-build"
+command: "unsloppy post-build"
+description: "Lifecycle shortcut: D0 + D1 post-build verification gate."
+tags:
+  - "unsloppy"
+  - "post-build"
+---
+name: "unsloppy pre-pr"
+command: "unsloppy pre-pr"
+description: "Lifecycle shortcut: full pre-PR gate with receipt generation."
+tags:
+  - "unsloppy"
+  - "pre-pr"
+---
+name: "unsloppy gate"
+command: "unsloppy gate"
+description: "Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt."
+tags:
+  - "unsloppy"
+  - "gate"
+---
+name: "unsloppy selftest"
+command: "unsloppy selftest"
+description: "Plant broken and clean fixtures to prove rules and receipt diffs catch real defects."
+tags:
+  - "unsloppy"
+  - "selftest"
+---
+name: "unsloppy status"
+command: "unsloppy status"
+description: "Unified repo health snapshot (doctor, static score, receipt, waivers, AI sync)."
+tags:
+  - "unsloppy"
+  - "status"
+---
+name: "unsloppy plan"
+command: "unsloppy plan"
+description: "Prioritized concurrency wave and batch-edit schedule for parallel agents."
+tags:
+  - "unsloppy"
+  - "plan"
+---
+name: "unsloppy rules list"
+command: "unsloppy rules list"
+description: "List deterministic rules (filterable by `--lang` and `--query`)."
+tags:
+  - "unsloppy"
+  - "rules"
+---
+name: "unsloppy rules show"
+command: "unsloppy rules show {{rule_id}}"
+description: "Show complete details, rationale, and fix for one rule ID."
+tags:
+  - "unsloppy"
+  - "rules"
+arguments:
+  - name: "rule_id"
+    description: "Exact rule ID (case-insensitive)."
+---
+name: "unsloppy waivers list"
+command: "unsloppy waivers list"
+description: "List active, expired, and stale waivers from `.unsloppy/waivers.json`."
+tags:
+  - "unsloppy"
+  - "waivers"
+---
+name: "unsloppy waivers check"
+command: "unsloppy waivers check"
+description: "Verify zero expired or stale waivers (exits 2 if any exist)."
+tags:
+  - "unsloppy"
+  - "waivers"
+---
+name: "unsloppy inspect"
+command: "unsloppy inspect"
+description: "Read a receipt or diff base vs. head receipts to block silent regressions."
+tags:
+  - "unsloppy"
+  - "inspect"
+---
+name: "unsloppy waive"
+command: "unsloppy waive --reason {{reason}} {{rule}}"
+description: "Record an explicit, justified rule waiver in `.unsloppy/waivers.json`."
+tags:
+  - "unsloppy"
+  - "waive"
+arguments:
+  - name: "reason"
+    description: "Technical justification explaining why this exception is safe (>= 12 chars)."
+  - name: "rule"
+    description: "Rule ID to waive (for example `RUST_CLONE_DENSITY`)."
+---
+name: "unsloppy deps"
+command: "unsloppy deps"
+description: "Inspect `Cargo.lock` duplicate versions, git sources, native TLS, and workspace features."
+tags:
+  - "unsloppy"
+  - "deps"
+---
+name: "unsloppy dsm"
+command: "unsloppy dsm"
+description: "Render workspace Dependency Structure Matrix (DSM) and verify crate layering."
+tags:
+  - "unsloppy"
+  - "dsm"
+---
+name: "unsloppy timings"
+command: "unsloppy timings"
+description: "Parse `cargo build --timings` HTML and highlight slow duplicate crates."
+tags:
+  - "unsloppy"
+  - "timings"
+---
+name: "unsloppy ai sync"
+command: "unsloppy ai sync"
+description: "Generate or drift-check Antigravity, Claude Code, Codex, and Cursor plugin files."
+tags:
+  - "unsloppy"
+  - "ai"
+---
+name: "unsloppy ai review-copy"
+command: "unsloppy ai review-copy"
+description: "Build a blinded copy-clarity review packet across help, rules, principles, and skills."
+tags:
+  - "unsloppy"
+  - "ai"
+---
+name: "unsloppy ai crate-context"
+command: "unsloppy ai crate-context"
+description: "Generate offline crate-context guidance or inspect a cached crate's `pub` API."
+tags:
+  - "unsloppy"
+  - "ai"
+---
+name: "unsloppy ai hooks"
+command: "unsloppy ai hooks"
+description: "Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git."
+tags:
+  - "unsloppy"
+  - "ai"
+---
+name: "unsloppy mcp serve"
+command: "unsloppy mcp serve"
+description: "Run the `rmcp 3.17` stdio MCP server."
+tags:
+  - "unsloppy"
+  - "mcp"
+---
+name: "unsloppy mcp print"
+command: "unsloppy mcp print"
+description: "Print ready-to-paste MCP client configuration snippets."
+tags:
+  - "unsloppy"
+  - "mcp"
+---
+name: "unsloppy mcp status"
+command: "unsloppy mcp status"
+description: "Check MCP registration and `tokensave` status across clients."
+tags:
+  - "unsloppy"
+  - "mcp"
+---
+name: "unsloppy mcp install"
+command: "unsloppy mcp install --provider {{provider}}"
+description: "Register `unsloppy` MCP server with Claude Code, Codex, Cursor, or Antigravity."
+tags:
+  - "unsloppy"
+  - "mcp"
+arguments:
+  - name: "provider"
+    description: "Target provider to register or remove."
+    default_value: "claude"
+---
+name: "unsloppy mcp uninstall"
+command: "unsloppy mcp uninstall --provider {{provider}}"
+description: "Remove `unsloppy` MCP server registration from Claude Code, Codex, Cursor, or Antigravity."
+tags:
+  - "unsloppy"
+  - "mcp"
+arguments:
+  - name: "provider"
+    description: "Target provider to register or remove."
+    default_value: "claude"
+---
+name: "unsloppy completions"
+command: "unsloppy completions {{shell}}"
+description: "Generate shell completion scripts via `usage-rs`."
+tags:
+  - "unsloppy"
+  - "completions"
+arguments:
+  - name: "shell"
+    description: "Target shell for completion script generation."
+    default_value: "bash"
+---
+name: "unsloppy spec"
+command: "unsloppy spec"
+description: "Emit the portable Usage KDL specification for `unsloppy` (alias: `usage`)."
+tags:
+  - "unsloppy"
+  - "spec"

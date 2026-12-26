@@ -5,5 +5,7 @@ pub mod dag;
 pub mod dsm;
 pub mod gha;
 pub mod rules;
+pub mod twelve_factor;
+pub mod ui_rules;
 pub mod walker;
 pub mod workspace_roots;

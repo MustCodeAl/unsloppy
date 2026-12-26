@@ -162,29 +162,41 @@ pub fn parse_output_format(raw: &str) -> Option<OutputFormat> {
 
 pub(crate) fn priority_tone(prio: &str) -> Tone {
     match prio {
-        "P0" => Tone::RedBold,
-        "P1" => Tone::YellowBold,
-        "P2" => Tone::MagentaBold,
-        _ => Tone::BlueBold,
+        "P0" => Tone::BrightRedBold,
+        "P1" => Tone::BrightYellowBold,
+        "P2" => Tone::BrightMagentaBold,
+        _ => Tone::BrightBlueBold,
     }
 }
 
 pub(crate) fn score_colored(style: Style, errors: usize, warnings: usize, text: &str) -> String {
     if errors > 0 {
-        style.paint(Tone::RedBold, text)
+        style.paint(Tone::BrightRedBold, text)
     } else if warnings > 0 {
-        style.paint(Tone::YellowBold, text)
+        style.paint(Tone::BrightYellowBold, text)
     } else {
-        style.paint(Tone::GreenBold, text)
+        style.paint(Tone::BrightGreenBold, text)
     }
 }
 
-/// Renders a compact 10-cell visual score meter bar (`[████████░░]`) colored by verdict.
+/// Renders a compact 10-cell visual score meter bar (`[████████░░]`) with bright filled cells and dimmed empty cells.
 pub(crate) fn score_meter_bar(style: Style, score: u32, errors: usize, warnings: usize) -> String {
     let filled = usize::try_from(score.min(100) / 10).unwrap_or(10);
     let empty = 10usize.saturating_sub(filled);
-    let bar = format!("[{}{}]", "█".repeat(filled), "░".repeat(empty));
-    score_colored(style, errors, warnings, &bar)
+    let fill_tone = if errors > 0 || score < 50 {
+        Tone::BrightRedBold
+    } else if warnings > 0 || score < 85 {
+        Tone::BrightYellowBold
+    } else {
+        Tone::BrightGreenBold
+    };
+    format!(
+        "{}{}{}{}",
+        style.paint(Tone::Dim, "["),
+        style.paint(fill_tone, &"█".repeat(filled)),
+        style.paint(Tone::Dim, &"░".repeat(empty)),
+        style.paint(Tone::Dim, "]"),
+    )
 }
 
 #[cfg(test)]

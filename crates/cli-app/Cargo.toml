@@ -36,6 +36,7 @@ pack-ts.workspace = true
 pack-wire.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+usage-ide-completions.workspace = true
 usage-rs.workspace = true
 
 [dev-dependencies]

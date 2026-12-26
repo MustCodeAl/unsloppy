@@ -1,7 +1,7 @@
 ---
 trigger: glob
 globs: "**/*.rs, **/Cargo.toml"
-description: Enforce unsloppy Rust soundness, BeautifulRust + API guidelines, workspace layering, crate-context lookup, and zero-slop conventions.
+description: Enforce unsloppy Rust soundness, API ergonomics, workspace layering, crate-context lookup, and clean error handling.
 ---
 
 # Rust Guardrails (`unsloppy`)
