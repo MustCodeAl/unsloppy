@@ -35,16 +35,16 @@ A lean Rust engineering harness that catches AI-generated code slop, API guideli
 # Option 1: Install prebuilt release binary via mise (recommended)
 mise use -g github:MustCodeAl/unsloppy
 # Or link the bundled mise plugin directly:
-mise plugins link unsloppy ./contrib/mise/unsloppy && mise use -g unsloppy@0.8.1
+mise plugins link unsloppy ./contrib/mise/unsloppy && mise use -g unsloppy@0.9.0
 
 # Option 2: One-line installer (prefers mise, then verified GitHub release tarball, then system Cargo)
 curl -fsSL https://raw.githubusercontent.com/MustCodeAl/unsloppy/main/scripts/install.sh | sh
 
 # Option 3: Install from Git with your system Cargo/rustc (Rust 1.101+)
-cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.1 --locked unsloppy-cli
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
 
 # Option 4: Install from a local checkout
-cargo install --path crates/cli-app --locked
+cargo install --path crates/cli --locked
 ```
 
 Built-in lifecycle management commands:
@@ -100,7 +100,7 @@ Add `unsloppy` to your `Cargo.toml` to invoke checks, gates, DSM layering, depen
 
 ```toml
 [dependencies]
-unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.8.1" }
+unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.9.0" }
 ```
 
 ```rust

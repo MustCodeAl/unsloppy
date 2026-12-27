@@ -28,7 +28,7 @@ run = "cargo build --release --bin unsloppy"
 
 [tasks.install]
 description = "Install the unsloppy CLI binary into Cargo's bin directory"
-run = "cargo install --path crates/cli-app --locked"
+run = "cargo install --path crates/cli --locked"
 
 # --- Formatting, Linting & Tests ---
 
@@ -104,7 +104,7 @@ run = "cargo test -p unsloppy-cli --test doc_counts"
 
 [tasks."test:harness"]
 description = "Verify zero-drift parity between ai/ sources and generated agent harnesses"
-run = "cargo test -p unsloppy-ai-harness --test sync_test"
+run = "cargo test -p unsloppy-harnesses --test sync_test"
 
 [tasks.doc]
 description = "Build workspace rustdoc with warnings denied"
@@ -157,7 +157,7 @@ description = "Fast local pre-commit check (format, clippy, harness & doc parity
 run = [
   "cargo fmt --all -- --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
-  "cargo test -p unsloppy-ai-harness --test sync_test",
+  "cargo test -p unsloppy-harnesses --test sync_test",
   "cargo test -p unsloppy-cli --test doc_counts",
 ]
 

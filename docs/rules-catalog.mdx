@@ -3,15 +3,15 @@ title: "Rules Catalog (129 Native Rules)"
 description: "Exhaustive reference for all 129 native deterministic D0 rules (CORE_*, UI_*, 62 RUST_* including BeautifulRust, GO_*, TS_*, WIRE_*), Twelve-Factor checks, companion rules, custom rules, scoped exceptions, and human-only waivers."
 ---
 
-<Badge color="orange">v0.8.1</Badge> <Badge color="green">129 Native D0 Rules</Badge> <Badge color="purple">18 CORE · 16 UI / WCAG</Badge> <Badge color="blue">62 RUST</Badge> <Badge color="teal">18 GO · 11 TS · 4 WIRE</Badge>
+<Badge color="orange">v0.9.0</Badge> <Badge color="green">129 Native D0 Rules</Badge> <Badge color="purple">18 CORE · 16 UI / WCAG</Badge> <Badge color="blue">62 RUST</Badge> <Badge color="teal">18 GO · 11 TS · 4 WIRE</Badge>
 
 <Columns cols={2}>
 
-<Card title="New in v0.8.1: 8 BeautifulRust AST & Rustdoc Rules" icon="code" color="#0284C7">
+<Card title="New in v0.9.0: 8 BeautifulRust AST & Rustdoc Rules" icon="code" color="#0284C7">
   Expands `RUST_*` from 54 to 62 with AST and doc checks not covered by default Clippy: `RUST_DERIVABLE_STRUCT_BOUNDS`, `RUST_CUSTOM_ORD_DERIVED_EQ`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_ERROR_ENUM_NO_ERROR_IMPL`, `RUST_DOC_EXAMPLE_UNWRAP`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, and `RUST_DROP_BLOCKING`.
 </Card>
 
-<Card title="New in v0.8.1: Scoped Exceptions & File-Level Waivers" icon="shield-halved" color="#C2410C">
+<Card title="New in v0.9.0: Scoped Exceptions & File-Level Waivers" icon="shield-halved" color="#C2410C">
   Exempt native or companion (`DESLOPFY_*`, `DESLOP_PLEASE_*`, `ANTISLOP_*`) rules by path glob in `unsloppy.toml` `[[exceptions]]`, `.unsloppy/waivers.json`, or `// unsloppy:allow-file` with strict 12+ char reason, expiry, and stale validation.
 </Card>
 
@@ -70,21 +70,21 @@ unsloppy rules show RUST_PROD_UNWRAP   # print full summary, why, and fix for on
 
 Every language pack parses source files into a real AST first for structural precision, and falls back seamlessly to a comment/string-stripped lexical scanner if a file contains mid-edit syntax errors:
 
-- **Rust (`pack-rust`, `syn` + `proc-macro2` `span-locations`)**:
+- **Rust (`lang-rust`, `syn` + `proc-macro2` `span-locations`)**:
   - Parses each `.rs` file once via `syn::parse_file` with `span-locations` enabled so every AST node maps back to exact 1-based line numbers.
   - Drives AST-level region stripping (`#[cfg(test)]`, `impl Drop`), multi-line function signature checks (`RUST_RAW_BOOL_PARAM`, `RUST_BORROWED_OWNED_PARAM`, `RUST_PUB_REF_OWNED_PARAM`, `RUST_BOX_DYN_ERROR_API`, `RUST_PUBLIC_WEAK_ERROR`, `RUST_PUBLIC_STRING_ERROR`, `RUST_RC_IN_PUBLIC_API`, `RUST_BOX_DYN_ANY`, `RUST_PUBLIC_GET_PREFIX`, `RUST_BUILDER_WITH_PREFIX`, `RUST_PUBLIC_RESULT_NO_ERRORS_DOC`, `RUST_UNSAFE_FN_NO_SAFETY_DOC`), async/lock analysis (`RUST_MUTEX_ACROSS_AWAIT`, `RUST_BLOCKING_IN_ASYNC`), call-graph regex caching (`RUST_UNCACHED_REGEX`), UTF-8 byte-slice bounds checks (`RUST_UTF8_BYTE_SLICE`), and Rust idiom checks (`RUST_STATIC_MUT`, `RUST_CHECK_THEN_UNWRAP`, `RUST_LOSSY_MAP_ERR`, `RUST_PROCESS_EXIT_IN_LIB`, `RUST_CATCH_UNWIND_IN_LIB`, `RUST_SILENT_RESULT_OK`).
-  - **Bounded Container-Macro Descent (`crates/pack-rust/src/ast/macro_descent.rs`)**: AST visitors (`RegionVisitor`, `SignatureVisitor`, `AsyncRulesVisitor`) descend into container macros (`cfg_if!`, `select!`, `join!`, and brace/statement/expression macro bodies) up to `MAX_MACRO_DEPTH = 4` while preserving original source spans. Template bodies of `macro_rules!` definitions (`is_macro_definition`) are explicitly skipped so macro definitions do not trigger false positives.
-- **Go (`pack-go`, `tree-sitter-go`)**:
-  - Parses `.go` files via `tree-sitter-go` (`crates/pack-go/src/ast.rs`). Tracks package kind (`package main` vs. library packages), `http.Handler` parameter signatures (`http.ResponseWriter`, `*http.Request`), `for`-loop and closure nesting (`GO_DEFER_IN_LOOP`, `GO_TIME_AFTER_IN_LOOP`), `StdoutPipe`/`StderrPipe` vs. `Start`/`Output`/`CombinedOutput` state (`GO_UNREAD_CMD_PIPE`), `time.NewTicker` `.Stop()` tracking (`GO_TICKER_NO_STOP`), goroutine UI signal mutations outside `ui.PostUI` (`GO_BG_UI_MUTATION`), and signal writes inside `ui.Node` render functions (`GO_VIEW_RENDER_SIGNAL_WRITE`).
+  - **Bounded Container-Macro Descent (`crates/lang-rust/src/ast/macro_descent.rs`)**: AST visitors (`RegionVisitor`, `SignatureVisitor`, `AsyncRulesVisitor`) descend into container macros (`cfg_if!`, `select!`, `join!`, and brace/statement/expression macro bodies) up to `MAX_MACRO_DEPTH = 4` while preserving original source spans. Template bodies of `macro_rules!` definitions (`is_macro_definition`) are explicitly skipped so macro definitions do not trigger false positives.
+- **Go (`lang-go`, `tree-sitter-go`)**:
+  - Parses `.go` files via `tree-sitter-go` (`crates/lang-go/src/ast.rs`). Tracks package kind (`package main` vs. library packages), `http.Handler` parameter signatures (`http.ResponseWriter`, `*http.Request`), `for`-loop and closure nesting (`GO_DEFER_IN_LOOP`, `GO_TIME_AFTER_IN_LOOP`), `StdoutPipe`/`StderrPipe` vs. `Start`/`Output`/`CombinedOutput` state (`GO_UNREAD_CMD_PIPE`), `time.NewTicker` `.Stop()` tracking (`GO_TICKER_NO_STOP`), goroutine UI signal mutations outside `ui.PostUI` (`GO_BG_UI_MUTATION`), and signal writes inside `ui.Node` render functions (`GO_VIEW_RENDER_SIGNAL_WRITE`).
   - **Architecture lints**: Evaluates root and nested `.go-arch-lint.yml` (v3) `components`, `deps`, and `vendor` rules (`GO_ARCH_BOUNDARY`).
-- **TypeScript / JavaScript (`pack-ts`, `oxc_parser`)**:
-  - Parses `.ts`/`.tsx` files via `oxc_parser` backed by thread-local `oxc_allocator::Allocator` arenas (`with_ts_allocator`) reused across Rayon worker threads (`crates/pack-ts/src/ast.rs`). Checks explicit `any`, double-cast type laundering (`as unknown as T` / `as any as T`) without `// SAFETY:`, empty `catch` blocks without explanatory comments, `async` functions lacking `await`, `void` promises lacking `.catch(...)`, and `ts_layer_order` upward imports (`TS_ARCH_BOUNDARY`).
+- **TypeScript / JavaScript (`lang-ts`, `oxc_parser`)**:
+  - Parses `.ts`/`.tsx` files via `oxc_parser` backed by thread-local `oxc_allocator::Allocator` arenas (`with_ts_allocator`) reused across Rayon worker threads (`crates/lang-ts/src/ast.rs`). Checks explicit `any`, double-cast type laundering (`as unknown as T` / `as any as T`) without `// SAFETY:`, empty `catch` blocks without explanatory comments, `async` functions lacking `await`, `void` promises lacking `.catch(...)`, and `ts_layer_order` upward imports (`TS_ARCH_BOUNDARY`).
 - **Automatic Lexical Fallback**:
   - When `syn::parse_file` fails, `tree-sitter-go` reports `root.has_error()`, or `oxc_parser` reports `ret.panicked || !ret.errors.is_empty()`, the pack transparently switches to its comment/string-stripped line scanner (`strip.rs` + lexical predicates). Incomplete mid-edit files never crash `unsloppy check`.
 
 ### 1.2 File Discovery, Directory Exclusions & Test-Region Exclusion
 
-File discovery (`crates/core-scanner/src/walker.rs`) walks the workspace in parallel via `ignore::WalkBuilder`, skipping symlinks, `.gitignore`/`.git/info/exclude` entries, and default build/state directories (`.git`, `target`, `node_modules`, `dist`, `build`, `vendor`, `.unsloppy`, `.deslop`, `.ohmyrust`, `.tokensave`), plus any `exclude_dirs` configured in `unsloppy.toml` / `deslop.toml`. Source reads are bounded (`16 MiB` for language files, `2 MiB` for agnostic configs).
+File discovery (`crates/scan/src/walker.rs`) walks the workspace in parallel via `ignore::WalkBuilder`, skipping symlinks, `.gitignore`/`.git/info/exclude` entries, and default build/state directories (`.git`, `target`, `node_modules`, `dist`, `build`, `vendor`, `.unsloppy`, `.deslop`, `.ohmyrust`, `.tokensave`), plus any `exclude_dirs` configured in `unsloppy.toml` / `deslop.toml`. Source reads are bounded (`16 MiB` for language files, `2 MiB` for agnostic configs).
 
 Each file is classified into a `FileScope` (`classify_scope`):
 
@@ -96,7 +96,7 @@ Each file is classified into a `FileScope` (`classify_scope`):
 | `BuildScript` | `build.rs` outside `src/` | Treated as build-time tooling (`is_production_code()` is true for non-test/bench/example code; `CORE_LARGE_FILE` and `CORE_CRYPTIC_ERROR_COPY` check `FileScope::Production`). |
 | `Production` | All remaining source files and manifests | Subject to all active D0 rules. |
 
-**In-file Rust test-region exclusion (`crates/pack-rust/src/ast/regions.rs`)**:
+**In-file Rust test-region exclusion (`crates/lang-rust/src/ast/regions.rs`)**:
 - AST `RegionVisitor` marks every line inside `#[test]`, `#[*::test]` (such as `#[tokio::test]`), `#[cfg(test)]`, `#[cfg(all(test, ...))]`, and `#[cfg(any(..., test))]` as `in_test = true`, while explicitly **keeping `#[cfg(not(test))]` as production code**.
 - Out-of-line test modules (`#[cfg(test)] mod foo;` resolved via `collect_cfg_test_module_paths`) are also marked as test files.
 - Inside `cfg_if!` blocks, outer branch `#[cfg(...)]` attributes are propagated onto each contained item before `has_test_attr` runs.
@@ -104,11 +104,11 @@ Each file is classified into a `FileScope` (`classify_scope`):
 
 ### 1.3 `impl Drop` Detection
 
-In `crates/pack-rust/src/ast/regions.rs`, `RegionVisitor::visit_item_impl` inspects every trait `impl` block whose trait path ends in `Drop` (`impl Drop for T` or `impl std::ops::Drop for T`) and marks its entire span as `in_drop_impl = true` (with a lexical fallback in `strip.rs` when AST parsing fails). Lines with `in_drop_impl == true` and `in_test == false` trigger `RUST_DROP_PANIC` (instead of `RUST_PROD_UNWRAP` / `RUST_PROD_PANIC`) whenever `.unwrap()`, `.expect()`, or `panic!`/`unimplemented!`/`unreachable!` appears.
+In `crates/lang-rust/src/ast/regions.rs`, `RegionVisitor::visit_item_impl` inspects every trait `impl` block whose trait path ends in `Drop` (`impl Drop for T` or `impl std::ops::Drop for T`) and marks its entire span as `in_drop_impl = true` (with a lexical fallback in `strip.rs` when AST parsing fails). Lines with `in_drop_impl == true` and `in_test == false` trigger `RUST_DROP_PANIC` (instead of `RUST_PROD_UNWRAP` / `RUST_PROD_PANIC`) whenever `.unwrap()`, `.expect()`, or `panic!`/`unimplemented!`/`unreachable!` appears.
 
 ### 1.4 Priority Tiers (`P0`–`P3`), Certainty Levels & False-Positive Heuristics (`~`)
 
-`unsloppy` enriches every finding with deterministic triage metadata (`crates/core-receipt/src/batch_hints.rs` and `crates/core-receipt/src/organize/classify.rs`):
+`unsloppy` enriches every finding with deterministic triage metadata (`crates/report/src/batch_hints.rs` and `crates/report/src/organize/classify.rs`):
 
 - **Priority Tiers (`P0`–`P3`, `finding_priority`)**:
   - **`P0` (Highest urgency)**: Security, unsafety, injection, secrets, expired waivers, or `RuntimeD2` findings — any rule ID starting with `SEC_` or containing `UNSAFE`, `INJECTION`, `SECRET`, `EXPIRED_WAIVER`, or `layer == Layer::RuntimeD2`.
@@ -308,8 +308,8 @@ core_io::atomic_write(Path::new("token.json"), payload.as_bytes())?;
 # unsloppy.toml
 layer_order = ["core", "pack", "mcp", "cli"]
 
-# Bad: crates/core-scanner/Cargo.toml depends on `pack-rust` (upward edge: pack > core)
-# Good: move shared types into `core-contract` so `pack-rust` and `core-scanner` both depend downward
+# Bad: crates/scan/Cargo.toml depends on `lang-rust` (upward edge: pack > core)
+# Good: move shared types into `schema` so `lang-rust` and `scan` both depend downward
 ```
 
 ---
@@ -1445,11 +1445,11 @@ source.addEventListener("turn_completed", onTurn);
 
 ## 3. Complete Companion Rule Reference
 
-During `unsloppy check` (and `unsloppy gate`), `unsloppy` runs installed companion collectors in parallel (`crates/core-runner/src/companion_findings.rs`) and merges their diagnostics into the unified `Finding` stream (respecting `disabled_rules`, `exclude_dirs`, `--lang`, `--changed`, and `(rule_id, file, line)` deduplication). Set `UNSLOPPY_SKIP_EXTERNAL_FINDINGS=1` to run pure native `D0` only.
+During `unsloppy check` (and `unsloppy gate`), `unsloppy` runs installed companion collectors in parallel (`crates/engine/src/companion_findings.rs`) and merges their diagnostics into the unified `Finding` stream (respecting `disabled_rules`, `exclude_dirs`, `--lang`, `--changed`, and `(rule_id, file, line)` deduplication). Set `UNSLOPPY_SKIP_EXTERNAL_FINDINGS=1` to run pure native `D0` only.
 
 ### 3.1 `DESLOP_PLEASE_*` (`deslop-please` v0.3.0+)
 
-Executed when a supported manifest exists (`Cargo.toml`, `go.mod`/`go.work`, `package.json`/`tsconfig.json`/`jsconfig.json`, `pyproject.toml`, `Package.swift`, `pom.xml`, `build.gradle*`, `CMakeLists.txt`, `meson.build`, etc.). All 7 structural lints plus stale-allowlist tracking map directly from `crates/core-runner/src/companion_deslop_please.rs`:
+Executed when a supported manifest exists (`Cargo.toml`, `go.mod`/`go.work`, `package.json`/`tsconfig.json`/`jsconfig.json`, `pyproject.toml`, `Package.swift`, `pom.xml`, `build.gradle*`, `CMakeLists.txt`, `meson.build`, etc.). All 7 structural lints plus stale-allowlist tracking map directly from `crates/engine/src/companion_deslop_please.rs`:
 
 | Normalized Rule ID | Underlying Lint | Layer | Severity | What it detects & How to fix |
 |---|---|---|---|---|
@@ -1471,7 +1471,7 @@ Executed when a supported manifest exists (`Cargo.toml`, `go.mod`/`go.work`, `pa
 
 ### 3.2 `DESLOPFY_*` (`cargo-deslopfy` v0.5.0+)
 
-Runs `cargo deslopfy --format json` (adding `--changed-since HEAD` when `--changed` is active) inside Cargo workspaces that have `Cargo.lock`, `deslopfy.toml`, or `deslopfy-baseline.toml` (`crates/core-runner/src/companion_findings.rs`):
+Runs `cargo deslopfy --format json` (adding `--changed-since HEAD` when `--changed` is active) inside Cargo workspaces that have `Cargo.lock`, `deslopfy.toml`, or `deslopfy-baseline.toml` (`crates/engine/src/companion_findings.rs`):
 
 | Rule ID | Layer | Severity | Meaning & Remediation |
 |---|---|---|---|
@@ -1488,7 +1488,7 @@ Runs `cargo deslopfy --format json` (adding `--changed-since HEAD` when `--chang
 
 ### 3.3 `ANTISLOP_*` (`anti-slop` v4.1+)
 
-Ingests Mode 2 audit reports and UI direction guardrails (`crates/core-runner/src/companion_antislop.rs`):
+Ingests Mode 2 audit reports and UI direction guardrails (`crates/engine/src/companion_antislop.rs`):
 
 | Rule ID | Layer | Severity | Trigger & Remediation |
 |---|---|---|---|
@@ -1501,7 +1501,7 @@ Ingests Mode 2 audit reports and UI direction guardrails (`crates/core-runner/sr
 
 ### 3.4 `TOKENSAVE_*` (`tokensave`)
 
-When `.tokensave/` and `tokensave` exist, `unsloppy` invokes `tokensave quality-diff`, `tokensave verify --json`, and `tokensave status --json` (`crates/core-runner/src/companion_tokensave.rs`):
+When `.tokensave/` and `tokensave` exist, `unsloppy` invokes `tokensave quality-diff`, `tokensave verify --json`, and `tokensave status --json` (`crates/engine/src/companion_tokensave.rs`):
 
 | Rule ID | Layer | Severity | Meaning & Remediation |
 |---|---|---|---|
@@ -1518,7 +1518,7 @@ When `.tokensave/` and `tokensave` exist, `unsloppy` invokes `tokensave quality-
 
 ### 3.5 Rust Ecosystem & Deep Companions (`CARGO_*`, `RUST_ANYTHING_*`, `FAST_ANYTHING_*`)
 
-Collected automatically from cached state files under `.unsloppy/` (or `.deslop/`) or `mutants.out/missed.txt`, and executed live when `UNSLOPPY_DEEP_FINDINGS=1` (`crates/core-runner/src/companion_rust_ecosystem.rs` and `companion_deep_tools.rs`):
+Collected automatically from cached state files under `.unsloppy/` (or `.deslop/`) or `mutants.out/missed.txt`, and executed live when `UNSLOPPY_DEEP_FINDINGS=1` (`crates/engine/src/companion_rust_ecosystem.rs` and `companion_deep_tools.rs`):
 
 | Rule ID | Tool / Source | Layer | Severity | Cached State / Live Command |
 |---|---|---|---|---|
@@ -1538,9 +1538,9 @@ Collected automatically from cached state files under `.unsloppy/` (or `.deslop/
 
 ## 4. Custom Rules Cookbook (`[[custom_rules]]`)
 
-Define project-specific forbidden-substring guardrails in `unsloppy.toml` (or legacy `deslop.toml`). Custom rules are parsed in `crates/core-contract/src/custom_rule.rs` with strict validation (`#[serde(deny_unknown_fields)]`) and evaluated on non-comment production lines (`FileScope::Production`, `!is_manifest`) in `crates/core-scanner/src/rules/mod.rs`.
+Define project-specific forbidden-substring guardrails in `unsloppy.toml` (or legacy `deslop.toml`). Custom rules are parsed in `crates/schema/src/custom_rule.rs` with strict validation (`#[serde(deny_unknown_fields)]`) and evaluated on non-comment production lines (`FileScope::Production`, `!is_manifest`) in `crates/scan/src/rules/mod.rs`.
 
-### Schema Reference (`crates/core-contract/src/custom_rule.rs`)
+### Schema Reference (`crates/schema/src/custom_rule.rs`)
 
 | Field | Type | Required | Validation & Behavior |
 |---|---|---|---|
@@ -1683,10 +1683,10 @@ unsloppy waivers check           # fail if any waiver is expired, stale, or malf
 
 ### Governance, Anti-Trivial Validation & Tainting Rules
 
-- **Minimum justification (`crates/core-ratchet/src/reason.rs`)**: Every waiver `reason`, `#[expect(..., reason = "...")]`, `#[allow(..., reason = "...")]`, and `// SAFETY:` comment must be at least **12 characters** (after trimming quotes and `.`/`!`) and must not use placeholder strings (`ok`, `safe`, `fix`, `todo`, `later`, `temp`, `tmp`, `ignore`, `none`, `wip`, `hack`, `skip`, `na`, `n/a`, `trust me`, `works`, `needed`, `fine`, `test`, `legacy`, `todo:`, `fixme:`, `temporary workaround`, `placeholder`, `document reason`, `fix later`, `remove later`, `will fix`). Violations emit `CORE_TRIVIAL_WAIVER`, `RUST_TRIVIAL_LINT_REASON`, or `RUST_WEAK_SAFETY_COMMENT`.
-- **Expiration & staleness (`crates/core-ratchet/src/waiver.rs` & `waiver_codec.rs`)**:
+- **Minimum justification (`crates/policy/src/reason.rs`)**: Every waiver `reason`, `#[expect(..., reason = "...")]`, `#[allow(..., reason = "...")]`, and `// SAFETY:` comment must be at least **12 characters** (after trimming quotes and `.`/`!`) and must not use placeholder strings (`ok`, `safe`, `fix`, `todo`, `later`, `temp`, `tmp`, `ignore`, `none`, `wip`, `hack`, `skip`, `na`, `n/a`, `trust me`, `works`, `needed`, `fine`, `test`, `legacy`, `todo:`, `fixme:`, `temporary workaround`, `placeholder`, `document reason`, `fix later`, `remove later`, `will fix`). Violations emit `CORE_TRIVIAL_WAIVER`, `RUST_TRIVIAL_LINT_REASON`, or `RUST_WEAK_SAFETY_COMMENT`.
+- **Expiration & staleness (`crates/policy/src/waiver.rs` & `waiver_codec.rs`)**:
   - `expires_on` uses strict `YYYY-MM-DD` format; once past `today_ymd`, the waiver stops suppressing findings and emits `CORE_EXPIRED_WAIVER` (`error`).
   - Non-expired waivers matching zero findings or targeting a missing/renamed file emit `CORE_STALE_WAIVER` (`warning`).
   - Malformed `.unsloppy/waivers.json` (or `.deslop/waivers.json`) files emit `CORE_INVALID_WAIVER_FILE` (`error`), and invalid individual entries emit `CORE_TRIVIAL_WAIVER` (`error`).
-- **Receipt tainting (`crates/core-receipt/src/builder.rs`)**: Active inline or project waivers (`waived_count > 0`), expired waivers (`expired_waivers > 0`), skipped/degraded steps, dirty git working trees, and production `unsafe` blocks mark `VerificationReceipt.tainted = true` with human-readable `taint_reasons` until resolved.
-- **Human-only enforcement (`crates/mcp-server/src/tools.rs`)**: Waivers are intentionally **excluded from the MCP server**. `list_tools` omits `unsloppy_waive`, and calling `unsloppy_waive` directly returns `isError: true` instructing the AI agent to ask a human operator to run `unsloppy waive` in the CLI.
+- **Receipt tainting (`crates/report/src/builder.rs`)**: Active inline or project waivers (`waived_count > 0`), expired waivers (`expired_waivers > 0`), skipped/degraded steps, dirty git working trees, and production `unsafe` blocks mark `VerificationReceipt.tainted = true` with human-readable `taint_reasons` until resolved.
+- **Human-only enforcement (`crates/mcp/src/tools.rs`)**: Waivers are intentionally **excluded from the MCP server**. `list_tools` omits `unsloppy_waive`, and calling `unsloppy_waive` directly returns `isError: true` instructing the AI agent to ask a human operator to run `unsloppy waive` in the CLI.

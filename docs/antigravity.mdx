@@ -3,7 +3,7 @@ title: "Google Antigravity Guide"
 description: "Configure unsloppy with Google Antigravity: plugin manifest, PreToolUse guardrails, workbench UI, MCP registration, and TokenSave pairing."
 ---
 
-<Badge color="orange">v0.8.1</Badge> <Badge color="blue">Antigravity Plugin</Badge> <Badge color="purple">PreToolUse Guardrails</Badge> <Badge color="green">Workbench UI</Badge>
+<Badge color="orange">v0.9.0</Badge> <Badge color="blue">Antigravity Plugin</Badge> <Badge color="purple">PreToolUse Guardrails</Badge> <Badge color="green">Workbench UI</Badge>
 
 <Tip>
 Use `unsloppy ai sync --check` in CI to ensure `.agents/`, skills, agents, and Antigravity plugin manifests stay 100% synced with `ai/`.
@@ -36,7 +36,7 @@ agy --agent unsloppy-auditor
 
 ## 2. Complete Antigravity Plugin & Workspace Anatomy (`unsloppy ai sync`)
 
-Running `unsloppy ai sync` regenerates every plugin and workspace file from canonical `ai/` sources (`sync_harnesses` in `crates/ai-harness/src/sync.rs`), marks `scripts/antigravity-hook.sh` executable (`0o755`), and removes stale `openai.yaml` files when `disable-model-invocation` is false:
+Running `unsloppy ai sync` regenerates every plugin and workspace file from canonical `ai/` sources (`sync_harnesses` in `crates/harnesses/src/sync.rs`), marks `scripts/antigravity-hook.sh` executable (`0o755`), and removes stale `openai.yaml` files when `disable-model-invocation` is false:
 
 | Generated Path | Role in Antigravity |
 |---|---|
@@ -63,7 +63,7 @@ unsloppy ai sync --check
 
 ## 3. Synced Skills (10) & Bundled Agents (2)
 
-### 3.1 All 10 Synced Skills (`crates/ai-harness/src/catalog.rs`)
+### 3.1 All 10 Synced Skills (`crates/harnesses/src/catalog.rs`)
 
 | Skill Slug | Explicit-Only (`openai.yaml`) | Purpose |
 |---|---|---|

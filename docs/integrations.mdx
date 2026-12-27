@@ -3,7 +3,7 @@ title: "Toolchain Integrations"
 description: "Native integration with mise, mr-boxington (mbx), usage-ide-completions, mcp-dock-lib-rs, and optional external companions (deslop-please, cargo-deslopfy, tokensave, antislop)."
 ---
 
-<Badge color="orange">v0.8.1</Badge> <Badge color="teal">Optional Companions</Badge> <Badge color="blue">mise + mbx</Badge> <Badge color="purple">46 AI Clients</Badge>
+<Badge color="orange">v0.9.0</Badge> <Badge color="teal">Optional Companions</Badge> <Badge color="blue">mise + mbx</Badge> <Badge color="purple">46 AI Clients</Badge>
 
 <Note>
 All 129 native D0 rules, AST scanners, DSM/deps/timings analyzers, and verification receipts are 100% first-party Rust. External CLIs are automatically detected only when installed on `PATH`, and repeat runs reuse `.unsloppy/cache/companions-v1.json` (keyed by parallel `rayon` metadata fingerprints; set `UNSLOPPY_NO_CACHE=1` to bypass).
@@ -92,7 +92,7 @@ mise use --global --tool-option mr_boxington=true rust mr-boxington
 
 #### How `unsloppy` Integrates & Probes It
 
-1. **`unsloppy doctor` (`crates/pack-rust/src/doctor_cache.rs`)**:
+1. **`unsloppy doctor` (`crates/lang-rust/src/doctor_cache.rs`)**:
    - **`mbx` probe**: Checks `mbx --version` and runs `mbx doctor` (3s timeout) to confirm the Cargo shim and shared cache are healthy.
    - **`rustc_wrapper` conflict guard**: Compares shell `RUSTC_WRAPPER`, `.cargo/config.toml` (`build.rustc-wrapper`), and `~/.cargo/config.toml`. Marks `Blocking` if env vs. project wrapper disagrees or if the wrapper binary does not exist on `PATH`; marks `Degraded` if project vs. global wrapper differs or if a non-`mbx` wrapper (`sccache`) is active alongside `mbx`.
    - **`worktree_cache` probe**: Runs `git worktree list --porcelain` and checks `CARGO_TARGET_DIR` / `[build] target-dir`. Warns (`Degraded`) if multiple worktrees share `CARGO_TARGET_DIR` (lock contention) or lack `mbx`/`kache`/`sccache`.
@@ -123,7 +123,7 @@ tokensave sync
 
 #### How `unsloppy` Integrates & Probes It
 
-1. **Walker Exclusion**: `.tokensave` is in `core-scanner`'s `DEFAULT_SKIP_DIRS`, so local libSQL databases never pollute D0 scans.
+1. **Walker Exclusion**: `.tokensave` is in `scan`'s `DEFAULT_SKIP_DIRS`, so local libSQL databases never pollute D0 scans.
 2. **`unsloppy doctor`**: Checks `tokensave --version` and whether `.tokensave/` exists (`Healthy` when both present, `Degraded` when unindexed or missing).
 3. **`unsloppy check` (`companion_tokensave.rs`)**: Uses a zero-spawn `PATH` lookup (`binary_exists_on_path`) and the content-addressed companion cache (keyed on `.tokensave/` metadata and git `HEAD`/index stamps). When `tokensave` and `.tokensave/` exist, runs `tokensave quality-diff --base <base> --target HEAD --json`, `tokensave verify --json`, and `tokensave status --json`, surfacing regressions, incomplete diffs (`TOKENSAVE_INCOMPLETE_DIFF`), and stale/low-health graph signals.
 4. **`unsloppy mcp`**: `unsloppy mcp status` displays `tokensave` readiness alongside MCP client registrations; `unsloppy mcp print --with-tokensave` bundles `tokensave serve` alongside `unsloppy mcp`.
@@ -177,7 +177,7 @@ agent plugin marketplace add https://github.com/miqdadbadjuber/anti-slop        
 ### 1.7 `usage-rs` (`7.7`): Declarative CLI, Completions, Man Pages & Usage KDL Spec
 
 - **Documentation**: [https://usage.jdx.dev/rust/](https://usage.jdx.dev/rust/) · [https://github.com/jdx/usage](https://github.com/jdx/usage)
-- **Role in `unsloppy`**: Powers `crates/cli-app` with derive-based parsing (`#[derive(Cli, Args, Subcommands, ValueEnum, ArgGroup, Config)]`), strict unknown-flag rejection (`unknown_flags = "error"`), `unsloppy completions <shell>`, `man/man1/unsloppy.1`, and `completions/unsloppy.usage.kdl` (`unsloppy spec`).
+- **Role in `unsloppy`**: Powers `crates/cli` with derive-based parsing (`#[derive(Cli, Args, Subcommands, ValueEnum, ArgGroup, Config)]`), strict unknown-flag rejection (`unknown_flags = "error"`), `unsloppy completions <shell>`, `man/man1/unsloppy.1`, and `completions/unsloppy.usage.kdl` (`unsloppy spec`).
 
 ---
 
@@ -229,7 +229,7 @@ rust_min_coverage_lines = 85
 
 `unsloppy` keeps repeat `unsloppy check` runs fast through two complementary mechanisms:
 
-1. **Content-addressed per-tool companion cache (`crates/core-runner/src/companion_cache.rs`)**: Caches parsed findings from `cargo-deslopfy`, `deslop-please`, and `tokensave` in `.unsloppy/cache/companions-v1.json`, keyed by parallel `rayon` metadata fingerprints (`path + len + mtime`, git `HEAD`/index stamps, relevant lock/config files, and `unsloppy` feature/disabled-rule config). Under `--changed`, companions are also skipped automatically when no files in their target languages changed (for example, doc-only edits skip `cargo-deslopfy` and `deslop-please`). Export `UNSLOPPY_NO_CACHE=1` (legacy `DESLOP_NO_CACHE=1`) to bypass the cache and force fresh companion execution.
+1. **Content-addressed per-tool companion cache (`crates/engine/src/companion_cache.rs`)**: Caches parsed findings from `cargo-deslopfy`, `deslop-please`, and `tokensave` in `.unsloppy/cache/companions-v1.json`, keyed by parallel `rayon` metadata fingerprints (`path + len + mtime`, git `HEAD`/index stamps, relevant lock/config files, and `unsloppy` feature/disabled-rule config). Under `--changed`, companions are also skipped automatically when no files in their target languages changed (for example, doc-only edits skip `cargo-deslopfy` and `deslop-please`). Export `UNSLOPPY_NO_CACHE=1` (legacy `DESLOP_NO_CACHE=1`) to bypass the cache and force fresh companion execution.
 2. **Deep Rust companion reports**: Heavy deep tools (`cargo-audit`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, `cargo-anneal`, `cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`) do **not** run live on every `unsloppy check` unless you either:
    - Write their structured JSON/log reports into `.unsloppy/` (`cargo-audit.json`, `cargo-vet.json`, `cargo-geiger.json`, `cargo-anneal.json`, `llvm-cov.json`, `cargo-mutants-missed.txt` or `mutants.out/missed.txt`, `cargo-careful.log`, `rust-anything.json`, `fast-anything.json`), which `unsloppy check` ingests automatically.
    - Or export `UNSLOPPY_DEEP_FINDINGS=1` (legacy `DESLOP_DEEP_FINDINGS=1`) to run live fast probes (20s timeout per tool) during `unsloppy check`.

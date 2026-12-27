@@ -627,9 +627,6 @@ Per\-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_
 .RS
 \fIEnvironment: \fR\fBUNSLOPPY_GATE_TIMEOUT_SECS\fR
 .RE
-.RS
-\fIDeprecated environment: \fR\fBDESLOP_GATE_TIMEOUT_SECS\fR
-.RE
 .TP
 \fB\-\-with\fR \fI<WITH>\fR
 Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `careful`, `mutants`, `all`).
@@ -1265,8 +1262,6 @@ Read from the following, in ascending precedence:
 .RS 4
 .PP
 unsloppy.toml (and in every parent directory)
-.PP
-deslop.toml (and in every parent directory)
 .RE
 .PP
 \fBcrate_order\fR

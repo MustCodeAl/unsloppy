@@ -3,7 +3,7 @@ title: "Getting Started"
 description: "Install unsloppy, run doctor, configure 6-layer settings, and pass your first check and verification gate."
 ---
 
-<Badge color="orange">v0.8.1</Badge> <Badge color="green">5-Minute Setup</Badge> <Badge color="blue">Rust · Go · TS · UI</Badge>
+<Badge color="orange">v0.9.0</Badge> <Badge color="green">5-Minute Setup</Badge> <Badge color="blue">Rust · Go · TS · UI</Badge>
 
 <Tip>
 Run `unsloppy check --changed --strict` after edits for sub-second D0 static checks across all 129 native rules (pass `--agent --verbose` for zero-ANSI AI briefs), and `unsloppy plan --script python` to batch-fix multi-file rule clusters.
@@ -32,18 +32,18 @@ unsloppy --version && unsloppy selftest
 ```
 
 ```bash Cargo (from Git)
-cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.1 --locked unsloppy-cli
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
 unsloppy --version && unsloppy selftest
 ```
 
 ```bash Local checkout
-cargo install --path crates/cli-app --locked
+cargo install --path crates/cli --locked
 unsloppy --version && unsloppy selftest
 ```
 
 </CodeGroup>
 
-`scripts/install.sh` honors `UNSLOPPY_METHOD` (`auto`, `mise`), `UNSLOPPY_VERSION` (`latest` or a tag such as `v0.8.1`), and `UNSLOPPY_INSTALL_DIR` (default `~/.local/bin`). See [`docs/install-and-lifecycle.mdx`](/install-and-lifecycle) for all lifecycle flags.
+`scripts/install.sh` honors `UNSLOPPY_METHOD` (`auto`, `mise`), `UNSLOPPY_VERSION` (`latest` or a tag such as `v0.9.0`), and `UNSLOPPY_INSTALL_DIR` (default `~/.local/bin`). See [`docs/install-and-lifecycle.mdx`](/install-and-lifecycle) for all lifecycle flags.
 
 ### One-Command Setup, Upgrades & Removal
 
@@ -54,7 +54,7 @@ unsloppy install --all
 
 # Check for a newer GitHub release or upgrade via auto-detected method (mise, cargo, or archive)
 unsloppy upgrade --check            # alias: unsloppy update --check
-unsloppy upgrade                    # add --version v0.8.1 or --method cargo to override
+unsloppy upgrade                    # add --version v0.9.0 or --method cargo to override
 
 # Preview or remove the binary (and optionally user-scope MCP registrations)
 unsloppy uninstall --dry-run
@@ -176,7 +176,7 @@ unsloppy check --lang go --strict
 unsloppy gate --phase post-build --lang go --receipt .unsloppy/receipt.json
 ```
 
-For nested Go monorepos, `pack-go` discovers every `go.mod` root automatically and qualifies step names as `go_test_race(services/auth)`.
+For nested Go monorepos, `lang-go` discovers every `go.mod` root automatically and qualifies step names as `go_test_race(services/auth)`.
 
 ### 4.3 TypeScript / Next.js Frontend
 
@@ -326,14 +326,14 @@ See [`docs/MCP_SERVER.md`](/mcp-server) and [`docs/ANTIGRAVITY.md`](/antigravity
 ### Q1. Why did `unsloppy check` report `DESLOP_PLEASE_FIXED_ALLOWED` or `stale_baseline`?
 - **`.deslop-please.allow` (`DESLOP_PLEASE_FIXED_ALLOWED`)**: You fixed issues that were previously allowlisted in `.deslop-please.allow`. Refresh the allowlist with `deslop-please --update-allow .deslop-please.allow`.
 - **`deslopfy-baseline.toml` (`stale_baseline`)**: Findings dropped below the snapshot in `deslopfy-baseline.toml`. Tighten it with `cargo deslopfy baseline`.
-- **`.unsloppy/baseline.json` (`CORE_STALE_WAIVER` / ratchet failure)**: A file referenced in the ratchet was deleted or moved, or a count dropped to zero—run `unsloppy ratchet --tighten` (or clean up `.unsloppy/waivers.json`). Note: `core-ratchet` intentionally refuses to lower a baseline count from `>= 3` to `0` if the rule's tool was skipped or degraded!
+- **`.unsloppy/baseline.json` (`CORE_STALE_WAIVER` / ratchet failure)**: A file referenced in the ratchet was deleted or moved, or a count dropped to zero—run `unsloppy ratchet --tighten` (or clean up `.unsloppy/waivers.json`). Note: `policy` intentionally refuses to lower a baseline count from `>= 3` to `0` if the rule's tool was skipped or degraded!
 
 ### Q2. `unsloppy doctor` shows `[DEGRADED]` for optional tools—will builds fail?
 - Without `--strict` or `--require-untainted`, missing optional tools mark those gate steps `DEGRADED` and mark `.unsloppy/receipt.json` `tainted: true`, but `unsloppy gate` still exits `0` if no `Fail` steps occurred.
 - With `--strict`, **any** `DEGRADED` step or warning exits `2`. Install the missing tool using the exact command printed in `unsloppy doctor`'s `Action` column (or in CI, ensure every `D1` tool you want enforced is installed).
 
 ### Q3. `unsloppy doctor` warns about `RUSTC_WRAPPER` conflict with `mbx` or shared `CARGO_TARGET_DIR`
-- **Conflict**: If both `mbx` (`mr-boxington`) and another wrapper (`sccache` in `RUSTC_WRAPPER` or `.cargo/config.toml`) are active, `pack-rust` flags `rustc_wrapper` as `DEGRADED` or `Blocking` (if the wrapper binary is missing). Unset `RUSTC_WRAPPER` / remove `[build] rustc-wrapper` from Cargo config so `mbx` manages caching cleanly, or set `UNSLOPPY_DISABLE_MBX=1` to force plain `cargo`.
+- **Conflict**: If both `mbx` (`mr-boxington`) and another wrapper (`sccache` in `RUSTC_WRAPPER` or `.cargo/config.toml`) are active, `lang-rust` flags `rustc_wrapper` as `DEGRADED` or `Blocking` (if the wrapper binary is missing). Unset `RUSTC_WRAPPER` / remove `[build] rustc-wrapper` from Cargo config so `mbx` manages caching cleanly, or set `UNSLOPPY_DISABLE_MBX=1` to force plain `cargo`.
 - **Worktree contention**: Sharing one `CARGO_TARGET_DIR` across multiple `git worktree` checkouts triggers Cargo target lock contention. Unset `CARGO_TARGET_DIR` and use `mbx setup`.
 
 ### Q4. Why did `unsloppy check` or `unsloppy gate` exit with code `2` instead of `1`?

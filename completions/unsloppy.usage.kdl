@@ -1,6 +1,6 @@
 name unsloppy
 bin unsloppy
-version "0.8.1"
+version "0.9.0"
 about "Fast multi-language static verification, architectural layering, and honest receipt engine"
 long_about "Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
 unknown_flags error
@@ -508,7 +508,7 @@ cmd gate help_heading=Verification help="Run staged verification (`D0` + `D1` + 
     flag --only help="Comma-separated step names to run exclusively (always marks receipt TAINTED)." var=#true delimiter=, {
         arg <ONLY>
     }
-    flag --timeout help="Per-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_SECS`)." env=UNSLOPPY_GATE_TIMEOUT_SECS deprecated_env=DESLOP_GATE_TIMEOUT_SECS {
+    flag --timeout help="Per-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_SECS`)." env=UNSLOPPY_GATE_TIMEOUT_SECS {
         arg <TIMEOUT>
     }
     flag --with help="Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`)." var=#true delimiter=, {
@@ -912,7 +912,6 @@ cmd spec help_heading="Agent & CLI" help="Emit the portable Usage KDL specificat
 }
 config {
     file "unsloppy.toml" findup=#true
-    file "deslop.toml" findup=#true
     prop "languages" type="option<list<string>>" optional=#true help="Enabled language packs (`rust`, `go`, `typescript`, `wire`)."
     prop "max_prod_file_lines" type="option<uint>" optional=#true help="Default line cap for production source files."
     prop "layer_order" type="option<list<string>>" optional=#true help="Enforced architectural layer ordering."

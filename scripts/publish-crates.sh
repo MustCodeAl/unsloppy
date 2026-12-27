@@ -8,19 +8,19 @@ MODE="${1:---check}"
 
 # Strict lower-triangular dependency order matching unsloppy.toml `crate_order`.
 CRATES="
-unsloppy-core-contract
-unsloppy-core-io
-unsloppy-core-ratchet
-unsloppy-core-receipt
-unsloppy-core-scanner
-unsloppy-core-runner
-unsloppy-pack-rust
-unsloppy-pack-go
-unsloppy-pack-ts
-unsloppy-pack-wire
-unsloppy-ai-harness
+unsloppy-schema
+unsloppy-sys
+unsloppy-policy
+unsloppy-report
+unsloppy-scan
+unsloppy-engine
+unsloppy-lang-rust
+unsloppy-lang-go
+unsloppy-lang-ts
+unsloppy-lang-wire
+unsloppy-harnesses
 unsloppy
-unsloppy-mcp-server
+unsloppy-mcp
 unsloppy-cli
 "
 
@@ -31,10 +31,10 @@ case "$MODE" in
       echo "--- Checking package list: $crate ---"
       cargo package -p "$crate" --no-verify --allow-dirty --list >/dev/null
     done
-    echo "--- Full build verification on leaf crate: unsloppy-core-contract ---"
-    cargo package -p unsloppy-core-contract --allow-dirty
-    echo "--- Full build verification on leaf crate: unsloppy-core-io ---"
-    cargo package -p unsloppy-core-io --allow-dirty
+    echo "--- Full build verification on leaf crate: unsloppy-schema ---"
+    cargo package -p unsloppy-schema --allow-dirty
+    echo "--- Full build verification on leaf crate: unsloppy-sys ---"
+    cargo package -p unsloppy-sys --allow-dirty
     echo "All 14 crates packaged cleanly (dry-run only; nothing published)."
     ;;
   --execute)

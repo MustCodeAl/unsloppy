@@ -71,7 +71,7 @@ unsloppy check -o report.tsv         # Automatically renders TSV
 
 ### `agent` (`--agent`, Default in MCP)
 
-Dedicated zero-ANSI, rule-deduplicated `UNSLOPPY_REPORT v1` diagnostic brief built for AI coding agents and `/swarm` workers (`crates/core-receipt/src/render_formats.rs`). Deduplicates `fix:` (plus `why:` and `meta:` under `-v`/`--verbose`, and uniform `what:` outside `-q`) once per rule group while preserving every `@ file:line | snippet`, parallel worker `WAVES:`, and `NEXT:` verification commands:
+Dedicated zero-ANSI, rule-deduplicated `UNSLOPPY_REPORT v1` diagnostic brief built for AI coding agents and `/swarm` workers (`crates/report/src/render_formats.rs`). Deduplicates `fix:` (plus `why:` and `meta:` under `-v`/`--verbose`, and uniform `what:` outside `-q`) once per rule group while preserving every `@ file:line | snippet`, parallel worker `WAVES:`, and `NEXT:` verification commands:
 
 ```text
 UNSLOPPY_REPORT v1 | verdict=FAIL | errors=2 | warnings=1 | waived=0 | score=86/100 | files=14 | 42ms
@@ -190,7 +190,7 @@ All filter criteria compose with logical **AND**. After filtering in `handle_che
 |---|---|---|
 | `--rule <RULE>` | Exact rule ID match (case-insensitive) | Any rule ID (e.g. `RUST_PROD_UNWRAP`) |
 | `--file <SUBSTR>` | Workspace-relative path substring match | Any path fragment (e.g. `crates/api/`) |
-| `--directory <DIR>` | Directory exact match or prefix match (`<dir>/...`; alias `--dir`) | Directory path (e.g. `crates/core-runner`) |
+| `--directory <DIR>` | Directory exact match or prefix match (`<dir>/...`; alias `--dir`) | Directory path (e.g. `crates/engine`) |
 | `--workspace <NAME>` | Workspace member / crate / package root match (case-insensitive) | Workspace member root (e.g. `crates/api`) |
 | `--tool <TOOL>` | Originating analyzer (`ValueEnum`; `unsloppy` also matches legacy `deslop`) | `unsloppy`, `tokensave`, `deslopfy`, `deslop-please`, `antislop`, `custom-rule` |
 | `--severity <SEV>` | Finding severity (`ValueEnum`) | `error`, `warning` |
