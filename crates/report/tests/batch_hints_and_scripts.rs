@@ -481,7 +481,10 @@ fn generated_scripts_embed_snippets_shards_recipes_and_stay_standalone() {
     assert!(py.content.contains("--shard"));
     assert!(py.content.contains("--dry-run"));
     assert!(py.content.contains("verify_line_snippet"));
-    assert!(py.content.contains("os.replace(tmp, path)"));
+    assert!(py.content.contains("tempfile.NamedTemporaryFile"));
+    assert!(py.content.contains("os.replace(tmp_name, path)"));
+    assert!(py.content.contains("tokensave tool multi_str_replace"));
+    assert!(py.content.contains("ts_ast_grep_rewrite"));
     assert!(py.content.contains("recipe_allow_to_expect"));
     assert!(py.content.contains("recipe_strip_comment_slop"));
     assert!(py.content.contains("recipe_add_public_debug"));

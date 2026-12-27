@@ -4,3 +4,8 @@
 *.orig
 .DS_Store
 mutants.out*/
+.tokensave/
+.ohmyrust/
+.antislop-pixel/
+__pycache__/
+*.py[cod]

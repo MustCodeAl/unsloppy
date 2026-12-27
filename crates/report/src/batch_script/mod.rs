@@ -32,7 +32,7 @@ use crate::organize::classify_finding;
 /// Target format emitted by [`generate_batch_script`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum BatchScriptFormat {
-    /// Standalone Python 3 (`stdlib`-only) dry-run/apply script with unified diff preview.
+    /// Python 3 AST-first (`tree-sitter-rust` + `ast-grep-py`, `stdlib` fallback) dry-run/apply script with unified diff preview.
     #[default]
     Python,
     /// Standalone Node.js / Bun ESM dry-run/apply script with diff preview.
@@ -516,6 +516,17 @@ mod tests {
         assert!(!py.content.contains("deslop check"));
         assert!(py.content.contains("RUST_DBG_MACRO"));
         assert!(py.content.contains("lines_desc"));
+        assert!(py.content.contains("tree_sitter_rust"));
+        assert!(py.content.contains("ast_grep_py"));
+        assert!(py.content.contains("sg_span"));
+        assert!(py.content.contains("parses_cleanly"));
+        assert!(py.content.contains("edit_toml"));
+        assert!(py.content.contains("filelock"));
+        assert!(py.content.contains("pathspec"));
+        assert!(py.content.contains("unidiff"));
+        assert!(py.content.contains("rich.syntax"));
+        assert!(!py.content.contains("@@PLAN_JSON@@"));
+        assert!(!py.content.contains("@@VERIFY_CMD@@"));
 
         let js =
             generate_batch_script(&findings, &BatchScriptOptions::new(BatchScriptFormat::Node));

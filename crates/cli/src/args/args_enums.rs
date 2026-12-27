@@ -447,7 +447,7 @@ impl ShellArg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 #[usage(ignore_case)]
 pub(crate) enum BatchScriptFormatArg {
-    /// Standalone Python 3 stdlib dry-run/apply script with unified diff preview.
+    /// Python 3 AST-first (tree-sitter-rust + ast-grep-py, stdlib fallback) dry-run/apply script with unified diff preview.
     #[usage(visible_alias = "py")]
     Python,
     /// Standalone Node.js / Bun ESM dry-run/apply script with diff preview.
