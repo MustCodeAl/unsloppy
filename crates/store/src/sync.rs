@@ -1,0 +1,174 @@
+//! Synchronous facade over [`UnsloppyStore`] that safely bridges both plain sync callers
+//! and Tokio runtime contexts (`spawn_blocking`, multi-thread workers, and current-thread runtimes).
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::path::Path;
+use std::sync::OnceLock;
+
+use tokio::runtime::{Handle, Runtime, RuntimeFlavor};
+use unsloppy_schema::types::{AuditSummary, Finding, VerificationReceipt};
+
+use crate::{StoreError, StoredRun, UnsloppyStore};
+
+static SHARED_RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
+
+fn shared_runtime() -> Result<&'static Runtime, StoreError> {
+    let entry = SHARED_RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("unsloppy-store")
+            .enable_all()
+            .build()
+            .map_err(|err| err.to_string())
+    });
+    match entry {
+        Ok(rt) => Ok(rt),
+        Err(details) => Err(StoreError::RuntimeInit {
+            details: details.clone(),
+        }),
+    }
+}
+
+fn block_on_sync<F, T>(future: F) -> Result<T, StoreError>
+where
+    F: Future<Output = Result<T, StoreError>> + Send,
+    T: Send,
+{
+    match Handle::try_current() {
+        Err(_) => shared_runtime()?.block_on(future),
+        Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| handle.block_on(future))
+        }
+        Ok(_) => std::thread::scope(|scope| {
+            scope
+                .spawn(move || shared_runtime()?.block_on(future))
+                .join()
+                .map_err(|_| StoreError::RuntimeInit {
+                    details: "sync store bridge thread panicked".to_owned(),
+                })?
+        }),
+    }
+}
+
+/// Synchronous handle to [`UnsloppyStore`] safe to call from CLI commands, `std::thread::scope`
+/// workers, and Tokio `spawn_blocking` tasks without panicking on nested runtime entry.
+#[derive(Debug, Clone)]
+pub struct SyncStore {
+    inner: UnsloppyStore,
+}
+
+impl SyncStore {
+    /// Opens (creating if absent) the per-repository Turso store database synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the database cannot be opened or the sync bridge runtime fails.
+    pub fn open_for_repo(root: &Path) -> Result<Self, StoreError> {
+        let inner = block_on_sync(UnsloppyStore::open_for_repo(root))?;
+        Ok(Self { inner })
+    }
+
+    /// Opens (creating if absent) a Turso store database at `path` synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the database cannot be opened or the sync bridge runtime fails.
+    pub fn open_file(path: &Path) -> Result<Self, StoreError> {
+        let inner = block_on_sync(UnsloppyStore::open_file(path))?;
+        Ok(Self { inner })
+    }
+
+    /// Opens an ephemeral in-memory Turso store synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the database cannot be initialized or the sync bridge runtime fails.
+    pub fn open_memory() -> Result<Self, StoreError> {
+        let inner = block_on_sync(UnsloppyStore::open_memory())?;
+        Ok(Self { inner })
+    }
+
+    /// Unwraps the underlying async [`UnsloppyStore`].
+    #[must_use]
+    pub fn into_async(self) -> UnsloppyStore {
+        self.inner
+    }
+
+    /// Persists a `check` run and its findings synchronously, pruning runs beyond the latest 50.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if persisting the run fails.
+    pub fn record_check_run(
+        &self,
+        scope: &str,
+        summary: &AuditSummary,
+        findings: &[Finding],
+        git_sha: Option<&str>,
+    ) -> Result<i64, StoreError> {
+        block_on_sync(
+            self.inner
+                .record_check_run(scope, summary, findings, git_sha),
+        )
+    }
+
+    /// Persists a `gate` [`VerificationReceipt`] synchronously, pruning runs beyond the latest 50.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if persisting the receipt fails.
+    pub fn record_gate_receipt(&self, receipt: &VerificationReceipt) -> Result<i64, StoreError> {
+        block_on_sync(self.inner.record_gate_receipt(receipt))
+    }
+
+    /// Returns up to `limit` most recent verification runs synchronously, newest first.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if querying stored runs fails.
+    pub fn recent_runs(&self, limit: usize) -> Result<Vec<StoredRun>, StoreError> {
+        block_on_sync(self.inner.recent_runs(limit))
+    }
+
+    /// Returns the raw JSON of the latest stored gate receipt synchronously, if any.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if querying the latest gate receipt fails.
+    pub fn latest_gate_receipt_json(&self) -> Result<Option<String>, StoreError> {
+        block_on_sync(self.inner.latest_gate_receipt_json())
+    }
+
+    /// Returns filtered findings from the latest check run synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if querying stored findings fails.
+    pub fn latest_findings(
+        &self,
+        rule_filter: Option<&str>,
+        file_substr: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Finding>, StoreError> {
+        block_on_sync(self.inner.latest_findings(rule_filter, file_substr, limit))
+    }
+
+    /// Loads all cached companion tool entries synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if loading or decoding the companion cache fails.
+    pub fn load_companion_cache(
+        &self,
+    ) -> Result<BTreeMap<String, (String, Vec<Finding>)>, StoreError> {
+        block_on_sync(self.inner.load_companion_cache())
+    }
+
+    /// Atomically inserts or updates a single companion tool's cache entry synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if serializing or upserting the entry fails.
+    pub fn upsert_companion_entry(
+        &self,
+        tool: &str,
+        fingerprint: &str,
+        findings: &[Finding],
+    ) -> Result<(), StoreError> {
+        block_on_sync(
+            self.inner
+                .upsert_companion_entry(tool, fingerprint, findings),
+        )
+    }
+}

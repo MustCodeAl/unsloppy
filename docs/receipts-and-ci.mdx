@@ -29,7 +29,7 @@ unsloppy gate --phase pre-pr --strict --require-untainted --receipt .unsloppy/re
 
 ### Proving Every Rule Fires (`unsloppy selftest`)
 
-Before trusting a fresh CI image or binary release, run `unsloppy selftest` to write paired broken and clean fixtures in a temporary scratch folder and prove all **101** probes (**11** `CORE_*` + **54** Rust + **18** Go + **11** TypeScript + **4** Wire + **3** receipt regression probes) catch their planted defects with zero false positives:
+Before trusting a fresh CI image or binary release, run `unsloppy selftest` to write paired broken and clean fixtures in a temporary scratch folder and prove all **132** probes (**18** `CORE_*` + **16** `UI_*` + **62** Rust + **18** Go + **11** TypeScript + **4** Wire + **3** receipt regression probes) catch their planted defects with zero false positives:
 
 ```bash
 unsloppy selftest
@@ -82,7 +82,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust 1.100+
+      - name: Install Rust 1.101+
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -93,7 +93,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           cargo install --locked cargo-deny cargo-shear cargo-nextest deslop-please deslopfy cargo-audit
 
-      - name: Prove unsloppy rule harness (101/101)
+      - name: Prove unsloppy rule harness (132/132)
         run: unsloppy selftest
 
       - name: Run D0 static checks (GitHub PR annotations)

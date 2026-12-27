@@ -1,0 +1,275 @@
+//! Schema definition, initialization, repository DB path resolution, and typed row decoders.
+
+use std::path::{Path, PathBuf};
+
+use jiff::Timestamp;
+use turso::{Connection, Row, Value};
+use unsloppy_schema::hash::fnv1a_64_hex;
+use unsloppy_schema::types::{Lang, Layer, Severity};
+
+use crate::StoreError;
+
+/// Schema kind identifier stamped in `meta(key = 'kind')`.
+pub const SCHEMA_KIND: &str = "unsloppy-store";
+
+/// Current schema version stamped in `meta(key = 'version')`.
+pub const SCHEMA_VERSION: i64 = 1;
+
+/// Maximum number of recent verification runs retained per repository store.
+pub const MAX_RETAINED_RUNS: usize = 50;
+
+const META_TABLE_DDL: &str =
+    "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+const SCHEMA_DDL: &str = "
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    errors INTEGER NOT NULL,
+    warnings INTEGER NOT NULL,
+    waived INTEGER NOT NULL,
+    files_scanned INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    git_sha TEXT,
+    tainted INTEGER NOT NULL,
+    receipt_json TEXT
+);
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    rule_id TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    layer TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    file TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    what TEXT NOT NULL,
+    why TEXT NOT NULL,
+    fix TEXT NOT NULL,
+    snippet TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_findings_run_rule ON findings (run_id, rule_id);
+CREATE INDEX IF NOT EXISTS idx_findings_run_file ON findings (run_id, file);
+CREATE INDEX IF NOT EXISTS idx_findings_run_sev ON findings (run_id, severity);
+CREATE TABLE IF NOT EXISTS companion_cache (
+    tool TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    findings_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+";
+
+/// Returns the per-repository Turso database file path outside the repository working tree.
+///
+/// Resolves base directory via `$XDG_CACHE_HOME`, falling back to `dirs::cache_dir()`,
+/// and finally [`std::env::temp_dir`]. The database file is stored at
+/// `<base>/unsloppy/store/<fnv1a_64_hex(canonical_root)>.db`.
+#[must_use]
+pub fn repo_db_path(root: &Path) -> PathBuf {
+    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let repo_key = fnv1a_64_hex(canonical.to_string_lossy().as_bytes());
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::cache_dir)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("unsloppy")
+        .join("store")
+        .join(format!("{repo_key}.db"))
+}
+
+/// Initializes a new store database or validates an existing store's `kind` and `version`.
+pub(crate) async fn prepare_schema(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch(META_TABLE_DDL).await?;
+    match (
+        meta_value(conn, "kind").await?,
+        meta_value(conn, "version").await?,
+    ) {
+        (None, None) => {
+            conn.execute_batch(SCHEMA_DDL).await?;
+            conn.execute(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES ('kind', ?1)",
+                [SCHEMA_KIND],
+            )
+            .await?;
+            conn.execute(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES ('version', ?1)",
+                [SCHEMA_VERSION.to_string()],
+            )
+            .await?;
+            verify_meta(conn).await
+        }
+        (Some(found), Some(stored)) => validate_meta_values(&found, &stored),
+        _ => Err(StoreError::SchemaMismatch {
+            details: "store metadata table is incomplete (missing kind or version)".to_owned(),
+        }),
+    }
+}
+
+async fn verify_meta(conn: &Connection) -> Result<(), StoreError> {
+    match (
+        meta_value(conn, "kind").await?,
+        meta_value(conn, "version").await?,
+    ) {
+        (Some(found), Some(stored)) => validate_meta_values(&found, &stored),
+        _ => Err(StoreError::SchemaMismatch {
+            details: "store metadata could not be verified after initialization".to_owned(),
+        }),
+    }
+}
+
+fn validate_meta_values(found: &str, stored: &str) -> Result<(), StoreError> {
+    if found != SCHEMA_KIND {
+        return Err(StoreError::SchemaMismatch {
+            details: format!("database kind is '{found}', expected '{SCHEMA_KIND}'"),
+        });
+    }
+    let version = stored
+        .parse::<i64>()
+        .map_err(|err| StoreError::SchemaMismatch {
+            details: format!("unreadable schema version '{stored}': {err}"),
+        })?;
+    if version > SCHEMA_VERSION {
+        return Err(StoreError::SchemaMismatch {
+            details: format!(
+                "database schema version {version} is newer than supported version {SCHEMA_VERSION}; upgrade unsloppy"
+            ),
+        });
+    }
+    Ok(())
+}
+
+async fn meta_value(conn: &Connection, key: &str) -> Result<Option<String>, StoreError> {
+    let mut rows = conn
+        .query("SELECT value FROM meta WHERE key = ?1", [key])
+        .await?;
+    match rows.next().await? {
+        Some(row) => Ok(Some(col_text(&row, 0)?)),
+        None => Ok(None),
+    }
+}
+
+/// Formats the current UTC timestamp as `YYYY-MM-DDTHH:MM:SSZ`.
+pub(crate) fn now_utc_iso8601() -> String {
+    Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+pub(crate) fn usize_to_i64(value: usize) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn u64_to_i64(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn opt_text_value(value: Option<&str>) -> Value {
+    match value {
+        Some(text) => Value::Text(text.to_owned()),
+        None => Value::Null,
+    }
+}
+
+pub(crate) fn col_text(row: &Row, idx: usize) -> Result<String, StoreError> {
+    match row.get_value(idx)? {
+        Value::Text(text) => Ok(text),
+        other => Err(unexpected_value(idx, "text", &other)),
+    }
+}
+
+pub(crate) fn col_optional_text(row: &Row, idx: usize) -> Result<Option<String>, StoreError> {
+    match row.get_value(idx)? {
+        Value::Null => Ok(None),
+        Value::Text(text) => Ok(Some(text)),
+        other => Err(unexpected_value(idx, "text or null", &other)),
+    }
+}
+
+pub(crate) fn col_i64(row: &Row, idx: usize) -> Result<i64, StoreError> {
+    match row.get_value(idx)? {
+        Value::Integer(n) => Ok(n),
+        other => Err(unexpected_value(idx, "integer", &other)),
+    }
+}
+
+pub(crate) fn col_usize(row: &Row, idx: usize) -> Result<usize, StoreError> {
+    let raw = col_i64(row, idx)?;
+    usize::try_from(raw).map_err(|_| StoreError::CorruptRow {
+        column: idx,
+        details: format!("integer {raw} out of range for usize"),
+    })
+}
+
+pub(crate) fn col_u32(row: &Row, idx: usize) -> Result<u32, StoreError> {
+    let raw = col_i64(row, idx)?;
+    u32::try_from(raw).map_err(|_| StoreError::CorruptRow {
+        column: idx,
+        details: format!("integer {raw} out of range for u32"),
+    })
+}
+
+pub(crate) fn col_u64(row: &Row, idx: usize) -> Result<u64, StoreError> {
+    let raw = col_i64(row, idx)?;
+    u64::try_from(raw).map_err(|_| StoreError::CorruptRow {
+        column: idx,
+        details: format!("integer {raw} out of range for u64"),
+    })
+}
+
+pub(crate) fn col_flag(row: &Row, idx: usize) -> Result<bool, StoreError> {
+    match col_i64(row, idx)? {
+        0 => Ok(false),
+        1 => Ok(true),
+        other => Err(StoreError::CorruptRow {
+            column: idx,
+            details: format!("expected 0 or 1 for boolean column, found {other}"),
+        }),
+    }
+}
+
+pub(crate) fn parse_lang(raw: &str, column: usize) -> Result<Lang, StoreError> {
+    Lang::parse(raw).ok_or_else(|| StoreError::CorruptRow {
+        column,
+        details: format!("unknown language value '{raw}'"),
+    })
+}
+
+pub(crate) fn parse_layer(raw: &str, column: usize) -> Result<Layer, StoreError> {
+    match raw {
+        "D0-static" => Ok(Layer::StaticD0),
+        "D1-build" => Ok(Layer::BuildD1),
+        "D2-runtime" => Ok(Layer::RuntimeD2),
+        "A1-ai" => Ok(Layer::AiAuditA1),
+        _ => Err(StoreError::CorruptRow {
+            column,
+            details: format!("unknown layer value '{raw}'"),
+        }),
+    }
+}
+
+pub(crate) fn parse_severity(raw: &str, column: usize) -> Result<Severity, StoreError> {
+    match raw {
+        "error" => Ok(Severity::Error),
+        "warning" => Ok(Severity::Warning),
+        _ => Err(StoreError::CorruptRow {
+            column,
+            details: format!("unknown severity value '{raw}'"),
+        }),
+    }
+}
+
+fn unexpected_value(column: usize, expected: &str, found: &Value) -> StoreError {
+    let observed = match found {
+        Value::Null => "null",
+        Value::Integer(_) => "integer",
+        Value::Real(_) => "real",
+        Value::Text(_) => "text",
+        Value::Blob(_) => "blob",
+    };
+    StoreError::CorruptRow {
+        column,
+        details: format!("expected {expected}, found {observed}"),
+    }
+}

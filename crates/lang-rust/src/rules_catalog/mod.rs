@@ -1,0 +1,425 @@
+//! Canonical catalog of all 66 Rust static D0 rules with self-explanatory descriptions.
+
+mod idiom_probes;
+mod idiom_rules;
+mod probes;
+pub use probes::RUST_PROBES;
+
+use unsloppy_scan::walker::ScannedFile;
+use unsloppy_schema::types::{Finding, Lang, Layer, RuleSpec, Severity};
+
+use idiom_rules::{IDIOM_RULES, concat_arrays};
+
+const ALL_RUST_RULES: [RuleSpec; 66] = concat_arrays(&BASE_RUST_RULES, &IDIOM_RULES);
+
+/// All 66 Rust D0 rules (61 native source AST/lexical rules + 5 `Cargo.toml` manifest rules).
+pub const RUST_RULES: &[RuleSpec] = &ALL_RUST_RULES;
+
+const BASE_RUST_RULES: [RuleSpec; 39] = [
+    RuleSpec {
+        id: "RUST_PROD_UNWRAP",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Production code calls `.unwrap()` or `.expect()`, which panics and crashes on Err/None.",
+        why: "AI-generated unwraps turn recoverable runtime conditions into immediate process crashes.",
+        fix: "Propagate errors with `?`, use pattern matching (`let ... else`), or handle the fallback explicitly.",
+    },
+    RuleSpec {
+        id: "RUST_PROD_PANIC",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Production code invokes `panic!`, `unimplemented!`, or `unreachable!`.",
+        why: "Explicit panic macros in production binaries or libraries abort callers without recovery.",
+        fix: "Return a descriptive `Result::Err` or handle all enum variants safely without panicking.",
+    },
+    RuleSpec {
+        id: "RUST_DROP_PANIC",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`impl Drop` contains a panicking call (`.unwrap()`, `.expect()`, or `panic!`).",
+        why: "Panicking inside Drop while unwinding another panic immediately aborts the entire process.",
+        fix: "Log cleanup errors, ignore non-critical ones explicitly with a comment, or expose an explicit `close() -> Result<...>` method.",
+    },
+    RuleSpec {
+        id: "RUST_DBG_OR_TODO",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Leftover `dbg!` or `todo!` macro found in production code.",
+        why: "`dbg!` leaks internal state to stderr and `todo!` crashes at runtime if reached.",
+        fix: "Remove `dbg!` debug statements and replace `todo!` with the finished implementation or `Result::Err`.",
+    },
+    RuleSpec {
+        id: "RUST_UNDOCUMENTED_UNSAFE",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`unsafe` block or item lacks an adjacent `// SAFETY:` invariant comment.",
+        why: "Unjustified `unsafe` blocks make memory-safety audits impossible and hide undefined behavior assumptions.",
+        fix: "Eliminate `unsafe` if safe Rust works, or document the exact safety invariant in a `// SAFETY: ...` comment right above.",
+    },
+    RuleSpec {
+        id: "RUST_WEAK_SAFETY_COMMENT",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`// SAFETY:` comment is too short or uses placeholder words instead of a real invariant.",
+        why: "Placeholder comments like `// SAFETY: ok` explain nothing about aliasing, lifetimes, or bounds.",
+        fix: "State the concrete invariant upheld by callers or prior checks (at least 12 characters).",
+    },
+    RuleSpec {
+        id: "RUST_ALLOW_WITHOUT_REASON",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`#[allow(...)]` suppresses a compiler or Clippy lint without a `reason = \"...\"` attribute.",
+        why: "Unexplained lint suppressions conceal bugs and remain long after the original workaround disappears.",
+        fix: "Fix the underlying lint, or write `#[expect(lint, reason = \"concrete invariant\")]`.",
+    },
+    RuleSpec {
+        id: "RUST_BROAD_ALLOW",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`#[allow(...)]` disables a broad lint group such as `warnings`, `unused`, or `clippy::all`.",
+        why: "Group-level suppressions silence dozens of unrelated safety and correctness checks across an entire scope.",
+        fix: "Target only the exact single lint needed with `#[expect(exact::lint, reason = \"...\")]`.",
+    },
+    RuleSpec {
+        id: "RUST_TRIVIAL_LINT_REASON",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`#[allow]` or `#[expect]` uses a trivial `reason = \"...\"` placeholder.",
+        why: "Placeholder lint reasons pass syntax checks without documenting why the suppression is safe.",
+        fix: "Replace `reason = \"...\"` with a clear >= 12 char explanation of the invariant or constraint.",
+    },
+    RuleSpec {
+        id: "RUST_PRINTLN_IN_LIB",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Library crate calls `println!` or `eprintln!` directly inside library code.",
+        why: "Library stdout/stderr writes corrupt structured terminal UIs, Model Context Protocol (MCP) standard-I/O streams, and caller logging.",
+        fix: "Return structured data or errors, or emit logs through an injected callback/tracing facade.",
+    },
+    RuleSpec {
+        id: "RUST_RAW_BOOL_PARAM",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Function takes a raw `bool` parameter instead of a named two-variant enum.",
+        why: "Boolean flags at call sites (`save(true)`) obscure intent and invite inverted-argument bugs.",
+        fix: "Define a semantic enum (for example `enum SaveMode { DryRun, Apply }`) and accept that enum instead.",
+    },
+    RuleSpec {
+        id: "RUST_BOX_DYN_ERROR_API",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Public function returns type-erased `Box<dyn Error>` in its signature.",
+        why: "Callers cannot reliably match error cases or handle failures cleanly without downcasting.",
+        fix: "Return a concrete domain error enum or a self-explanatory error type (`Result<T, String>` / custom enum).",
+    },
+    RuleSpec {
+        id: "RUST_MUTEX_ACROSS_AWAIT",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`std::sync::Mutex` or `RwLock` used inside an `async fn` containing `.await`.",
+        why: "Holding a synchronous OS lock across `.await` can deadlock the async executor thread.",
+        fix: "Drop the guard inside a tight `{ ... }` block before `.await`, read an immutable snapshot (read-copy-update / `Arc::clone`), or use an async-aware lock.",
+    },
+    RuleSpec {
+        id: "RUST_BLOCKING_IN_ASYNC",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Synchronous blocking call (`std::fs::*`, `std::thread::sleep`, or `std::process::Command`) inside an `async fn`.",
+        why: "Blocking OS threads inside async tasks stalls unrelated concurrent tasks and triggers latency spikes.",
+        fix: "Use `tokio::fs`, `tokio::time::sleep`, or `tokio::process::Command`, or offload blocking work via `tokio::task::spawn_blocking`.",
+    },
+    RuleSpec {
+        id: "RUST_SILENT_ERROR_DROP",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`let _ = ...` silently discards the result of a fallible I/O or channel operation.",
+        why: "Dropping I/O, send, flush, or file errors hides partial writes, closed channels, and permission failures.",
+        fix: "Propagate the error with `?`, match it explicitly, or handle the failure before continuing.",
+    },
+    RuleSpec {
+        id: "RUST_TRANSMUTE",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Production code uses `mem::transmute` for unchecked type reinterpretation.",
+        why: "`transmute` bypasses type, alignment, and validity guarantees and easily triggers undefined behavior.",
+        fix: "Use safe conversions (`from_le_bytes`, `bytemuck`, explicit `From`/`TryFrom`, or safe destructuring).",
+    },
+    RuleSpec {
+        id: "RUST_UNBOUNDED_CHANNEL",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Unbounded multi-producer, single-consumer (MPSC) channel created without backpressure limits.",
+        why: "Fast producers or stalled consumers grow unbounded queues until the process runs out of memory.",
+        fix: "Use a bounded channel (`std::sync::mpsc::sync_channel(cap)` or `tokio::sync::mpsc::channel(cap)`) matching your backpressure budget.",
+    },
+    RuleSpec {
+        id: "RUST_UNREAD_PIPED_STDIO",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Spawns a child process with `Stdio::piped()` without draining its pipes or calling `wait_with_output`.",
+        why: "Once a child writes more than ~64 KiB into an unread OS pipe, the child deadlocks forever while waiting.",
+        fix: "Call `.wait_with_output()`, drain `.stdout.take()` / `.stderr.take()`, or route stdio to `Stdio::null()`/`inherit()`.",
+    },
+    RuleSpec {
+        id: "RUST_UNBOUNDED_DEFLATE",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "`DeflateDecoder::new(...).read_to_end(...)` reads compressed data without a `.take(limit)` cap.",
+        why: "A tiny crafted compressed payload (ZIP bomb) expands to gigabytes and crashes the process by exhausting memory (OOM).",
+        fix: "Wrap the decoder in `.take(MAX_BYTES)` before calling `read_to_end` or `read_to_string`.",
+    },
+    RuleSpec {
+        id: "RUST_SQLITE_DEFERRED_TX",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "SQLite write transaction uses default `DEFERRED` mode instead of `IMMEDIATE`.",
+        why: "Under SQLite write-ahead logging (WAL) contention, upgrading a DEFERRED read lock to write fails immediately with SQLITE_BUSY and ignores `busy_timeout`.",
+        fix: "Start write transactions with `BEGIN IMMEDIATE` (for example `conn.transaction_with_behavior(TransactionBehavior::Immediate)`).",
+    },
+    RuleSpec {
+        id: "RUST_UNCACHED_REGEX",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`Regex::new(...)` compiles a regular expression outside `OnceLock`/`LazyLock`.",
+        why: "Recompiling regexes inside loops or functions wastes CPU on every invocation.",
+        fix: "Cache compiled regexes once using `static RE: OnceLock<Regex>` or `LazyLock<Regex>`, or use plain prefix/substring checks.",
+    },
+    RuleSpec {
+        id: "RUST_WILDCARD_REEXPORT",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Public wildcard re-export (`pub use foo::*;`) blurs module boundaries.",
+        why: "Wildcard re-exports hide symbol origins, leak internal items, and increase incremental rebuild blast radius.",
+        fix: "Explicitly list the symbols you intend to export: `pub use foo::{TypeA, fn_b};`.",
+    },
+    RuleSpec {
+        id: "RUST_MISSING_MOD_FILE",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Out-of-line `mod <name>;` declaration does not match any `.rs` file on disk.",
+        why: "Dangling `mod` declarations confuse `rustfmt` and fail compilation with opaque module lookup errors.",
+        fix: "Create the missing `<name>.rs` or `<name>/mod.rs` file, or remove the unused `mod` declaration.",
+    },
+    RuleSpec {
+        id: "RUST_CLONE_DENSITY",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Single production Rust file contains 8 or more `.clone()` calls.",
+        why: "Heavy cloning often signals missing borrows (`&T`), missing `Arc<T>`, or tangled ownership.",
+        fix: "Borrow slices/references (`&str`, `&[T]`) or pass `Arc` handles instead of cloning owned values repeatedly.",
+    },
+    RuleSpec {
+        id: "RUST_UNPINNED_GIT_DEP",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`Cargo.toml` pulls a `git = \"...\"` dependency without pinning `rev = \"...\"` or `tag = \"...\"`.",
+        why: "Floating git dependencies break reproducible builds whenever the upstream branch moves.",
+        fix: "Pin the exact commit hash (`rev = \"<sha>\"`) or immutable release `tag` in `Cargo.toml`.",
+    },
+    RuleSpec {
+        id: "RUST_WILDCARD_DEP_VERSION",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`Cargo.toml` specifies a wildcard `\"*\"` dependency version.",
+        why: "Wildcard crate versions break crates.io publishing and accept arbitrary breaking major releases.",
+        fix: "Specify an explicit Semantic Versioning (semver) requirement such as `\"1.0\"`.",
+    },
+    RuleSpec {
+        id: "RUST_TOKIO_FULL_IN_LIB",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Library crate enables `tokio` with `features = [\"full\"]`.",
+        why: "Pulling all Tokio features inside a library forces heavy timers, macros, and net stacks on every downstream binary.",
+        fix: "List only the specific Tokio features the library actually uses (for example `features = [\"sync\"]`).",
+    },
+    RuleSpec {
+        id: "RUST_OPENSSL_SYS_DEP",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`Cargo.toml` depends on `openssl` or `openssl-sys`.",
+        why: "System OpenSSL bindings complicate cross-compilation across macOS, Linux headless hosts, and Windows.",
+        fix: "Prefer pure-Rust TLS (`rustls`) or std-only tooling when no C OpenSSL binary interface (ABI) is required.",
+    },
+    RuleSpec {
+        id: "RUST_OVERFLOW_CHECKS_DISABLED",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`[profile.*]` sets `overflow-checks = false`, disabling integer overflow protection.",
+        why: "Silent integer wraparound turns arithmetic bounds mistakes into silent data corruption or security bugs.",
+        fix: "Remove `overflow-checks = false` or use explicit `.wrapping_*`/`.saturating_*` arithmetic where wraparound is intended.",
+    },
+    RuleSpec {
+        id: "RUST_DENY_WARNINGS_IN_SRC",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Source file sets crate-level `#![deny(warnings)]` or `#![forbid(warnings)]`.",
+        why: "New Rust compiler and Clippy releases add new lints that abruptly break downstream builds when warnings are denied inside source.",
+        fix: "Remove `#![deny(warnings)]` from source files and enforce `-D warnings` in CI or `deslop gate` instead.",
+    },
+    RuleSpec {
+        id: "RUST_ALLOW_OVER_EXPECT",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Uses `#[allow(..., reason = \"...\")]` where `#[expect(..., reason = \"...\")]` should be used.",
+        why: "`#[allow]` stays silent forever after the suppressed lint disappears, accumulating stale exemptions.",
+        fix: "Replace `#[allow(lint, reason = \"...\")]` with `#[expect(lint, reason = \"...\")]` (supported since Rust 1.81).",
+    },
+    RuleSpec {
+        id: "RUST_BORROWED_OWNED_PARAM",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Function parameter accepts `&String`, `&Vec<T>`, or `&Box<T>` instead of a slice or borrow.",
+        why: "Requiring a reference to an owned container prevents callers from passing string literals, slices, or stack arrays without extra allocations.",
+        fix: "Change `&String` to `&str`, `&Vec<T>` to `&[T]`, and `&Box<T>` to `&T` so deref coercion accepts all callers.",
+    },
+    RuleSpec {
+        id: "RUST_GLOB_IMPORT",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Production code uses a wildcard import (`use module::*;`) outside a documented prelude.",
+        why: "Glob imports obscure symbol origins and cause ambiguous name collisions when dependencies add new items.",
+        fix: "Import the exact items used (`use module::{TypeA, fn_b};`) or restrict globs to `prelude::*` / `super::*` in tests.",
+    },
+    RuleSpec {
+        id: "RUST_POISON_INTO_INNER",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Recovers a poisoned `Mutex`/`RwLock` via `.into_inner()`, masking an earlier panic.",
+        why: "Lock poisoning signals that a thread panicked mid-mutation, leaving protected data in a potentially torn or invariant-breaking state.",
+        fix: "Propagate the lock error or reconstruct clean state instead of blindly unwrapping poisoned guards with `.into_inner()`.",
+    },
+    RuleSpec {
+        id: "RUST_MEM_FORGET",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Production code calls `mem::forget(...)`, bypassing `Drop` destructors.",
+        why: "Forgetting owned values silently leaks file descriptors, locks, and RAII cleanup invariants.",
+        fix: "Use `std::mem::ManuallyDrop` with explicit lifetime guarantees or transfer ownership cleanly instead of `mem::forget`.",
+    },
+    RuleSpec {
+        id: "RUST_UNJUSTIFIED_IGNORE_TEST",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Test uses `#[ignore]` without a substantive reason (`#[ignore = \"...\"]`).",
+        why: "Unexplained `#[ignore]` attributes silently disable failing or obsolete tests while keeping `cargo test` green.",
+        fix: "Fix and enable the test, or explain the external constraint in `#[ignore = \"Requires live Postgres socket in CI\"]` (>= 12 chars).",
+    },
+    RuleSpec {
+        id: "RUST_UTF8_BYTE_SLICE",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Indexes a `str` or `String` with a non-zero byte range without checking UTF-8 char boundaries.",
+        why: "Byte-slicing `&s[..n]` or `&s[a..b]` panics at runtime whenever index falls inside a multi-byte UTF-8 character or exceeds length.",
+        fix: "Use `.get(..n)`, `.chars().take(n)`, or guard the slice explicitly with `.is_char_boundary(...)` or `.is_ascii()`.",
+    },
+    RuleSpec {
+        id: "RUST_HTTP_CLIENT_NO_TIMEOUT",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Constructs `reqwest::Client::new()` or calls `reqwest::get(...)` without explicit timeouts.",
+        why: "Default `reqwest::Client::new()` has no request timeout, letting stalled sockets or hanging upstreams tie up worker tasks indefinitely.",
+        fix: "Build the client via `reqwest::Client::builder().connect_timeout(...).timeout(...).build()`.",
+    },
+    RuleSpec {
+        id: "RUST_UNBOUNDED_BODY_TO_BYTES",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Buffers an HTTP body using `to_bytes(..., usize::MAX)` without a byte limit.",
+        why: "Passing `usize::MAX` lets a single malicious or runaway upstream/client payload exhaust process memory (OOM).",
+        fix: "Pass a bounded `MAX_*_BODY_BYTES` constant (e.g. `16 * 1024 * 1024`) to `to_bytes` instead of `usize::MAX`.",
+    },
+];
+
+/// Builds a typed Rust finding using metadata from `RUST_RULES`.
+pub(crate) fn make_finding(
+    rule_id: &str,
+    file: &ScannedFile,
+    line: usize,
+    snippet: &str,
+) -> Finding {
+    let spec = RUST_RULES.iter().find(|r| r.id == rule_id);
+    let (severity, what, why, fix) = match spec {
+        Some(s) => (
+            s.default_severity,
+            s.summary.to_string(),
+            s.why.to_string(),
+            s.fix.to_string(),
+        ),
+        None => (
+            Severity::Warning,
+            format!("Rust static finding '{rule_id}'."),
+            "Static verification flagged this pattern.".to_string(),
+            "Refactor the flagged expression cleanly.".to_string(),
+        ),
+    };
+    Finding {
+        rule_id: rule_id.to_string(),
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        severity,
+        file: file.rel_path.clone(),
+        line,
+        what,
+        why,
+        fix,
+        snippet: snippet.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn all_rust_rules_have_unique_ids_and_self_explanatory_copy() {
+        assert_eq!(RUST_RULES.len(), 66);
+        let mut seen = BTreeSet::new();
+        for rule in RUST_RULES {
+            assert!(seen.insert(rule.id), "duplicate rule id: {}", rule.id);
+            assert_eq!(rule.lang, Lang::Rust);
+            assert!(rule.summary.len() >= 16, "short summary: {}", rule.id);
+            assert!(rule.why.len() >= 16, "short why: {}", rule.id);
+            assert!(rule.fix.len() >= 16, "short fix: {}", rule.id);
+        }
+    }
+}

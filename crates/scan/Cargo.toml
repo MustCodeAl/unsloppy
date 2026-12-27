@@ -1,0 +1,38 @@
+[package]
+name = "unsloppy-scan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-core-scanner"
+readme = "../../README.md"
+description = "Parallel git-aware file walker, Dependency Structure Matrix (DSM), DAG checker, and core D0 rules for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+aho-corasick.workspace = true
+bumpalo.workspace = true
+unsloppy-schema.workspace = true
+unsloppy-sys.workspace = true
+unsloppy-policy.workspace = true
+csscolorparser.workspace = true
+cssparser.workspace = true
+ignore.workspace = true
+memchr.workspace = true
+rayon.workspace = true
+scraper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

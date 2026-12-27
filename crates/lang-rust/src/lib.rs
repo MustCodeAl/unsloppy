@@ -1,0 +1,134 @@
+//! Flagship Rust verification pack: 54 native D0 static rules, lockfile/timing analysis, D1 build gate, doctor, and init.
+
+mod ast;
+pub mod build_gate;
+pub mod crate_context;
+mod crate_context_meta;
+mod crate_guides;
+pub mod deps;
+mod doctor_cache;
+pub mod doctor_init;
+pub mod local_api;
+pub mod rules_catalog;
+pub mod scan;
+pub mod strip;
+pub mod timings;
+
+pub use scan::{manifest as scan_manifest, source as scan_source};
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use unsloppy_engine::pack::{
+    DoctorCheck, GateContext, InitAction, LanguagePack, PackScan, ScanContext,
+};
+use unsloppy_scan::workspace_roots::WorkspaceRoots;
+use unsloppy_schema::hash::fnv1a_64_hex;
+use unsloppy_schema::types::{Lang, RuleProbe, RuleSpec, StepResult};
+use unsloppy_sys::{binary_exists_on_path, probe_tool};
+
+/// Rust verification pack.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RustPack;
+
+impl LanguagePack for RustPack {
+    fn lang(&self) -> Lang {
+        Lang::Rust
+    }
+
+    fn rules(&self) -> &'static [RuleSpec] {
+        rules_catalog::RUST_RULES
+    }
+
+    fn rule_probes(&self) -> &'static [RuleProbe] {
+        rules_catalog::RUST_PROBES
+    }
+
+    fn detect(&self, root: &Path) -> bool {
+        root.join("Cargo.toml").is_file()
+            || !WorkspaceRoots::discover_on_disk(root)
+                .rust_roots()
+                .is_empty()
+    }
+
+    fn scan_static(&self, ctx: &ScanContext<'_>) -> PackScan {
+        let mut scan = scan::source::scan_rust_sources(ctx.root, ctx.files);
+        scan.findings
+            .extend(scan::manifest::scan_cargo_manifests(ctx.files));
+        scan
+    }
+
+    fn collect_provenance(
+        &self,
+        root: &Path,
+    ) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+        const PROBE_TOOLS: &[&str] = &[
+            "rustc",
+            "cargo",
+            "deslop-please",
+            "cargo-deslopfy",
+            "mbx",
+            "cargo-audit",
+            "cargo-outdated",
+            "cargo-geiger",
+            "cargo-llvm-cov",
+            "cargo-careful",
+            "cargo-mutants",
+            "cargo-anneal",
+            "cargo-hakari",
+            "cargo-vet",
+        ];
+        let tools: BTreeMap<String, String> = std::thread::scope(|scope| {
+            let handles: Vec<_> = PROBE_TOOLS
+                .iter()
+                .map(|&name| {
+                    scope.spawn(move || {
+                        if name == "cargo-careful" {
+                            binary_exists_on_path("cargo-careful")
+                                .then(|| (name, "installed".to_string()))
+                        } else {
+                            probe_tool(name, "--version", root).map(|v| (name, v))
+                        }
+                    })
+                })
+                .collect();
+            let mut map = BTreeMap::new();
+            for handle in handles {
+                if let Ok(Some((name, ver))) = handle.join() {
+                    map.insert(name.to_string(), ver);
+                }
+            }
+            map
+        });
+        let mut locks = BTreeMap::new();
+        for sub in WorkspaceRoots::discover_on_disk(root).rust_roots() {
+            let lock_path = if sub.is_empty() {
+                root.join("Cargo.lock")
+            } else {
+                root.join(sub).join("Cargo.lock")
+            };
+            if let Ok(bytes) = fs::read(&lock_path) {
+                let key = if sub.is_empty() {
+                    "Cargo.lock".to_string()
+                } else {
+                    format!("{sub}/Cargo.lock")
+                };
+                locks.insert(key, fnv1a_64_hex(&bytes));
+            }
+        }
+        (tools, locks)
+    }
+
+    fn run_build_steps(&self, ctx: &GateContext<'_>) -> Vec<StepResult> {
+        build_gate::run_rust_build_steps(ctx)
+    }
+
+    fn doctor_probes(&self, root: &Path) -> Vec<DoctorCheck> {
+        doctor_init::probe_rust_environment(root)
+    }
+
+    fn init_actions(&self, root: &Path) -> Vec<InitAction> {
+        doctor_init::plan_rust_init(root)
+    }
+}

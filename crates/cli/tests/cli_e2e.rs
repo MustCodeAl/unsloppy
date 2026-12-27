@@ -1,0 +1,784 @@
+//! End-to-end CLI tests verifying help output, unknown-flag rejection, checks, waivers, and receipt diffs.
+
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static CLI_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn bin_path() -> &'static str {
+    env!("CARGO_BIN_EXE_unsloppy")
+}
+
+fn temp_repo(label: &str) -> std::path::PathBuf {
+    let id = CLI_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("unsloppy-cli-{label}-{}-{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn cli_help_and_unknown_flag_rejection() {
+    let help = Command::new(bin_path()).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    let stdout = String::from_utf8_lossy(&help.stdout);
+    assert!(stdout.contains("unsloppy"));
+    assert!(stdout.contains("check"));
+    assert!(stdout.contains("gate"));
+
+    for sub in [
+        "doctor", "init", "check", "gate", "inspect", "deps", "dsm", "timings", "selftest",
+    ] {
+        let bad = Command::new(bin_path())
+            .args([sub, "--definitely-invalid-flag"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            bad.status.code(),
+            Some(1),
+            "expected exit 1 on unknown flag for {sub}"
+        );
+        let err = String::from_utf8_lossy(&bad.stderr);
+        assert!(
+            err.contains("--help"),
+            "expected helpful hint for {sub}, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn cli_check_catches_bad_rust_and_passes_clean_rust() {
+    let dir = temp_repo("check");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() { let _x = Some(1).unwrap(); }\n",
+    )
+    .unwrap();
+
+    let bad = Command::new(bin_path())
+        .args(["check", "--cwd", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    let out = String::from_utf8_lossy(&bad.stdout);
+    assert!(out.contains("RUST_PROD_UNWRAP"));
+    assert!(out.contains("Legend:"));
+    assert!(out.contains("ERROR"));
+    assert!(out.contains("fix:"));
+    assert!(!out.contains("possible-fp"));
+
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() { let _x = Some(1).unwrap_or(0); }\n",
+    )
+    .unwrap();
+    let good = Command::new(bin_path())
+        .args(["check", "--strict", "--cwd", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        good.status.code(),
+        Some(0),
+        "stdout: {}",
+        String::from_utf8_lossy(&good.stdout)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_waive_validation_and_inspect_diff_regression() {
+    let dir = temp_repo("waive-diff");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+    let trivial_short = Command::new(bin_path())
+        .args([
+            "waive",
+            "RUST_PROD_UNWRAP",
+            "--reason",
+            "fix",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(trivial_short.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&trivial_short.stderr).contains("too short"));
+
+    let trivial_placeholder = Command::new(bin_path())
+        .args([
+            "waive",
+            "RUST_PROD_UNWRAP",
+            "--reason",
+            "temporary workaround",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(trivial_placeholder.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&trivial_placeholder.stderr).contains("placeholder"));
+
+    let base_out = Command::new(bin_path())
+        .args([
+            "gate",
+            "--phase",
+            "pre-commit",
+            "--receipt",
+            "base.json",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(base_out.status.code(), Some(0));
+
+    let ok_waive = Command::new(bin_path())
+        .args([
+            "waive",
+            "RUST_CLONE_DENSITY",
+            "--reason",
+            "Parser state cloning retained temporarily until borrow refactor completes",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(ok_waive.status.code(), Some(0));
+
+    let head_out = Command::new(bin_path())
+        .args([
+            "gate",
+            "--phase",
+            "pre-commit",
+            "--skip",
+            "static_audit",
+            "--receipt",
+            "head.json",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(head_out.status.code(), Some(0));
+
+    let diff_out = Command::new(bin_path())
+        .args([
+            "inspect",
+            "--diff",
+            "base.json",
+            "head.json",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(diff_out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&diff_out.stdout).contains("REGRESSION DETECTED"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_supports_go_ts_and_wire_packs_end_to_end() {
+    let dir = temp_repo("polyglot");
+    fs::create_dir_all(dir.join("pkg")).unwrap();
+    fs::create_dir_all(dir.join("web")).unwrap();
+    fs::write(dir.join("go.mod"), "module example.com/poly\n").unwrap();
+    fs::write(dir.join("package.json"), "{}\n").unwrap();
+    fs::write(
+        dir.join("pkg/lib.go"),
+        "package pkg\nfunc Bad() { _ = save() }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("web/app.ts"),
+        "export function x(v: any) { source.addEventListener(\"dead_topic\", () => {}); return v; }\n",
+    )
+    .unwrap();
+
+    let go_out = Command::new(bin_path())
+        .args(["check", "--lang", "go", "--cwd", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(go_out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&go_out.stdout).contains("GO_IGNORED_ERROR"));
+
+    let ts_out = Command::new(bin_path())
+        .args(["check", "--lang", "ts", "--cwd", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(ts_out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&ts_out.stdout).contains("TS_EXPLICIT_ANY"));
+
+    let wire_out = Command::new(bin_path())
+        .args([
+            "check",
+            "--lang",
+            "wire",
+            "--strict",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(wire_out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&wire_out.stdout).contains("WIRE_ORPHAN_EVENT_TOPIC"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_ai_sync_check_and_review_copy_work_end_to_end() {
+    let dir = temp_repo("ai-sync");
+    fs::create_dir_all(&dir).unwrap();
+
+    let sync_out = Command::new(bin_path())
+        .args(["ai", "sync", "--out", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(sync_out.status.code(), Some(0));
+
+    let check_ok = Command::new(bin_path())
+        .args(["ai", "sync", "--check", "--out", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(check_ok.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&check_ok.stdout).contains("OK:"));
+
+    fs::write(dir.join("plugin.json"), "{}").unwrap();
+    let check_drift = Command::new(bin_path())
+        .args(["ai", "sync", "--check", "--out", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(check_drift.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&check_drift.stdout).contains("DRIFT DETECTED"));
+
+    let packet = Command::new(bin_path())
+        .args(["ai", "review-copy"])
+        .output()
+        .unwrap();
+    assert_eq!(packet.status.code(), Some(0));
+    let pkt = String::from_utf8_lossy(&packet.stdout);
+    assert!(pkt.contains("RUST_PROD_UNWRAP"));
+    assert!(pkt.contains("GO_IGNORED_ERROR"));
+    assert!(pkt.contains("TS_EXPLICIT_ANY"));
+    assert!(pkt.contains("WIRE_EXHAUSTIVE_DESTRUCTURE"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_validation_and_deps_tls_regression_guards() {
+    let bad_phase = Command::new(bin_path())
+        .args(["gate", "--phase", "init"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_phase.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad_phase.stderr).contains("pre-commit"));
+
+    let bad_inspect = Command::new(bin_path())
+        .args(["inspect", "a.json", "b.json"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_inspect.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad_inspect.stderr).contains("--diff"));
+
+    let dir = temp_repo("deps-tls");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("Cargo.lock"),
+        "version = 3\n\n[[package]]\nname = \"openssl-sys\"\nversion = \"0.9.102\"\n",
+    )
+    .unwrap();
+    let deps = Command::new(bin_path())
+        .args(["deps", "--json", "--cwd", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(deps.status.code(), Some(0));
+    let out = String::from_utf8_lossy(&deps.stdout);
+    assert!(out.contains("native_tls_crates"));
+    assert!(out.contains("openssl-sys"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_selftest_crate_context_and_mcp_setup() {
+    let selftest = Command::new(bin_path())
+        .args(["selftest", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(selftest.status.code(), Some(0));
+    let st_out = String::from_utf8_lossy(&selftest.stdout);
+    assert!(st_out.contains("\"passed\": true"));
+    assert!(st_out.contains("RUST_POISON_INTO_INNER"));
+    assert!(st_out.contains("receipt-test-shrink-regression"));
+
+    let dir = temp_repo("crate-ctx");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"svc\"\nedition = \"2024\"\n[dependencies]\ntokio = { version = \"1\", features = [\"sync\"] }\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "//! Service crate docs.\npub fn serve_requests(port: u16) -> u16 { port }\n",
+    )
+    .unwrap();
+
+    let ctx = Command::new(bin_path())
+        .args([
+            "ai",
+            "crate-context",
+            "--cwd",
+            &dir.to_string_lossy(),
+            "--write",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(ctx.status.code(), Some(0));
+    let ctx_out = String::from_utf8_lossy(&ctx.stdout);
+    assert!(ctx_out.contains("Project Crate Context"));
+    assert!(ctx_out.contains("tokio"));
+    assert!(dir.join(".unsloppy/crate-context.md").is_file());
+
+    let api_inspect = Command::new(bin_path())
+        .args([
+            "ai",
+            "crate-context",
+            "--cwd",
+            &dir.to_string_lossy(),
+            "--crate",
+            "svc",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(api_inspect.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&api_inspect.stdout).contains("pub fn serve_requests"));
+
+    let mcp_print = Command::new(bin_path())
+        .args(["mcp", "print", "--client", "all"])
+        .output()
+        .unwrap();
+    assert_eq!(mcp_print.status.code(), Some(0));
+    let mp_out = String::from_utf8_lossy(&mcp_print.stdout);
+    assert!(mp_out.contains("\"mcpServers\""));
+    assert!(mp_out.contains("[mcp_servers.unsloppy]"));
+
+    let fake_home = dir.join("fake-home");
+    fs::create_dir_all(fake_home.join(".gemini/config")).unwrap();
+    fs::write(fake_home.join(".gemini/config/mcp_config.json"), "{}\n").unwrap();
+    let mcp_dry = Command::new(bin_path())
+        .args(["mcp", "install", "--provider", "all", "--dry-run", "--json"])
+        .env("HOME", &fake_home)
+        .env("XDG_CONFIG_HOME", fake_home.join(".config"))
+        .output()
+        .unwrap();
+    assert_eq!(
+        mcp_dry.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&mcp_dry.stdout),
+        String::from_utf8_lossy(&mcp_dry.stderr)
+    );
+    assert!(String::from_utf8_lossy(&mcp_dry.stdout).contains("dry-run"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_dsm_reports_strictly_lower_triangular_workspace() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let dsm = Command::new(bin_path())
+        .args(["dsm", "--json", "--cwd", &repo_root.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        dsm.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&dsm.stderr)
+    );
+    let out = String::from_utf8_lossy(&dsm.stdout);
+    assert!(out.contains("\"upper_violations\": []"), "got: {out}");
+    assert!(out.contains("unsloppy-schema"), "got: {out}");
+}
+
+#[test]
+fn cli_gate_require_untainted_rejects_dirty_tree_and_passes_clean_tree() {
+    let dir = temp_repo("gate-untainted");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"clean_gate\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 1 }\n").unwrap();
+
+    for args in [
+        ["init"].as_slice(),
+        &["config", "user.email", "test@example.com"],
+        &["config", "user.name", "Test"],
+        &["add", "."],
+        &["commit", "-m", "init"],
+    ] {
+        let ok = Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "git {args:?} failed");
+    }
+
+    let clean_gate = Command::new(bin_path())
+        .args([
+            "gate",
+            "--phase",
+            "pre-commit",
+            "--strict",
+            "--require-untainted",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        clean_gate.status.code(),
+        Some(0),
+        "expected clean tree pass, stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&clean_gate.stdout),
+        String::from_utf8_lossy(&clean_gate.stderr)
+    );
+
+    fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 2 }\n").unwrap();
+    let dirty_gate = Command::new(bin_path())
+        .args([
+            "gate",
+            "--phase",
+            "pre-commit",
+            "--strict",
+            "--require-untainted",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        dirty_gate.status.code(),
+        Some(2),
+        "expected dirty tree exit 2, stdout:\n{}",
+        String::from_utf8_lossy(&dirty_gate.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&dirty_gate.stdout).contains("TAINTED"),
+        "expected TAINTED in stdout"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_usage_rs_completions_spec_and_antigravity_tokensave_mcp() {
+    let comp = Command::new(bin_path())
+        .args(["completions", "bash"])
+        .output()
+        .unwrap();
+    assert_eq!(comp.status.code(), Some(0));
+    let comp_out = String::from_utf8_lossy(&comp.stdout);
+    assert!(
+        comp_out.contains("unsloppy"),
+        "expected bash completion for unsloppy, got: {comp_out}"
+    );
+
+    let spec = Command::new(bin_path()).arg("spec").output().unwrap();
+    assert_eq!(spec.status.code(), Some(0));
+    let spec_out = String::from_utf8_lossy(&spec.stdout);
+    assert!(
+        spec_out.contains("bin \"unsloppy\"") || spec_out.contains("unsloppy"),
+        "expected KDL spec for unsloppy, got: {spec_out}"
+    );
+    let usage_alias = Command::new(bin_path()).arg("usage").output().unwrap();
+    assert_eq!(usage_alias.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&usage_alias.stdout),
+        spec_out,
+        "`usage` alias should match `spec` output"
+    );
+
+    let agy_print = Command::new(bin_path())
+        .args([
+            "mcp",
+            "print",
+            "--client",
+            "antigravity",
+            "--with-tokensave",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(agy_print.status.code(), Some(0));
+    let agy_out = String::from_utf8_lossy(&agy_print.stdout);
+    assert!(
+        agy_out.contains(".gemini/config/mcp_config.json"),
+        "got: {agy_out}"
+    );
+    assert!(
+        agy_out.contains(".agents/mcp_config.json"),
+        "got: {agy_out}"
+    );
+    assert!(agy_out.contains("\"tokensave\""), "got: {agy_out}");
+
+    let agy_install = Command::new(bin_path())
+        .args([
+            "mcp",
+            "install",
+            "--provider",
+            "antigravity",
+            "--scope",
+            "project",
+            "--dry-run",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(agy_install.status.code(), Some(0));
+    let agy_inst_out = String::from_utf8_lossy(&agy_install.stdout);
+    assert!(agy_inst_out.contains("antigravity"), "got: {agy_inst_out}");
+    assert!(agy_inst_out.contains("dry-run"), "got: {agy_inst_out}");
+}
+
+#[test]
+fn cli_usage_spec_file_all_shells_and_color_flag_behavior() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let comp = Command::new(bin_path())
+            .args(["completions", shell])
+            .output()
+            .unwrap();
+        assert_eq!(
+            comp.status.code(),
+            Some(0),
+            "completions {shell} failed: {}",
+            String::from_utf8_lossy(&comp.stderr)
+        );
+        let text = String::from_utf8_lossy(&comp.stdout);
+        assert!(
+            text.contains("unsloppy"),
+            "completions {shell} missing binary name"
+        );
+    }
+
+    let spec = Command::new(bin_path()).arg("spec").output().unwrap();
+    assert_eq!(spec.status.code(), Some(0));
+    let committed_kdl = include_str!("../../../completions/unsloppy.usage.kdl");
+    assert_eq!(
+        String::from_utf8_lossy(&spec.stdout),
+        committed_kdl,
+        "completions/unsloppy.usage.kdl drifted from live `unsloppy spec`; regenerate it"
+    );
+
+    let dir = temp_repo("color-policy");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"colordemo\"\n").unwrap();
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() { let _x = Some(1).unwrap(); }\n",
+    )
+    .unwrap();
+
+    let always = Command::new(bin_path())
+        .args([
+            "--color",
+            "always",
+            "check",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    assert_eq!(always.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&always.stdout).contains('\u{1b}'),
+        "expected ANSI escape codes with `--color always`"
+    );
+
+    let never = Command::new(bin_path())
+        .args(["--color", "never", "check", "--cwd", &dir.to_string_lossy()])
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(never.status.code(), Some(2));
+    assert!(
+        !String::from_utf8_lossy(&never.stdout).contains('\u{1b}'),
+        "expected zero ANSI escape codes with `--color never`"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
+    let dir = temp_repo("plan-script");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"plan_demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn compute(x: Option<i32>) -> i32 {\n    dbg!(x);\n    x.unwrap()\n}\n",
+    )
+    .unwrap();
+
+    let script_path = dir.join("fix.py");
+    let generated = Command::new(bin_path())
+        .args([
+            "plan",
+            "--cwd",
+            &dir.to_string_lossy(),
+            "--script",
+            "python",
+            "--script-scope",
+            "mechanical-only",
+            "-o",
+            &script_path.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        generated.status.code(),
+        Some(0),
+        "plan --script python failed: {}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let script_body = fs::read_to_string(&script_path).unwrap();
+    assert!(script_body.contains("RUST_DBG_OR_TODO"));
+    assert!(!script_body.contains("RUST_PROD_UNWRAP"));
+
+    // Dry-run executes cleanly without mutating the file
+    let dry = Command::new("python3")
+        .arg(&script_path)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        dry.status.code(),
+        Some(0),
+        "generated python dry-run failed: {}",
+        String::from_utf8_lossy(&dry.stderr)
+    );
+    let dry_stdout = String::from_utf8_lossy(&dry.stdout);
+    assert!(
+        dry_stdout.contains("-    dbg!(x);"),
+        "expected unified diff removing dbg!(x);, got:\n{dry_stdout}"
+    );
+    assert!(
+        fs::read_to_string(dir.join("src/lib.rs"))
+            .unwrap()
+            .contains("dbg!(x);")
+    );
+
+    // Apply removes the standalone dbg!(x); cleanly while leaving contextual unwrap() intact
+    let applied = Command::new("python3")
+        .args([
+            script_path.to_string_lossy().as_ref(),
+            "--apply",
+            "--no-verify",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        applied.status.code(),
+        Some(0),
+        "generated python --apply failed: {}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    assert!(
+        !after.contains("dbg!(x);"),
+        "dbg! should be removed: {after}"
+    );
+    assert!(
+        after.contains("x.unwrap()"),
+        "contextual unwrap should remain: {after}"
+    );
+
+    // JSON metadata mode for --script
+    let json_gen = Command::new(bin_path())
+        .args([
+            "plan",
+            "--cwd",
+            &dir.to_string_lossy(),
+            "--script",
+            "prompt",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(json_gen.status.code(), Some(0));
+    let json_out = String::from_utf8_lossy(&json_gen.stdout);
+    assert!(json_out.contains("\"format\": \"prompt\""));
+    assert!(json_out.contains("\"filename\": \"unsloppy_swarm_prompt.md\""));
+
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
+    let dir = temp_repo("eyre-plain");
+    fs::create_dir_all(&dir).unwrap();
+
+    let missing_receipt = Command::new(bin_path())
+        .args([
+            "--color",
+            "never",
+            "inspect",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(missing_receipt.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&missing_receipt.stderr);
+    assert!(
+        !stderr.contains('\u{1b}'),
+        "expected zero ANSI codes in stderr under `--color never`, got: {stderr:?}"
+    );
+    assert!(
+        stderr.contains("Suggestion:"),
+        "expected color-eyre suggestion section, got: {stderr}"
+    );
+
+    let json_err = Command::new(bin_path())
+        .args(["inspect", "--json", "--cwd", &dir.to_string_lossy()])
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(json_err.status.code(), Some(1));
+    let json_stderr = String::from_utf8_lossy(&json_err.stderr);
+    assert!(
+        !json_stderr.contains('\u{1b}'),
+        "expected zero ANSI codes in stderr under `--json`, got: {json_stderr:?}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -17,11 +17,11 @@ Use it inside `xtask` runners, integration tests, custom build tools, or interna
 
 ## 1. Add the Dependency
 
-`unsloppy` targets Rust **1.100+** (`edition = "2024"`) and can be consumed as a Git dependency pinned to a release tag (or path dependency inside a workspace):
+`unsloppy` targets Rust **1.101+** (`edition = "2024"`) and can be consumed as a Git dependency pinned to a release tag (or path dependency inside a workspace):
 
 ```toml
 [dependencies]
-unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.7.0" }
+unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.9.0" }
 ```
 
 ---
@@ -59,7 +59,7 @@ Bind a client to a repository root with `Unsloppy::new(root)`.
 | `Unsloppy::new` | `pub fn new(root: impl Into<PathBuf>) -> Self` | Creates a client targeting `root`. |
 | `root` | `pub fn root(&self) -> &Path` | Returns the configured repository root path. |
 | `Unsloppy::packs` | `pub fn packs() -> &'static [&'static dyn LanguagePack]` | Returns all built-in language packs (`RustPack`, `GoPack`, `TypeScriptPack`, `WirePack`). |
-| `Unsloppy::rules` | `pub fn rules() -> Vec<&'static RuleSpec>` | Returns every registered deterministic D0 rule specification (`CORE_RULES` including `UI_*` and `CORE_12F_*` plus all packs, 116 total). |
+| `Unsloppy::rules` | `pub fn rules() -> Vec<&'static RuleSpec>` | Returns every registered deterministic D0 rule specification (`CORE_RULES` including `UI_*` and `CORE_12F_*` plus all packs, 129 total). |
 | `config` | `pub fn config(&self) -> Result<(RepoConfig, Vec<String>), UnsloppyError>` | Loads layered configuration (`defaults < global < mise < project < local < env`) alongside ordered active source labels. |
 | `doctor` | `pub fn doctor(&self) -> Vec<DoctorCheck>` | Probes the local system toolchain (`probe_system_tool`), companion integrations, `mbx`/worktrees, and `RUSTC_WRAPPER` conflicts. |
 | `init` | `pub fn init(&self, mode: ApplyMode) -> Result<Vec<InitAction>, UnsloppyError>` | Previews (`ApplyMode::DryRun`) or atomically writes (`ApplyMode::Apply`) starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks. |

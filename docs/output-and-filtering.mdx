@@ -1,15 +1,15 @@
 ---
 title: "Output, Filtering & Batch Fixes"
-description: "Rich ANSI terminal cards, score meter, 9 output formats (human, json, jsonl, md, tsv, compact, sarif, github), grouping, and batch edit hints."
+description: "Deduplicated box-framed --verbose terminal cards, zero-ANSI --agent briefs, score meter, 9 output formats (human, agent, json, jsonl, md, tsv, compact, sarif, github), grouping, and batch edit hints."
 ---
 
-<Badge color="green">Batch Edit Hints</Badge> <Badge color="blue">9 Output Formats</Badge> <Badge color="orange">SARIF 2.1</Badge>
+<Badge color="green">Batch Edit Hints</Badge> <Badge color="blue">9 Output Formats</Badge> <Badge color="purple">--agent Brief</Badge> <Badge color="orange">SARIF 2.1</Badge>
 
 <Tip>
-When `unsloppy check` finds repeated rule clusters across files, follow the printed batch edit hints or run `unsloppy plan --script python` to preview and apply atomic multi-file fixes.
+Run `unsloppy check --changed --strict --agent --verbose` for zero-ANSI rule-deduplicated AI agent briefs, or run `unsloppy plan --script python` to preview and apply atomic multi-file fixes.
 </Tip>
 
-`unsloppy check` (and `unsloppy pre-commit`) supports **8 output formats** (with extension and name aliases), **3 verbosity modes**, **13 grouping dimensions**, **11 multi-facet filters**, **JSON field/section projection**, and an actionable **Batch-Fix Plan** with concurrency waves.
+`unsloppy check` (and `unsloppy pre-commit`) supports **9 output formats** (with extension and name aliases), **3 verbosity modes** (including deduplicated box-framed `--verbose` cards), **13 grouping dimensions**, **11 multi-facet filters**, **JSON field/section projection**, and an actionable **Batch-Fix Plan** with concurrency waves.
 
 ---
 
@@ -19,13 +19,14 @@ Select an output encoding either with `--format <FORMAT>` or with one of the mut
 
 | `--format` Value | Accepted Aliases | Shorthand Flag | Intended Consumer | Color Behavior |
 |---|---|---|---|---|
-| `human` | `text` | _(default)_ | Interactive terminal operators | TTY-aware 16-color ANSI via `anstream` |
-| `json` | — | `--json` | Automation, MCP parity, batch scripts | Always unstyled (`ColorChoice::Never`) |
+| `human` | `text` | _(default in CLI)_ | Interactive terminal operators | TTY-aware 16-color ANSI via `anstream` |
+| `agent` | None | `--agent` _(default in MCP)_ | AI coding agents, subagents, `/swarm` workers | Always zero-ANSI plain text |
+| `json` | None | `--json` | Automation, MCP parity, batch scripts | Always unstyled (`ColorChoice::Never`) |
 | `jsonl` | `ndjson` | `--jsonl` | Streaming pipelines (`jq`, log ingestion) | Always unstyled (`ColorChoice::Never`) |
 | `md` | `markdown` | `--md` | PR comments, docs, issue summaries | Plain Markdown tables |
-| `tsv` | — | `--tsv` | Ultra-low-token LLM context / spreadsheets | Plain tab-separated text |
+| `tsv` | None | `--tsv` | Ultra-low-token LLM context / spreadsheets | Plain tab-separated text |
 | `compact` | `short`, `pipe` | `--compact` | Ultra-dense 1-line-per-rule summaries | Plain pipe-delimited text |
-| `sarif` | — | `--sarif` | GitHub Code Scanning / SARIF 2.1.0 viewers | Always unstyled (`ColorChoice::Never`) |
+| `sarif` | None | `--sarif` | GitHub Code Scanning / SARIF 2.1.0 viewers | Always unstyled (`ColorChoice::Never`) |
 | `github` | `gha` | `--github` | GitHub Actions PR diff annotations | Workflow commands (`::error` / `::warning`) |
 
 ### Atomic File Output (`--out` / `-o`)
@@ -68,6 +69,28 @@ unsloppy check -o report.tsv         # Automatically renders TSV
     FAIL  2 errors, 4 warnings · 38 files · 142 ms · score 84/100 [████████░░]
     ```
 
+### `agent` (`--agent`, Default in MCP)
+
+Dedicated zero-ANSI, rule-deduplicated `UNSLOPPY_REPORT v1` diagnostic brief built for AI coding agents and `/swarm` workers (`crates/report/src/render_formats.rs`). Deduplicates `fix:` (plus `why:` and `meta:` under `-v`/`--verbose`, and uniform `what:` outside `-q`) once per rule group while preserving every `@ file:line | snippet`, parallel worker `WAVES:`, and `NEXT:` verification commands:
+
+```text
+UNSLOPPY_REPORT v1 | verdict=FAIL | errors=2 | warnings=1 | waived=0 | score=86/100 | files=14 | 42ms
+RULES:
+- [P1/ERROR] RUST_PROD_UNWRAP (x2) | tool=unsloppy | type=reliability | complexity=moderate | fix: Propagate with `?`, return a Result, or handle None/Err explicitly.
+  why: Calling `.unwrap()` or `.expect()` in production code panics and crashes the process on unexpected input.
+  meta: lang=rust layer=D0-static stage=pre-commit certainty=high
+  what: Production code calls `.unwrap()` or `.expect()`, which panics and crashes on Err/None.
+  @ crates/api/src/lib.rs:42 | `let port = raw.parse().unwrap();`
+  @ crates/api/src/lib.rs:58 | `cfg.host.unwrap()`
+WAVES:
+- wave=1 prio=P1 strategy=contextual-refactor parallel=true rule=RUST_PROD_UNWRAP count=2 files=1 sample=[crates/api/src/lib.rs]
+NEXT:
+- verify: unsloppy check --changed --strict --format agent --verbose
+- batch : unsloppy plan --script python -o fix.py
+```
+
+When zero findings exist, `agent` emits the header followed by `STATUS: CLEAN (zero active findings)`.
+
 ### `json`
 
 Emits a pretty-printed JSON object containing 7 top-level sections (shapeable with `--sections` and `--fields`):
@@ -90,7 +113,7 @@ Emits 1 compact JSON object per line (governed by `--fields` and `-q`/`-v`), fol
 
 ### `md` (`markdown`)
 
-Emits a heading (`## deslop PASS|WARN|FAIL — <counts> · score <N>/100 (<files> files · <ms>ms)`), followed by `### <bucket> (<count>)` sections grouped by `--group-by` with rule-collapsed Markdown tables:
+Emits a heading (`## unsloppy PASS|WARN|FAIL — <counts> · score <N>/100 (<files> files · <ms>ms)`), followed by `### <bucket> (<count>)` sections grouped by `--group-by` with rule-collapsed Markdown tables:
 - Normal / Quiet columns: `| Prio | Sev | Rule | Locations | Fix |`
 - Verbose (`-v`) columns: `| Prio | Sev | Rule | Count | Locations | Type | Tool | Fix |`
 
@@ -133,7 +156,7 @@ Outputs one GitHub Actions workflow annotation per finding:
 |---|---|---|---|
 | **Quiet** | `-q`, `--quiet` | 1 line per rule: `<SEV> <PRIO> <RULE_ID> <file:line,line> — <fix>`, plus single-line totals (`<counts> · score <N>/100 · <ms>ms`). | Top-level keys trimmed to `summary`, `organized`, `findings` (plus scalar counters if present). Per-finding keys trimmed to `rule_id`, `priority`, `severity`, `file`, `line`, `certainty`, `possible_false_positive`, `fix`. `jsonl` omits `_summary`; `tsv` drops to 5 rule-collapsed columns. |
 | **Normal** | _(default)_ | Rule-grouped (or bucketed by `--group-by`), shared `why:`/`fix:`, up to 8 sample locations per rule, inline `▸` snippet on `ERROR` findings, Batch-Fix Plan (`start:` shows top 4 files), 10-cell score meter. | All 7 top-level JSON sections and all 22 per-finding keys. `jsonl` includes `_summary`; `tsv` emits 14 columns. |
-| **Verbose** | `-v`, `--verbose` | Every finding rendered individually (`render_verbose_finding`): priority + facet tag `[type · tool · stage · complexity · certainty]`, optional `[likely-fp]` badge, `What:`, `Why :`, `Fix :`, `FP? :` (when likely false positive), `Meta:` (`lang`, `layer`, `ws`, `dir`, `priority` reason), `Code:` line-gutter preview (`  42 │ ...`), full line lists in Batch-Fix Plan `start:`, and `Waive:` command hint. | Full JSON payload; `md` expands to the 8-column table with `Count`, `Type`, and `Tool`. |
+| **Verbose** | `-v`, `--verbose` | Renders deduplicated, box-framed rule cards (`╭─` / `│` / `╰───`, 100% `anstream`/`anstyle` in `render_verbose_group`): prints shared `What:`, `Why :`, `Fix :`, `Meta:` (`lang`, `layer`, `priority` reason), and facet tags `[type · tool · stage · complexity · certainty]` **once per rule group**, followed by numbered `file:line` occurrences (`1.`, `2.`, …), per-hit `What:` (when distinct), `FP? :` notes, and syntax-colored line-gutter code snippets (`  42 │ ...`). | Full JSON payload; `agent` adds `why:` and `meta:` once per rule group; `md` expands to the 8-column table with `Count`, `Type`, and `Tool`. |
 
 ---
 
@@ -167,7 +190,7 @@ All filter criteria compose with logical **AND**. After filtering in `handle_che
 |---|---|---|
 | `--rule <RULE>` | Exact rule ID match (case-insensitive) | Any rule ID (e.g. `RUST_PROD_UNWRAP`) |
 | `--file <SUBSTR>` | Workspace-relative path substring match | Any path fragment (e.g. `crates/api/`) |
-| `--directory <DIR>` | Directory exact match or prefix match (`<dir>/...`; alias `--dir`) | Directory path (e.g. `crates/core-runner`) |
+| `--directory <DIR>` | Directory exact match or prefix match (`<dir>/...`; alias `--dir`) | Directory path (e.g. `crates/engine`) |
 | `--workspace <NAME>` | Workspace member / crate / package root match (case-insensitive) | Workspace member root (e.g. `crates/api`) |
 | `--tool <TOOL>` | Originating analyzer (`ValueEnum`; `unsloppy` also matches legacy `deslop`) | `unsloppy`, `tokensave`, `deslopfy`, `deslop-please`, `antislop`, `custom-rule` |
 | `--severity <SEV>` | Finding severity (`ValueEnum`) | `error`, `warning` |

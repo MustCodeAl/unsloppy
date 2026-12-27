@@ -1,0 +1,451 @@
+//! Command handlers wiring CLI inputs to `unsloppy-engine`, language packs, `unsloppy-harnesses`, and `unsloppy-mcp`.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use unsloppy_engine::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
+use unsloppy_engine::runner::{
+    ApplyMode, CheckOptions, GateOptions, ScanScope, run_check, run_doctor, run_gate, run_init,
+};
+use unsloppy_lang_go::GoPack;
+use unsloppy_lang_rust::RustPack;
+use unsloppy_lang_ts::TypeScriptPack;
+use unsloppy_lang_wire::WirePack;
+use unsloppy_report::organize::FindingFilter;
+use unsloppy_report::render::{render_check_with_options, render_gate_human};
+use unsloppy_report::render_opts::RenderOptions;
+use unsloppy_schema::types::{Phase, Status, StrictMode};
+
+use crate::args::{CliOutput, Command, TaintPolicy, completion_script, parse_args, usage_spec_kdl};
+use crate::cmd_ai::{
+    handle_ai_crate_context, handle_ai_hooks, handle_ai_review_copy, handle_ai_sync,
+};
+use crate::cmd_arch::handle_dsm;
+use crate::cmd_catalog::{WaiversMode, handle_rules_list, handle_rules_show, handle_waivers};
+use crate::cmd_lifecycle::{handle_plan, handle_status};
+use crate::cmd_manage::{
+    InstallRequest, UninstallRequest, UpgradeRequest, handle_config, handle_install,
+    handle_uninstall, handle_upgrade,
+};
+use crate::cmd_mcp::handle_mcp_action;
+use crate::cmd_receipt::{handle_inspect, handle_selftest, handle_waive};
+use crate::cmd_rust::{handle_deps, handle_timings};
+use crate::io_out::{write_eyre_suggestion, write_out};
+
+static RUST_PACK: RustPack = RustPack;
+static GO_PACK: GoPack = GoPack;
+static TS_PACK: TypeScriptPack = TypeScriptPack;
+static WIRE_PACK: WirePack = WirePack;
+static ALL_PACKS: &[&dyn LanguagePack] = &[&RUST_PACK, &GO_PACK, &TS_PACK, &WIRE_PACK];
+
+/// Dispatches CLI arguments and returns POSIX-style exit code (`0` pass, `1` error, `2` failed check/gate/diff).
+#[must_use]
+pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
+    let cmd = match parse_args(raw_args) {
+        Ok(c) => c,
+        Err(msg) => {
+            write_eyre_suggestion(
+                msg,
+                "Run `unsloppy --help` to inspect available subcommands and flags.",
+            );
+            return 1;
+        }
+    };
+
+    let packs = ALL_PACKS;
+
+    match cmd {
+        Command::Help(rendered) => {
+            write_out(&rendered);
+            0
+        }
+        Command::Version => {
+            write_out(&format!("unsloppy {}\n", env!("CARGO_PKG_VERSION")));
+            0
+        }
+        Command::Doctor { root, output } => handle_doctor(&root, packs, output),
+        Command::Init {
+            root,
+            apply,
+            output,
+        } => handle_init(&root, apply, packs, output),
+        Command::Install {
+            root,
+            method,
+            version,
+            hooks,
+            mcp,
+            all,
+            dry_run,
+            output,
+        } => handle_install(InstallRequest {
+            cwd: &root,
+            method,
+            version: version.as_deref(),
+            hooks,
+            mcp,
+            all,
+            dry_run,
+            output,
+        }),
+        Command::Upgrade {
+            root,
+            method,
+            version,
+            check,
+            force,
+            dry_run,
+            output,
+        } => handle_upgrade(UpgradeRequest {
+            cwd: &root,
+            method_arg: method,
+            target_version: version.as_deref(),
+            check_only: check,
+            force,
+            dry_run,
+            output,
+        }),
+        Command::Uninstall {
+            root,
+            method,
+            mcp,
+            all,
+            dry_run,
+            output,
+        } => handle_uninstall(UninstallRequest {
+            cwd: &root,
+            method_arg: method,
+            remove_mcp: mcp,
+            all,
+            dry_run,
+            output,
+        }),
+        Command::Config { root, output } => handle_config(&root, output),
+        Command::Check {
+            root,
+            scope,
+            strict,
+            lang,
+            format,
+            out_file,
+            filter,
+            render,
+        } => handle_check(
+            &root,
+            scope,
+            strict,
+            lang,
+            format,
+            out_file.as_deref(),
+            &filter,
+            &render,
+            packs,
+        ),
+        Command::Status {
+            root,
+            format,
+            verbosity,
+        } => handle_status(&root, format, verbosity, packs),
+        Command::Plan {
+            root,
+            scope,
+            lang,
+            group_by,
+            format,
+            verbosity,
+            script,
+            out_file,
+        } => handle_plan(
+            &root,
+            scope,
+            lang,
+            group_by,
+            format,
+            verbosity,
+            script.as_ref(),
+            out_file.as_deref(),
+            packs,
+        ),
+        Command::RulesList {
+            lang,
+            query,
+            format,
+        } => handle_rules_list(lang, query.as_deref(), format, packs),
+        Command::RulesShow { rule_id, output } => handle_rules_show(&rule_id, output, packs),
+        Command::WaiversList { root, output } => handle_waivers(&root, WaiversMode::List, output),
+        Command::WaiversCheck { root, output } => handle_waivers(&root, WaiversMode::Check, output),
+        Command::Gate {
+            root,
+            phase,
+            strict,
+            taint,
+            fail_fast,
+            lang,
+            skip,
+            only,
+            timeout_secs,
+            with,
+            receipt,
+            output,
+        } => handle_gate(
+            &root,
+            phase,
+            strict,
+            taint,
+            fail_fast,
+            lang,
+            skip,
+            only,
+            timeout_secs,
+            with,
+            receipt,
+            packs,
+            output,
+        ),
+        Command::Inspect {
+            root,
+            receipt,
+            diff,
+            output,
+        } => handle_inspect(&root, &receipt, diff.as_ref(), output),
+        Command::Waive {
+            root,
+            rule,
+            reason,
+            file,
+            expires_on,
+            output,
+        } => handle_waive(
+            &root,
+            &rule,
+            &reason,
+            file.as_deref(),
+            expires_on.as_deref(),
+            packs,
+            output,
+        ),
+        Command::Deps { root, output } => handle_deps(&root, output),
+        Command::Dsm { root, output } => handle_dsm(&root, output),
+        Command::Timings { root, file, output } => handle_timings(&root, file.as_deref(), output),
+        Command::AiSync { out, mode, output } => handle_ai_sync(&out, mode, output),
+        Command::AiReviewCopy { output } => handle_ai_review_copy(output),
+        Command::AiCrateContext {
+            root,
+            crate_name,
+            mode,
+            output,
+        } => handle_ai_crate_context(&root, crate_name.as_deref(), mode, output),
+        Command::AiHooks {
+            root,
+            provider,
+            mode,
+            output,
+        } => handle_ai_hooks(&root, provider, mode, output),
+        Command::Selftest { keep, output } => handle_selftest(keep, packs, output),
+        Command::Mcp(action) => handle_mcp_action(action, packs),
+        Command::Completions { target } => {
+            write_out(&completion_script(target));
+            0
+        }
+        Command::Spec => {
+            write_out(&usage_spec_kdl());
+            0
+        }
+    }
+}
+
+fn handle_doctor(root: &Path, packs: &[&dyn LanguagePack], output: CliOutput) -> i32 {
+    let checks = run_doctor(root, packs);
+    let has_blocking = checks.iter().any(|c| c.level == ProbeLevel::Blocking);
+    if output == CliOutput::Json {
+        let val = doctor_checks_to_json(&checks);
+        write_out(&format!("{val:#}\n"));
+    } else {
+        write_out(&render_doctor_human(&checks));
+    }
+    if has_blocking { 2 } else { 0 }
+}
+
+fn handle_init(
+    root: &Path,
+    apply: ApplyMode,
+    packs: &[&dyn LanguagePack],
+    output: CliOutput,
+) -> i32 {
+    match run_init(root, apply, packs) {
+        Ok(actions) => {
+            if output == CliOutput::Json {
+                let arr: Vec<Value> = actions
+                    .into_iter()
+                    .map(|a| {
+                        json!({
+                            "path": a.rel_path,
+                            "disposition": a.disposition,
+                            "purpose": a.purpose,
+                        })
+                    })
+                    .collect();
+                let mode_str = match apply {
+                    ApplyMode::DryRun => "dry-run",
+                    ApplyMode::Apply => "apply",
+                };
+                let root_obj = json!({ "mode": mode_str, "actions": arr });
+                write_out(&format!("{root_obj:#}\n"));
+            } else {
+                let heading = match apply {
+                    ApplyMode::DryRun => {
+                        "=== Init Plan (dry-run preview; pass `--apply` to write files) ===\n"
+                    }
+                    ApplyMode::Apply => "=== Init Applied ===\n",
+                };
+                write_out(heading);
+                for a in &actions {
+                    write_out(&format!(
+                        "  [{:<6}] {:<30} — {}\n",
+                        a.disposition, a.rel_path, a.purpose
+                    ));
+                }
+            }
+            0
+        }
+        Err(err) => {
+            write_eyre_suggestion(
+                format!("Init failed: {err}"),
+                "Check directory permissions or preview planned files with `unsloppy init --dry-run`.",
+            );
+            1
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "CLI check handler forwards parsed Command::Check fields cleanly"
+)]
+fn handle_check(
+    root: &Path,
+    scope: ScanScope,
+    strict: StrictMode,
+    lang: Option<unsloppy_schema::types::Lang>,
+    format: unsloppy_schema::types::OutputFormat,
+    out_file: Option<&Path>,
+    filter: &FindingFilter,
+    render: &RenderOptions,
+    packs: &[&dyn LanguagePack],
+) -> i32 {
+    if matches!(
+        format,
+        unsloppy_schema::types::OutputFormat::Json
+            | unsloppy_schema::types::OutputFormat::Jsonl
+            | unsloppy_schema::types::OutputFormat::Sarif
+            | unsloppy_schema::types::OutputFormat::Agent
+    ) {
+        unsloppy_sys::set_color_choice(unsloppy_sys::ColorChoice::Never);
+    }
+    let mut opts = CheckOptions::default_now();
+    opts.scope = scope;
+    opts.lang_filter = lang;
+    match run_check(root, &opts, packs) {
+        Ok(mut rep) => {
+            if !filter.is_empty() {
+                rep.findings.retain(|f| filter.matches(f));
+                rep.summary.errors = rep
+                    .findings
+                    .iter()
+                    .filter(|f| f.severity == unsloppy_schema::types::Severity::Error)
+                    .count();
+                rep.summary.warnings = rep.findings.len().saturating_sub(rep.summary.errors);
+            }
+            let rendered = render_check_with_options(&rep.findings, &rep.summary, format, render);
+            if let Some(target) = out_file {
+                if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
+                    write_eyre_suggestion(
+                        format!("Failed writing output to '{}': {err}", target.display()),
+                        "Verify the destination directory exists and is writable.",
+                    );
+                    return 1;
+                }
+            } else {
+                write_out(&rendered);
+            }
+            if rep.summary.errors > 0 || (strict == StrictMode::Strict && rep.summary.warnings > 0)
+            {
+                2
+            } else {
+                0
+            }
+        }
+        Err(err) => {
+            write_eyre_suggestion(
+                format!("Check failed: {err}"),
+                "Run `unsloppy config` to validate `unsloppy.toml` and layered configuration sources.",
+            );
+            1
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "CLI dispatch forwards already-parsed Command fields cleanly"
+)]
+fn handle_gate(
+    root: &Path,
+    phase: Phase,
+    strict: StrictMode,
+    taint: TaintPolicy,
+    fail_fast: unsloppy_engine::pack::FailFastMode,
+    lang: Option<unsloppy_schema::types::Lang>,
+    skip: Vec<String>,
+    only: Vec<String>,
+    timeout_secs: Option<u64>,
+    with: Vec<String>,
+    receipt: Option<String>,
+    packs: &[&dyn LanguagePack],
+    output: CliOutput,
+) -> i32 {
+    let mut opts = GateOptions::default_now(phase);
+    opts.lang_filter = lang;
+    opts.skip_steps = skip;
+    if !only.is_empty() && opts.skip_steps.is_empty() {
+        opts.skip_steps.push(format!("--only:{}", only.join(",")));
+    }
+    opts.with_steps = with;
+    opts.fail_fast = fail_fast;
+    opts.receipt_path = receipt;
+    unsloppy_engine::step_exec::set_gate_timeout_override_secs(timeout_secs);
+    unsloppy_engine::step_exec::set_gate_only_steps(only);
+    let outcome = run_gate(root, opts, packs);
+    unsloppy_engine::step_exec::set_gate_timeout_override_secs(None);
+    unsloppy_engine::step_exec::set_gate_only_steps(Vec::new());
+    match outcome {
+        Ok(rep) => {
+            if output == CliOutput::Json {
+                match unsloppy_report::builder::receipt_to_json(&rep.receipt) {
+                    Ok(json) => write_out(&json),
+                    Err(err) => {
+                        write_eyre_suggestion(
+                            format!("Gate failed: {err}"),
+                            "Re-run `unsloppy gate` or inspect receipt serialization state.",
+                        );
+                        return 1;
+                    }
+                }
+            } else {
+                write_out(&render_gate_human(&rep.steps, &rep.receipt));
+            }
+            let failed = rep.receipt.status == Status::Fail
+                || (strict == StrictMode::Strict && rep.receipt.status == Status::Degraded)
+                || (strict == StrictMode::Strict && rep.check.summary.warnings > 0)
+                || (taint == TaintPolicy::Reject && rep.receipt.tainted);
+            if failed { 2 } else { 0 }
+        }
+        Err(err) => {
+            write_eyre_suggestion(
+                format!("Gate failed: {err}"),
+                "Run `unsloppy doctor` and `unsloppy config` to diagnose missing tools or malformed configuration.",
+            );
+            1
+        }
+    }
+}

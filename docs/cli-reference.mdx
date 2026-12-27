@@ -3,16 +3,16 @@ title: "CLI Reference"
 description: "Auto-generated command-by-command CLI reference for unsloppy from usage-rs."
 ---
 
-<Badge color="orange">v0.8.0</Badge> <Badge color="blue">usage-rs 7.7</Badge> <Badge color="gray" stroke>Auto-Generated</Badge>
+<Badge color="orange">v0.8.1</Badge> <Badge color="blue">usage-rs 7.7</Badge> <Badge color="gray" stroke>Auto-Generated</Badge>
 
 <Note>
 Generated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.
 </Note>
 
 # `unsloppy`
-- **Version:** 0.8.0
+- **Version:** 0.9.0
 
-Catches soundness bugs, error-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop-please, cargo-deslopfy, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.
+Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.
 
 
 - **Usage:** `unsloppy [--color <COLOR>] [SUBCOMMAND]`
@@ -190,7 +190,8 @@ Run sub-second static D0 checks and companion findings without compiling or invo
   **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
 - **`--format <FORMAT>`** — Output format (mutually exclusive with shorthand format flags).
 
-  **Choices:** `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
+  **Choices:** `human`, `agent`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
+- **`--agent`** — Shorthand for `--format agent` (zero-ANSI rule-deduplicated brief with snippets, waves, and next actions).
 - **`--json`** — Shorthand for `--format json`.
 - **`--jsonl`** — Shorthand for `--format jsonl` (1 JSON finding per line).
 - **`--md`** — Shorthand for `--format md` (grouped Markdown tables).
@@ -266,7 +267,7 @@ Lifecycle shortcut: fast D0 pre-commit verification.
   **Choices:** `rust`, `go`, `typescript`, `wire`, `ts`
 - **`--format <FORMAT>`** — Rendered report encoding (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`).
 
-  **Choices:** `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
+  **Choices:** `human`, `agent`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
 - **`--json`** — Shorthand for `--format json`.
 - **`-q --quiet`** — Short/quiet 1-line output.
 - **`-v --verbose`** — Verbose diagnostic output.
@@ -353,8 +354,6 @@ Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt.
 - **`--timeout <TIMEOUT>`** — Per-step timeout in seconds (overrides default 600s and `UNSLOPPY_GATE_TIMEOUT_SECS`).
 
   **Environment Variable:** `UNSLOPPY_GATE_TIMEOUT_SECS`
-
-  **Deprecated Environment Variables:** `DESLOP_GATE_TIMEOUT_SECS`
 - **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
 - **`--receipt [RECEIPT]`** — Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `--receipt` is given).
 - **`--json`** — Emit structured JSON output.
@@ -819,7 +818,6 @@ Emit the portable Usage KDL specification for `unsloppy` (alias: `usage`).
 Read from, in ascending precedence — the last one that names a setting wins:
 
 - `unsloppy.toml` — and in every parent directory
-- `deslop.toml` — and in every parent directory
 
 
 ### `crate_order`

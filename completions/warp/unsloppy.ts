@@ -234,8 +234,12 @@ const completionSpec: Fig.Spec = {
           description: "Output format (mutually exclusive with shorthand format flags).",
           args: {
             name: "FORMAT",
-            suggestions: ["human", "json", "jsonl", "md", "markdown", "tsv", "compact", "sarif", "github"],
+            suggestions: ["human", "agent", "json", "jsonl", "md", "markdown", "tsv", "compact", "sarif", "github"],
           },
+        },
+        {
+          name: "--agent",
+          description: "Shorthand for `--format agent` (zero-ANSI rule-deduplicated brief with snippets, waves, and next actions).",
         },
         {
           name: "--json",
@@ -427,7 +431,7 @@ const completionSpec: Fig.Spec = {
           exclusiveOn: ["--json"],
           args: {
             name: "FORMAT",
-            suggestions: ["human", "json", "jsonl", "md", "markdown", "tsv", "compact", "sarif", "github"],
+            suggestions: ["human", "agent", "json", "jsonl", "md", "markdown", "tsv", "compact", "sarif", "github"],
           },
         },
         {

@@ -1,0 +1,28 @@
+[package]
+name = "unsloppy-lang-wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-wire"
+readme = "../../README.md"
+description = "Cross-language backend-to-frontend HTTP/WebSocket contract parity verification pack for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+unsloppy-schema.workspace = true
+unsloppy-scan.workspace = true
+unsloppy-engine.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

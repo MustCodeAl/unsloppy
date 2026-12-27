@@ -33,12 +33,12 @@ When a repository contains nested sub-projects (e.g., nested Cargo workspaces, G
 
 | Step ID | Layer | Phase | Command / Condition |
 |---|---|---|---|
-| `static_audit` | `D0-static` | All | Built-in `run_check` (`core-scanner`, enabled `pack-*`, companions). Fails if `errors > 0`. |
+| `static_audit` | `D0-static` | All | Built-in `run_check` (`scan`, enabled `pack-*`, companions). Fails if `errors > 0`. |
 | `gha_zizmor` | `D1-build` | `pre-pr` | Runs `zizmor --offline .github/workflows` if `.github/workflows/*.{yml,yaml}` exists; `degraded` if `zizmor` is missing. |
 | `rust_anything` | `D2-runtime` | `pre-pr` (auto) or `--with rust-anything` | Runs `rust-anything obligations . --check` when `.rust-anything` or `rust-anything.toml` exists or `--with rust-anything` is set. |
 | `fast_anything` | `D2-runtime` | `pre-pr` (auto) or `--with fast-anything` | Runs `fast-anything check` when `.fast-anything` or `fast-anything.json` exists or `--with fast-anything` is set. |
 
-### Rust Steps (`crates/pack-rust/src/build_gate/mod.rs` & `extra_tools.rs`)
+### Rust Steps (`crates/lang-rust/src/build_gate/mod.rs` & `extra_tools.rs`)
 
 Standard Rust `D1` steps run in `post-build` and `pre-pr`:
 
@@ -68,7 +68,7 @@ Deep & `pre-pr` Rust steps (triggered automatically in `pre-pr` when target mark
 | `rust_vet` | `D1-build` | (`pre-pr` + `supply-chain/config.toml`) or `--with vet` | `cargo vet --locked` |
 | `rust_anneal` | `D2-runtime` | (`pre-pr` + `anneal.toml`) or `--with anneal` | `cargo anneal verify` |
 
-### Go Steps (`crates/pack-go/src/build_gate.rs`)
+### Go Steps (`crates/lang-go/src/build_gate.rs`)
 
 | Step ID | Layer | Phase / Trigger | Command |
 |---|---|---|---|
@@ -85,7 +85,7 @@ Deep & `pre-pr` Rust steps (triggered automatically in `pre-pr` when target mark
 | `go_nilaway` | `D2-runtime` | `pre-pr` | `nilaway ./...` |
 | `go_capslock` | `D1-build` | `pre-pr` | `capslock -packages=./...` |
 
-### TypeScript Steps (`crates/pack-ts/src/build_gate.rs`)
+### TypeScript Steps (`crates/lang-ts/src/build_gate.rs`)
 
 | Step ID | Layer | Phase / Trigger | Command |
 |---|---|---|---|
@@ -144,7 +144,7 @@ followed by the **Receipt Verdict** (`CLEAN (UNTAINTED ...)`, `TAINTED (...)`, `
   "generated_at": "2026-12-24T01:55:00Z",
   "git_head": "a1b2c3d4e5f6...",
   "git_dirty": false,
-  "toolchain_versions": { "rustc": "rustc 1.100.0", "cargo": "cargo 1.100.0" },
+  "toolchain_versions": { "rustc": "rustc 1.101.0", "cargo": "cargo 1.101.0" },
   "lockfile_hashes": { "Cargo.lock": "0123456789abcdef" },
   "status": "pass",
   "tainted": false,
@@ -181,7 +181,7 @@ followed by the **Receipt Verdict** (`CLEAN (UNTAINTED ...)`, `TAINTED (...)`, `
 
 ### Every Condition That Marks `tainted: true`
 
-`collect_taint_reasons` in `crates/core-receipt/src/builder.rs` sets `tainted = true` and appends a human-readable entry to `taint_reasons` whenever **any** of these 8 conditions hold:
+`collect_taint_reasons` in `crates/report/src/builder.rs` sets `tainted = true` and appends a human-readable entry to `taint_reasons` whenever **any** of these 8 conditions hold:
 
 1. **Skipped steps**: `skipped_steps` is non-empty (`--skip` or `--only`).
 2. **Degraded steps**: `degraded_steps` is non-empty (missing optional tool or missing config such as `deny.toml` / `.go-arch-lint.yml`).
@@ -214,7 +214,7 @@ unsloppy inspect --diff base-receipt.json head-receipt.json
 unsloppy inspect --diff base-receipt.json head-receipt.json --json
 ```
 
-`diff_receipts` in `crates/core-receipt/src/diff/mod.rs` exits `2` (`regressed: true`) if **any** of the following regressions are detected:
+`diff_receipts` in `crates/report/src/diff/mod.rs` exits `2` (`regressed: true`) if **any** of the following regressions are detected:
 
 | Regression Check | Trigger Condition |
 |---|---|
@@ -260,10 +260,11 @@ unsloppy waivers check
 ```
 
 - `unsloppy waive` verifies that the rule ID exists in `CORE_RULES` or a language pack (`Unknown rule` exits `1`).
-- Writes to `.unsloppy/waivers.json` atomically (or updates `.deslop/waivers.json` if that legacy file already exists and `.unsloppy/waivers.json` does not).
-- Inline waivers are also supported as single-line comments (`// deslop:allow <RULE_ID> reason="..."`) suppressing findings on the same line or immediately following line (`iw.line == finding.line || iw.line + 1 == finding.line`).
+- Writes to `.unsloppy/waivers.json` atomically (or updates `.deslop/waivers.json` if that legacy file already exists and `.unsloppy/waivers.json` does not). The `file` field supports exact relative paths (`src/foo.rs`), directory prefixes (`tests/support/`), and `globset` globs (`crates/*/tests/**`), and covers both native and companion (`DESLOPFY_*`, `DESLOP_PLEASE_*`, `ANTISLOP_*`) rules.
+- Scoped `[[exceptions]]` in `unsloppy.toml` (`rule`, non-empty `paths`, `reason >= 12 chars`, optional `expires_on`) go through the exact same reason, expiry, staleness, and receipt-tainting checks.
+- Inline waivers support both single-line scope (`// unsloppy:allow <RULE_ID> reason="..."`, suppressing the same line or immediately following line) and file scope (`// unsloppy:allow-file <RULE_ID> reason="..."`, suppressing all matching findings in that file), with legacy `// deslop:allow*` fallback.
 
-### Reason Validation Rules (`crates/core-ratchet/src/reason.rs`)
+### Reason Validation Rules (`crates/policy/src/reason.rs`)
 
 Both `unsloppy waive` and inline waivers enforce `validate_reason` (failing validation emits `CORE_TRIVIAL_WAIVER` at `ERROR` severity):
 
@@ -272,7 +273,7 @@ Both `unsloppy waive` and inline waivers enforce `validate_reason` (failing vali
 3. **Banned prefixes**: `todo:`, `fixme:`.
 4. **Banned substrings**: `temporary workaround`, `placeholder`, `document reason`, `fix later`, `remove later`, `will fix`.
 
-### Expiry & Staleness Enforcement (`crates/core-ratchet/src/waiver.rs`)
+### Expiry & Staleness Enforcement (`crates/policy/src/waiver.rs`)
 
 - **Strict date format**: `--expires` / `expires_on` must be a valid calendar `YYYY-MM-DD` date (leap years and month lengths validated by `check_expiry`; invalid dates emit `CORE_INVALID_WAIVER_FILE`).
 - **Expired waivers** (`today_ymd > expires_on`): Stop suppressing findings, increment `expired_waivers` (tainting receipts), emit `CORE_EXPIRED_WAIVER` (`ERROR`), and cause `unsloppy waivers check` to exit `2`.

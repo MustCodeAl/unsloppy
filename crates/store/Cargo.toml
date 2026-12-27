@@ -1,0 +1,28 @@
+[package]
+name = "unsloppy-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-store"
+description = "Embedded Turso SQL store for unsloppy verification runs, indexed findings, and concurrent companion caches."
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+dirs.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+turso.workspace = true
+unsloppy-schema.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

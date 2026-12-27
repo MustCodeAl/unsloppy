@@ -1,0 +1,34 @@
+[package]
+name = "unsloppy-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-core-runner"
+readme = "../../README.md"
+description = "Staged D0/D1/D2 verification runner, companion tool orchestrator, and planted-defect selftest engine for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+unsloppy-schema.workspace = true
+unsloppy-sys.workspace = true
+unsloppy-policy.workspace = true
+unsloppy-report.workspace = true
+unsloppy-scan.workspace = true
+unsloppy-store.workspace = true
+rayon.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

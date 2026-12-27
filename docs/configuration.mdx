@@ -1,6 +1,6 @@
 ---
 title: "Configuration"
-description: "Complete 6-layer config precedence (defaults < global < mise < project < local < env), unsloppy.toml keys, custom rules, and UNSLOPPY_* env vars."
+description: "Complete 6-layer config precedence (defaults < global < mise < project < local < env), all 19 unsloppy.toml keys, scoped [[exceptions]], custom rules, and UNSLOPPY_* env vars."
 ---
 
 <Badge color="blue">6 Precedence Layers</Badge> <Badge color="purple">Strict TOML Schema</Badge>
@@ -15,7 +15,7 @@ Run `unsloppy config` (or `unsloppy config --json`) inside any repository to ins
 
 ## 1. Precedence Layers (Lowest to Highest)
 
-`load_repo_config_with_sources` in `crates/core-contract/src/config.rs` evaluates configuration sources in the following order, where each higher layer overrides scalar and list fields set by lower layers:
+`load_repo_config_with_sources` in `crates/schema/src/config.rs` evaluates configuration sources in the following order, where each higher layer overrides scalar and list fields set by lower layers:
 
 | Precedence | Layer | Resolved Paths / Sources | Notes |
 |---:|---|---|---|
@@ -32,6 +32,7 @@ Run `unsloppy config` (or `unsloppy config --json`) inside any repository to ins
 - **Overwrite vs. additive fields**:
   - Scalar and array fields (`languages`, `max_prod_file_lines`, `layer_order`, `crate_order`, `ts_layer_order`, `ts_tla_specs`, `exclude_dirs`, `disabled_rules`, `wire_dto_types`, `wire_client_dirs`, `rust_features`, `rust_all_features`, `rust_no_default_features`, `rust_target`, `rust_deep_checks`, `rust_min_coverage_lines`) **overwrite** lower layers when specified.
   - `max_prod_file_lines_by_lang` **overlays** per-language keys (`BTreeMap::extend`) across layers.
+  - `[[exceptions]]` **appends** scoped exception entries across layers (`Vec::extend`).
   - `[[custom_rules]]` **appends** rule entries across layers (`Vec::extend`).
 - **Mutually exclusive Cargo feature flags**: Setting `rust_all_features = true` together with a non-empty `rust_features` or `rust_no_default_features = true` is rejected as an invalid configuration.
 
@@ -47,7 +48,7 @@ unsloppy config --json
 
 ## 2. TOML Key Reference
 
-All 18 top-level keys accepted in `unsloppy.toml` (and global/local/mise config tables):
+All 19 top-level keys accepted in `unsloppy.toml` (and global/local/mise config tables):
 
 | Key | Type | Default | Allowed / Constraints | Effect | Example |
 |---|---|---|---|---|---|
@@ -55,11 +56,12 @@ All 18 top-level keys accepted in `unsloppy.toml` (and global/local/mise config 
 | `max_prod_file_lines` | `usize` | `800` | Integer `>= 1` | Maximum production line count before `CORE_LARGE_FILE` warns. Counts non-test production lines (skips Rust `#[cfg(test)]` blocks). | `max_prod_file_lines = 600` |
 | `max_prod_file_lines_by_lang` | `BTreeMap<String, usize>` | `{}` | Language keys (`rust`, `go`, `typescript`, `wire`, `agnostic`); values `>= 1` | Per-language override for `max_prod_file_lines` (`RepoConfig::max_lines_for`). | `[max_prod_file_lines_by_lang]`<br />`go = 450` |
 | `layer_order` | `Vec<String>` | `[]` | Crate name prefixes (lowest to highest layer) | Enforces strictly lower-triangular crate prefix layering in `unsloppy dsm` and `CORE_BOUNDARY_DAG`. | `layer_order = ["core", "pack", "ai", "mcp", "cli"]` |
-| `crate_order` | `Vec<String>` | `[]` | Exact workspace Cargo package names (lowest to highest) | Enforces explicit topological crate ordering in `unsloppy dsm` and `CORE_BOUNDARY_DAG` (`matrix[i][j]` must have `j < i`). | `crate_order = ["core-contract", "core-io", "cli-app"]` |
+| `crate_order` | `Vec<String>` | `[]` | Exact workspace Cargo package names (lowest to highest) | Enforces explicit topological crate ordering in `unsloppy dsm` and `CORE_BOUNDARY_DAG` (`matrix[i][j]` must have `j < i`). | `crate_order = ["schema", "sys", "cli"]` |
 | `ts_layer_order` | `Vec<String>` | `[]` | Directory segments or `sub/path` prefixes (lowest to highest; requires `>= 2` entries to activate) | Enforces TypeScript/TSX import direction in `TS_ARCH_BOUNDARY`; importing a layer listed later fails. Resolves `./`, `../`, `@/`, and `~/`. | `ts_layer_order = ["domain", "app", "ui"]` |
 | `ts_tla_specs` | `Vec<String>` | `[]` | Workspace-relative paths (no traversal outside root or symlinks) | Explicit TypeScript/TLA+ (`tla-ts`) model specs checked by `ts_tla` in `pre-pr`, in addition to auto-discovered `*.tla.{ts,tsx,mts,js,mjs}` and `*.tla`+`.cfg`. Missing/invalid entries fail `pre-pr`. | `ts_tla_specs = ["specs/state.tla.ts"]` |
 | `exclude_dirs` | `Vec<String>` | `[]` | Relative directory prefixes (merged alongside built-in skipped dirs) | Skips matching directories during file walking (`discover_files`) and companion finding filtering. Built-in skipped dirs always include `.git`, `target`, `node_modules`, `dist`, `build`, `vendor`, `.unsloppy`, `.deslop`, `.ohmyrust`, `.tokensave`. | `exclude_dirs = ["tests/fixtures", "generated"]` |
-| `disabled_rules` | `Vec<String>` | `[]` | Exact rule IDs (e.g. `RUST_CLONE_DENSITY`, `DESLOP_PLEASE_TANGLE`) | Suppresses matching rule IDs across `core-scanner`, language packs, and companion tools. `DESLOP_PLEASE_*` IDs are also translated to `deslop-please --ignore <lint>`. | `disabled_rules = ["RUST_PUBLIC_STRING_ERROR"]` |
+| `disabled_rules` | `Vec<String>` | `[]` | Exact rule IDs (e.g. `RUST_CLONE_DENSITY`, `DESLOP_PLEASE_TANGLE`) | Suppresses matching rule IDs across `scan`, language packs, and companion tools. `DESLOP_PLEASE_*` IDs are also translated to `deslop-please --ignore <lint>`. | `disabled_rules = ["RUST_PUBLIC_STRING_ERROR"]` |
+| `exceptions` | `Vec<RawRuleException>` | `[]` | Array of `[[exceptions]]` tables (`rule`, non-empty `paths`, `reason >= 12 chars`, optional `expires_on`) | Scoped, justified path-level exceptions covering both native rules and companion rules (`DESLOPFY_*`, `DESLOP_PLEASE_*`, `ANTISLOP_*`). Validated for reason quality, expiry, and staleness. | See Section 3 |
 | `wire_dto_types` | `Vec<String>` | `[]` | Struct / type identifiers | Enables `WirePack` detection and enforces exhaustive destructuring (forbidding `..` wildcards) on listed DTO types (`WIRE_EXHAUSTIVE_DESTRUCTURE`). | `wire_dto_types = ["SessionEvent", "UserDto"]` |
 | `wire_client_dirs` | `Vec<String>` | `[]` | Relative frontend directory prefixes | Enables `WirePack` detection and permits raw `fetch("/api/...")` calls only inside these directories (`WIRE_RAW_RPC_CALL`). | `wire_client_dirs = ["web/src/api"]` |
 | `rust_features` | `Vec<String>` | `[]` | Cargo feature names | Passes `--features <csv>` to `rust_clippy`, `rust_test`, `rust_doc`, `rust_geiger`, `rust_llvm_cov`, `rust_careful`, `rust_mutants`, and `deslop-please`. | `rust_features = ["serde", "tokio"]` |
@@ -68,11 +70,11 @@ All 18 top-level keys accepted in `unsloppy.toml` (and global/local/mise config 
 | `rust_target` | `Option<String>` | `None` | Non-empty Cargo target triple (no whitespace, no leading `-`) | Passes `--target <triple>` to `deslop-please` during Rust checks and gate runs. | `rust_target = "x86_64-unknown-linux-gnu"` |
 | `rust_deep_checks` | `Vec<String>` | `[]` | `audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `anneal`, `hakari`, `vet`, `rust-anything`, `fast-anything`, `all` (plus aliases below) | Automatically enables deep Rust gate steps in `post-build`/`pre-pr` without passing `--with` on every invocation. | `rust_deep_checks = ["audit", "geiger"]` |
 | `rust_min_coverage_lines` | `Option<u8>` | `None` | Integer `1..=100` | Passes `--fail-under-lines <N>` to `cargo llvm-cov` in `rust_llvm_cov` and sets the `CARGO_LLVM_COV_LOW_COVERAGE` threshold (defaults to `80%` if unset when `llvm-cov` runs). | `rust_min_coverage_lines = 85` |
-| `custom_rules` | `Vec<RawCustomRule>` | `[]` | Array of `[[custom_rules]]` tables | Declares project-specific deterministic D0 rules evaluated on production source lines. | See Section 3 |
+| `custom_rules` | `Vec<RawCustomRule>` | `[]` | Array of `[[custom_rules]]` tables | Declares project-specific deterministic D0 rules evaluated on production source lines. | See Section 4 |
 
 ### Accepted Aliases for `rust_deep_checks` (and `--with`)
 
-`parse_rust_deep_checks` in `crates/core-contract/src/config.rs` normalizes entries case-insensitively:
+`parse_rust_deep_checks` in `crates/schema/src/config.rs` normalizes entries case-insensitively:
 
 | Canonical Value | Accepted Aliases |
 |---|---|
@@ -90,9 +92,37 @@ All 18 top-level keys accepted in `unsloppy.toml` (and global/local/mise config 
 
 ---
 
-## 3. Declarative `[[custom_rules]]` Schema (`RawCustomRule`)
+## 3. Scoped, Justified `[[exceptions]]` (`RawRuleException`)
 
-`crates/core-contract/src/custom_rule.rs` parses `[[custom_rules]]` tables with `#[serde(deny_unknown_fields)]`. Every custom rule runs during `D0` static scanning on **production, non-manifest files** (`FileScope::Production && !is_manifest`), skipping line comments (`//` and `#`) and Rust `#[cfg(test)]` / `#[cfg(all(test, ...))]` blocks.
+Use `[[exceptions]]` instead of repo-wide `disabled_rules` whenever a native or companion rule (`RUST_*`, `CORE_*`, `UI_*`, `GO_*`, `TS_*`, `WIRE_*`, `DESLOPFY_*`, `DESLOP_PLEASE_*`, `ANTISLOP_*`) should be exempted only on specific paths with a concrete technical justification. `crates/schema/src/config.rs` parses each table with `#[serde(deny_unknown_fields)]` and evaluates it through the same waiver engine as `.unsloppy/waivers.json` (`globset` path matching, anti-trivial reason check, expiry enforcement, and stale detection):
+
+| Field | Required | Type | Constraints | Description |
+|---|---|---|---|---|
+| `rule` | Yes | `String` | Length `>= 4`; uppercase ASCII letters (`A-Z`), digits (`0-9`), and `_` | Exact native or companion rule ID (for example `RUST_RAW_BOOL_PARAM`, `DESLOPFY_BLANKET_EXPECT`, `DESLOP_PLEASE_LONG_FILE`). |
+| `paths` | Yes | `Vec<String>` | Must be non-empty | Relative file paths (`src/foo.rs`), directory prefixes (`tests/support` or `tests/support/`), or `globset` globs (`crates/*/tests/**`, `**/*.generated.ts`). |
+| `reason` | Yes | `String` | Length `>= 12` non-placeholder chars | Concrete technical invariant explaining why the exception is valid; placeholder reasons fail with `CORE_TRIVIAL_WAIVER`. |
+| `expires_on` | No | `String` | Strict `YYYY-MM-DD` calendar date | Optional deadline. Past dates emit `CORE_EXPIRED_WAIVER` (`error`) and stop suppressing findings; entries matching zero findings emit `CORE_STALE_WAIVER` (`warning`). |
+
+### `[[exceptions]]` Example
+
+```toml
+[[exceptions]]
+rule = "DESLOPFY_BLANKET_EXPECT"
+paths = ["crates/*/tests/**", "tests/support/"]
+reason = "Test harness helpers assert setup invariants with descriptive expect messages"
+expires_on = "2027-06-01"
+
+[[exceptions]]
+rule = "RUST_PUBLIC_STRING_ERROR"
+paths = ["crates/legacy-bridge/src/ffi.rs"]
+reason = "Legacy C-ABI shim returns formatted diagnostic strings until v2 error codes ship"
+```
+
+---
+
+## 4. Declarative `[[custom_rules]]` Schema (`RawCustomRule`)
+
+`crates/schema/src/custom_rule.rs` parses `[[custom_rules]]` tables with `#[serde(deny_unknown_fields)]`. Every custom rule runs during `D0` static scanning on **production, non-manifest files** (`FileScope::Production && !is_manifest`), skipping line comments (`//` and `#`) and Rust `#[cfg(test)]` / `#[cfg(all(test, ...))]` blocks.
 
 | Field | Required | Type | Constraints / Default | Description |
 |---|---|---|---|---|
@@ -125,7 +155,7 @@ fix = "Move the query into crates/api/src/db/ and expose a typed repository meth
 
 ---
 
-## 4. Environment Variable Reference
+## 5. Environment Variable Reference
 
 `unsloppy` reads `UNSLOPPY_*` variables first and falls back to legacy `DESLOP_*` equivalents via `env_var_with_legacy` and `env_flag_with_legacy`. Boolean variables accept `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` (case-insensitive).
 
@@ -151,17 +181,18 @@ fix = "Move the query into crates/api/src/db/ and expose a typed repository meth
 |---|---|---|---|
 | `UNSLOPPY_GATE_TIMEOUT_SECS` | `DESLOP_GATE_TIMEOUT_SECS` | Positive integer (default `600`) | Per-step timeout in seconds for `unsloppy gate` (overridden by `--timeout <secs>`). |
 | `UNSLOPPY_COLOR` | — | `auto`, `always`, `never` | Global default for `--color`. Also respects `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE`, and `TERM=dumb`. |
+| `UNSLOPPY_NO_CACHE` | `DESLOP_NO_CACHE` | Presence check (`1`) | Bypasses the content-addressed companion cache at `.unsloppy/cache/companions-v1.json` and runs installed companions (`cargo-deslopfy`, `deslop-please`, `tokensave`) fresh. |
 | `UNSLOPPY_DEEP_FINDINGS` | `DESLOP_DEEP_FINDINGS` | Presence check (`1`) | Enables live execution of slow/deep Rust companion probes (`cargo-audit`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, `cargo-anneal`, `cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`) during `unsloppy check` when cached `.unsloppy/*.json` reports are absent. |
 | `UNSLOPPY_SKIP_EXTERNAL_FINDINGS` | `DESLOP_SKIP_EXTERNAL_FINDINGS` | Presence check (`1`) | Disables all external companion collectors (`deslopfy`, `deslop-please`, `tokensave`, `anti-slop`, deep Rust tools) during `unsloppy check` for pure built-in scanning. |
 | `UNSLOPPY_DISABLE_MBX` | `DESLOP_DISABLE_MBX` | Presence check (`1`) | Bypasses `mbx` (`mr-boxington`) and invokes plain `cargo` directly in Rust build-gate steps. |
-| `UNSLOPPY_REPO` | — | `owner/repo` (default `MustCodeAl/unsloppy`) | GitHub repository slug used by `scripts/install.sh`. |
-| `UNSLOPPY_INSTALL_DIR` | — | Directory path (default `~/.local/bin`) | Destination binary directory for `scripts/install.sh`. |
-| `UNSLOPPY_VERSION` | — | `latest` or release tag (e.g. `v0.8.0`) | Release version installed by `scripts/install.sh`. |
-| `UNSLOPPY_METHOD` | — | `auto`, `mise`, or fallback to archive/cargo | Installer strategy selection in `scripts/install.sh`. |
+| `UNSLOPPY_REPO` | None | `owner/repo` (default `MustCodeAl/unsloppy`) | GitHub repository slug used by `scripts/install.sh`. |
+| `UNSLOPPY_INSTALL_DIR` | None | Directory path (default `~/.local/bin`) | Destination binary directory for `scripts/install.sh`. |
+| `UNSLOPPY_VERSION` | None | `latest` or release tag (e.g. `v0.9.0`) | Release version installed by `scripts/install.sh`. |
+| `UNSLOPPY_METHOD` | None | `auto`, `mise`, or fallback to archive/cargo | Installer strategy selection in `scripts/install.sh`. |
 
 ---
 
-## 5. Inspecting Resolved Config (`unsloppy config`)
+## 6. Inspecting Resolved Config (`unsloppy config`)
 
 `unsloppy config` loads all 6 layers for `--cwd` (default `.`) and displays active sources from lowest to highest precedence alongside resolved values:
 
@@ -177,12 +208,12 @@ unsloppy config --json
 ```
 
 The JSON output emits:
-- `sources`: ordered array of active sources (e.g. `"global: /Users/.../.config/unsloppy/config.toml"`, `"mise: mise.toml"`, `"project: unsloppy.toml"`, `"local: unsloppy.local.toml"`, `"env: UNSLOPPY_*"`)
+- `sources`: ordered array of active sources (e.g. `"global: ~/.config/unsloppy/config.toml"`, `"mise: mise.toml"`, `"project: unsloppy.toml"`, `"local: unsloppy.local.toml"`, `"env: UNSLOPPY_*"`)
 - `resolved`: `languages`, `max_prod_file_lines`, `layer_order`, `crate_order`, `ts_layer_order`, `ts_tla_specs`, `exclude_dirs`, `disabled_rules`, `rust_target`, `rust_deep_checks`, `rust_min_coverage_lines`, and `custom_rules_count`.
 
 ---
 
-## 6. Real-World Configuration Examples
+## 7. Real-World Configuration Examples
 
 ### Rust Multi-Crate Workspace (`unsloppy.toml`)
 
@@ -191,14 +222,14 @@ languages = ["rust"]
 max_prod_file_lines = 600
 layer_order = ["core", "pack", "ai", "mcp", "cli"]
 crate_order = [
-  "core-contract",
-  "core-io",
-  "core-ratchet",
-  "core-receipt",
-  "core-scanner",
-  "core-runner",
-  "pack-rust",
-  "cli-app",
+  "schema",
+  "sys",
+  "policy",
+  "report",
+  "scan",
+  "engine",
+  "lang-rust",
+  "cli",
 ]
 exclude_dirs = ["tests/fixtures", "benches/corpus"]
 disabled_rules = ["RUST_PUBLIC_STRING_ERROR"]

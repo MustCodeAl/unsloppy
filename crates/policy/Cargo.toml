@@ -1,0 +1,28 @@
+[package]
+name = "unsloppy-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-core-ratchet"
+readme = "../../README.md"
+description = "Human-only waiver ledger, expiry checks, and regression ratchet logic for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+unsloppy-schema.workspace = true
+unsloppy-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,42 @@
+[package]
+name = "unsloppy-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-mcp-server"
+readme = "../../README.md"
+description = "Stdio Model Context Protocol (MCP) server built on rmcp exposing 15 unsloppy verification tools and 6 guided prompts."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+unsloppy-harnesses.workspace = true
+unsloppy-schema.workspace = true
+unsloppy-report.workspace = true
+unsloppy-engine.workspace = true
+unsloppy-scan.workspace = true
+unsloppy-store.workspace = true
+unsloppy-lang-rust.workspace = true
+rmcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+toml.workspace = true
+
+[dev-dependencies]
+unsloppy-lang-go.workspace = true
+unsloppy-lang-ts.workspace = true
+unsloppy-lang-wire.workspace = true
+
+[lints]
+workspace = true

@@ -3,13 +3,13 @@ title: "Google Antigravity Guide"
 description: "Configure unsloppy with Google Antigravity: plugin manifest, PreToolUse guardrails, workbench UI, MCP registration, and TokenSave pairing."
 ---
 
-<Badge color="blue">Antigravity Plugin</Badge> <Badge color="orange">PreToolUse Guardrails</Badge> <Badge color="green">Workbench UI</Badge>
+<Badge color="orange">v0.9.0</Badge> <Badge color="blue">Antigravity Plugin</Badge> <Badge color="purple">PreToolUse Guardrails</Badge> <Badge color="green">Workbench UI</Badge>
 
 <Tip>
 Use `unsloppy ai sync --check` in CI to ensure `.agents/`, skills, agents, and Antigravity plugin manifests stay 100% synced with `ai/`.
 </Tip>
 
-`unsloppy` ships a native, Marketplace-ready **Google Antigravity** plugin and project-local `.agents/` workspace harness generated deterministically from `ai/` via `unsloppy ai sync`. It combines lifecycle hooks, always-on and glob-scoped rules, 10 synced skills, 2 independent reviewer/verifier agents, an interactive MCP App workbench (`ui/unsloppy-workbench.html`), and a 14-tool `rmcp` `3.14` stdio MCP server.
+`unsloppy` ships a native, Marketplace-ready **Google Antigravity** plugin and project-local `.agents/` workspace harness generated deterministically from `ai/` via `unsloppy ai sync`. It combines lifecycle hooks, always-on and glob-scoped rules, 10 synced skills, 2 independent reviewer/auditor agents, an interactive MCP App workbench (`ui/unsloppy-workbench.html`), and a 15-tool `rmcp` `3.17` stdio MCP server whose `unsloppy_check` tool defaults to zero-ANSI `format: "agent"` + `verbosity: "verbose"` with `duration_ms` and `next_actions`.
 
 ---
 
@@ -29,14 +29,14 @@ agy plugin list
 agy agents
 
 # Start a dedicated read-only verification session
-agy --agent deslop-verifier
+agy --agent unsloppy-auditor
 ```
 
 ---
 
 ## 2. Complete Antigravity Plugin & Workspace Anatomy (`unsloppy ai sync`)
 
-Running `unsloppy ai sync` regenerates every plugin and workspace file from canonical `ai/` sources (`sync_harnesses` in `crates/ai-harness/src/sync.rs`), marks `scripts/antigravity-hook.sh` executable (`0o755`), and removes stale `openai.yaml` files when `disable-model-invocation` is false:
+Running `unsloppy ai sync` regenerates every plugin and workspace file from canonical `ai/` sources (`sync_harnesses` in `crates/harnesses/src/sync.rs`), marks `scripts/antigravity-hook.sh` executable (`0o755`), and removes stale `openai.yaml` files when `disable-model-invocation` is false:
 
 | Generated Path | Role in Antigravity |
 |---|---|
@@ -63,12 +63,12 @@ unsloppy ai sync --check
 
 ## 3. Synced Skills (10) & Bundled Agents (2)
 
-### 3.1 All 10 Synced Skills (`crates/ai-harness/src/catalog.rs`)
+### 3.1 All 10 Synced Skills (`crates/harnesses/src/catalog.rs`)
 
 | Skill Slug | Explicit-Only (`openai.yaml`) | Purpose |
 |---|---|---|
-| `setup-deslop` | No | Onboard a repo with `unsloppy doctor`, `unsloppy init --apply`, hooks, and MCP wiring. |
-| `deslop-router` | Yes | Route tasks to `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, and companion tools (bundles `references/principles.md` & `references/eval-rubric.md`). |
+| `unsloppy-setup` | No | Onboard a repo with `unsloppy doctor`, `unsloppy init --apply`, hooks, and MCP wiring. |
+| `unsloppy-workflow` | Yes | Route tasks to `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, and companion tools (bundles `references/principles.md` & `references/eval-rubric.md`). |
 | `formal-verification` | Yes | Wire `cargo-kani`, `cargo-anneal`, `cargo-careful`, and `tla-ts` specs (`D2`). |
 | `deletion-first-audit` | Yes | Identify dead code, redundant abstractions, and over-engineered knobs to delete before refactoring. |
 | `comment-and-prose-hygiene` | Yes | Enforce concise, accurate comments and non-slop prose. |
@@ -80,7 +80,7 @@ unsloppy ai sync --check
 
 ### 3.2 Both Bundled Agents (`agents/*.md`)
 
-- **`deslop-verifier`** (`mainAgent: true`, `subagent: true`, `commandExecutionPolicy: sandbox`, `inheritMcp: true`, skills: `deslop-router`, `rust-review`): Read-only verification specialist that runs `unsloppy_doctor`, `unsloppy_check` (`changed: true, strict: true`), `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_gate` (`phase: "post-build", strict: true`), and `unsloppy_inspect`, reporting exact `file:line`, `rule_id`, and fixes without agent-authored waivers.
+- **`unsloppy-auditor`** (`mainAgent: true`, `subagent: true`, `commandExecutionPolicy: sandbox`, `inheritMcp: true`, skills: `unsloppy-workflow`, `rust-review`): Read-only verification specialist that runs `unsloppy_doctor`, `unsloppy_check` (`changed: true, strict: true`, defaulting to zero-ANSI `agent` + `verbose`), `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_gate` (`phase: "post-build", strict: true`), and `unsloppy_inspect`, reporting exact `file:line`, `rule_id`, and fixes without agent-authored waivers.
 - **`copy-clarity-reviewer`**: Independent blind reviewer that audits `unsloppy_review_copy` packets (CLI help, rules, principles, skills) and returns `PASS` or `NEEDS_CLARIFICATION` with concrete rewrites.
 
 ---
@@ -95,7 +95,7 @@ unsloppy ai sync --check
   3. `diff` (`3`): Base vs. Head Receipt Diff viewer.
   4. `waivers` (`4`): Waiver Manager drafting valid human `unsloppy waive` CLI commands with 12+ char reasons and expiration dates.
   5. `config` (`5`): Visual editor for `unsloppy.toml`, hooks, and custom Antigravity rule snippets.
-  6. `commands` (`6`): Command Runner & 14-tool MCP Catalog builder.
+  6. `commands` (`6`): Command Runner & 15-tool MCP Catalog builder.
   7. `doctor` (`7`): Toolchain Diagnostics viewer (`DEMO_DOCTOR` or pasted `unsloppy doctor --json`).
 - **Dark/Light Adaptive Theme**: Persists `deslop-theme` (`dark` / `light`) in `localStorage`.
 - **Drag-and-Drop / Paste JSON**: Drop or paste output from `unsloppy check --json`, `unsloppy gate --json`, `unsloppy inspect --json`, or `unsloppy doctor --json`.
@@ -130,7 +130,7 @@ Note: Returning `{"decision":"continue","reason":"..."}` on `Stop` prevents the 
 
 ---
 
-## 6. MCP Server Setup & Allowlists (`mcp-dock-lib-rs` `v0.4.0`)
+## 6. MCP Server Setup & Allowlists (`mcp-dock-lib-rs` `0.4.3`)
 
 Google Antigravity reads standalone MCP definitions from two scopes (in addition to plugin-bundled `mcp_config.json`):
 
@@ -180,13 +180,13 @@ Example `.agents/mcp_config.json` with both servers:
 
 ### Recommended Antigravity Permission Allowlist
 
-All 14 MCP tools (`unsloppy_doctor`, `unsloppy_check`, `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_deps`, `unsloppy_ai_sync`, `unsloppy_review_copy`, `unsloppy_selftest`, `unsloppy_crate_context`, `unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`, `unsloppy_hooks_install`) enforce human-only waivers (`unsloppy waive` CLI only). In Antigravity permission settings:
+All 15 advertised MCP tools (`unsloppy_doctor`, `unsloppy_check`, `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_deps`, `unsloppy_ai_sync`, `unsloppy_review_copy`, `unsloppy_selftest`, `unsloppy_crate_context`, `unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`, `unsloppy_hooks_install`, `unsloppy_batch_script`) enforce human-only waivers (`unsloppy waive` CLI only). In Antigravity permission settings:
 
 - Allow all `unsloppy` tools: `mcp(unsloppy/*)`
 - Allow read-only checks only: `mcp(unsloppy/unsloppy_check)`, `mcp(unsloppy/unsloppy_dsm)`, `mcp(unsloppy/unsloppy_doctor)`, `mcp(unsloppy/unsloppy_crate_context)`
 - When paired with `tokensave`: `mcp(tokensave/*)`
 
-See [`docs/MCP_SERVER.md`](/mcp-server) for all 14 tool schemas and 6 guided prompts (`rust_best_practices`, `rust_metacognition`, `rust_review`, `rust_port`, `deletion_first_audit`, `copy_clarity_review`).
+See [`docs/mcp-server.mdx`](/mcp-server) for all 15 tool schemas and 6 guided prompts (`rust_best_practices`, `rust_metacognition`, `rust_review`, `rust_port`, `deletion_first_audit`, `copy_clarity_review`).
 
 ---
 
@@ -198,7 +198,7 @@ See [`docs/MCP_SERVER.md`](/mcp-server) for all 14 tool schemas and 6 guided pro
    ```
    The `SessionStart` hook surfaces `.unsloppy/crate-context.md` automatically so every worker reads exact workspace edition, MSRV, workspace lints, `crate_order`, internal edges, and enabled features.
 2. **Keep parallel workers read-only for receipts**:
-   - Have `/swarm` workers and subagents call `unsloppy_check` (`changed: true, strict: true`), `unsloppy_dsm`, `unsloppy_deps`, and `unsloppy_crate_context` (or delegate verification to `deslop-verifier`).
+   - Have `/swarm` workers and subagents call `unsloppy_check` (`changed: true, strict: true`, defaulting to zero-ANSI `agent` + `verbose` briefs with `next_actions`), `unsloppy_dsm`, `unsloppy_deps`, and `unsloppy_crate_context` (or run CLI `unsloppy check --changed --strict --agent --verbose` / delegate to `unsloppy-auditor`).
    - Do **not** let multiple workers call `unsloppy_gate` with `receipt: true` concurrently in the same root.
 3. **Run the final gate once in the orchestrator**:
    After parallel worker branches merge, run:
