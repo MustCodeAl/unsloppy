@@ -1,0 +1,31 @@
+[package]
+name = "unsloppy-lang-go"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-go"
+readme = "../../README.md"
+description = "Go tree-sitter static analysis pack, architecture boundary checker, and verification gate runner for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+unsloppy-schema.workspace = true
+unsloppy-sys.workspace = true
+unsloppy-scan.workspace = true
+unsloppy-engine.workspace = true
+rayon.workspace = true
+tree-sitter.workspace = true
+tree-sitter-go.workspace = true
+
+[lints]
+workspace = true

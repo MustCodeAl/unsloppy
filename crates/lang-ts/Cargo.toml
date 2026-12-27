@@ -1,0 +1,36 @@
+[package]
+name = "unsloppy-lang-ts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/unsloppy-pack-ts"
+readme = "../../README.md"
+description = "TypeScript and JavaScript OXC AST static analysis pack, boundary checker, and TLA+ model gate for unsloppy."
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+unsloppy-schema.workspace = true
+unsloppy-sys.workspace = true
+unsloppy-policy.workspace = true
+unsloppy-scan.workspace = true
+unsloppy-engine.workspace = true
+oxc_allocator.workspace = true
+oxc_ast.workspace = true
+oxc_ast_visit.workspace = true
+oxc_parser.workspace = true
+oxc_span.workspace = true
+oxc_syntax.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true
