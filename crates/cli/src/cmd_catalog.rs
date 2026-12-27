@@ -1,18 +1,18 @@
-//! Command handlers for `deslop rules` and `deslop waivers`.
+//! Command handlers for `unsloppy rules` and `unsloppy waivers`.
 
 use std::path::Path;
 
-use core_contract::time::{ExpiryCheck, check_expiry, today_ymd};
-use core_contract::types::{Lang, OutputFormat, RuleSpec};
-use core_io::{Style, Tone, sanitize_terminal_text};
-use core_ratchet::load_project_waivers;
-use core_runner::pack::LanguagePack;
 use serde_json::{Value, json};
+use unsloppy_engine::pack::LanguagePack;
+use unsloppy_policy::load_project_waivers;
+use unsloppy_schema::time::{ExpiryCheck, check_expiry, today_ymd};
+use unsloppy_schema::types::{Lang, OutputFormat, RuleSpec};
+use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
 
 use crate::args::CliOutput;
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
-/// Lists deterministic rules (`deslop rules list`).
+/// Lists deterministic rules (`unsloppy rules list`).
 pub(crate) fn handle_rules_list(
     lang: Option<Lang>,
     query: Option<&str>,
@@ -21,7 +21,7 @@ pub(crate) fn handle_rules_list(
 ) -> i32 {
     let q = query.map(str::to_ascii_lowercase);
     let mut rules: Vec<&RuleSpec> = Vec::new();
-    for spec in core_scanner::rules::CORE_RULES {
+    for spec in unsloppy_scan::rules::CORE_RULES {
         rules.push(spec);
     }
     for pack in packs {
@@ -89,13 +89,13 @@ pub(crate) fn handle_rules_list(
     0
 }
 
-/// Shows one deterministic rule in full (`deslop rules show <RULE_ID>`).
+/// Shows one deterministic rule in full (`unsloppy rules show <RULE_ID>`).
 pub(crate) fn handle_rules_show(
     rule_id: &str,
     output: CliOutput,
     packs: &[&dyn LanguagePack],
 ) -> i32 {
-    let mut found: Option<&RuleSpec> = core_scanner::rules::CORE_RULES
+    let mut found: Option<&RuleSpec> = unsloppy_scan::rules::CORE_RULES
         .iter()
         .find(|r| r.id.eq_ignore_ascii_case(rule_id));
     if found.is_none() {
@@ -111,9 +111,10 @@ pub(crate) fn handle_rules_show(
         }
     }
     let Some(r) = found else {
-        write_err(&format!(
-            "Unknown rule '{rule_id}'. Run `unsloppy rules list` to inspect valid rule IDs.\n"
-        ));
+        write_eyre_suggestion(
+            format!("Unknown rule '{rule_id}'."),
+            "Run `unsloppy rules list` to inspect valid rule IDs.",
+        );
         return 1;
     };
     if output == CliOutput::Json {
@@ -217,7 +218,7 @@ pub(crate) fn handle_waivers(root: &Path, check_mode: WaiversMode, output: CliOu
     }
 }
 
-/// Whether `deslop waivers` is listing or enforcing zero expired waivers.
+/// Whether `unsloppy waivers` is listing or enforcing zero expired waivers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WaiversMode {
     List,

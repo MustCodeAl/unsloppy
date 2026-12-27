@@ -1,15 +1,17 @@
-//! CLI handlers for `deslop ai` (`sync`, `review-copy`, `crate-context`).
+//! CLI handlers for `unsloppy ai` (`sync`, `review-copy`, `crate-context`, `hooks`).
 
 use std::path::Path;
 
-use ai_harness::hooks::{HookMode, HookProvider, install_hooks};
-use ai_harness::review_packet::build_copy_review_packet;
-use ai_harness::sync::{SyncMode, sync_harnesses};
-use pack_rust::crate_context::{build_crate_context, inspect_crate_surface, write_crate_context};
 use serde_json::json;
+use unsloppy_harnesses::hooks::{HookMode, HookProvider, install_hooks};
+use unsloppy_harnesses::review_packet::build_copy_review_packet;
+use unsloppy_harnesses::sync::{SyncMode, sync_harnesses};
+use unsloppy_lang_rust::crate_context::{
+    build_crate_context, inspect_crate_surface, write_crate_context,
+};
 
 use crate::args::{CliOutput, CrateContextMode, all_help_pages};
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
 pub(crate) fn handle_ai_sync(out_dir: &Path, mode: SyncMode, output: CliOutput) -> i32 {
     match sync_harnesses(out_dir, mode) {
@@ -41,7 +43,10 @@ pub(crate) fn handle_ai_sync(out_dir: &Path, mode: SyncMode, output: CliOutput) 
             if rep.in_sync { 0 } else { 2 }
         }
         Err(err) => {
-            write_err(&format!("AI sync failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("AI sync failed: {err}"),
+                "Verify output directory permissions and run `unsloppy ai sync --check`.",
+            );
             1
         }
     }
@@ -52,11 +57,11 @@ pub(crate) fn handle_ai_review_copy(output: CliOutput) -> i32 {
     let packet = build_copy_review_packet(
         &helps,
         &[
-            core_scanner::rules::CORE_RULES,
-            pack_rust::rules_catalog::RUST_RULES,
-            pack_go::rules_catalog::GO_RULES,
-            pack_ts::rules_catalog::TS_RULES,
-            pack_wire::rules_catalog::WIRE_RULES,
+            unsloppy_scan::rules::CORE_RULES,
+            unsloppy_lang_rust::rules_catalog::RUST_RULES,
+            unsloppy_lang_go::rules_catalog::GO_RULES,
+            unsloppy_lang_ts::rules_catalog::TS_RULES,
+            unsloppy_lang_wire::rules_catalog::WIRE_RULES,
         ],
     );
     if output == CliOutput::Json {
@@ -86,7 +91,10 @@ pub(crate) fn handle_ai_crate_context(
                 0
             }
             Err(err) => {
-                write_err(&format!("Crate API inspection failed: {err}\n"));
+                write_eyre_suggestion(
+                    format!("Crate API inspection failed: {err}"),
+                    "Verify the crate name matches a package in `Cargo.toml` or workspace members.",
+                );
                 1
             }
         };
@@ -110,7 +118,10 @@ pub(crate) fn handle_ai_crate_context(
             0
         }
         Err(err) => {
-            write_err(&format!("Crate context failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("Crate context failed: {err}"),
+                "Run inside a Rust project containing a valid `Cargo.toml` manifest.",
+            );
             1
         }
     }
@@ -133,7 +144,10 @@ pub(crate) fn handle_ai_hooks(
             0
         }
         Err(err) => {
-            write_err(&format!("AI hooks install failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("AI hooks install failed: {err}"),
+                "Run `unsloppy ai hooks install --dry-run` to preview changes and inspect existing JSON hook files.",
+            );
             1
         }
     }

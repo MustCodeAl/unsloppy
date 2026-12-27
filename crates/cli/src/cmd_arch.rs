@@ -1,18 +1,21 @@
-//! CLI handler for workspace Dependency Structure Matrix (`deslop dsm`).
+//! CLI handler for workspace Dependency Structure Matrix (`unsloppy dsm`).
 
 use std::path::Path;
 
-use core_contract::config::load_repo_config;
-use core_scanner::dsm::{build_dsm, load_workspace_graph};
+use unsloppy_scan::dsm::{build_dsm, load_workspace_graph};
+use unsloppy_schema::config::load_repo_config;
 
 use crate::args::CliOutput;
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
 pub(crate) fn handle_dsm(root: &Path, output: CliOutput) -> i32 {
     let cfg = match load_repo_config(root) {
         Ok(c) => c,
         Err(err) => {
-            write_err(&format!("DSM check failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("DSM check failed: {err}"),
+                "Run `unsloppy config` to validate `unsloppy.toml` and `crate_order` / `layer_order`.",
+            );
             return 1;
         }
     };

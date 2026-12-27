@@ -2,21 +2,23 @@
 
 use std::path::PathBuf;
 
-use ai_harness::hooks::{HookMode, HookProvider};
-use ai_harness::sync::SyncMode;
-use core_contract::types::{Lang, OutputFormat, Phase, StrictMode};
-use core_receipt::batch_script::{BatchScriptFalsePositives, BatchScriptFormat, BatchScriptScope};
-use core_receipt::organize::{FindingFilter, GroupBy};
-use core_receipt::render_opts::{RenderOptions, Verbosity};
-use core_runner::pack::FailFastMode;
-use core_runner::runner::{ApplyMode, ScanScope};
-use core_runner::selftest::SelftestKeepMode;
+use unsloppy_engine::pack::FailFastMode;
+use unsloppy_engine::runner::{ApplyMode, ScanScope};
+use unsloppy_engine::selftest::SelftestKeepMode;
+use unsloppy_harnesses::hooks::{HookMode, HookProvider};
+use unsloppy_harnesses::sync::SyncMode;
+use unsloppy_report::batch_script::{
+    BatchScriptFalsePositives, BatchScriptFormat, BatchScriptScope,
+};
+use unsloppy_report::organize::{FindingFilter, GroupBy};
+use unsloppy_report::render_opts::{RenderOptions, Verbosity};
+use unsloppy_schema::types::{Lang, OutputFormat, Phase, StrictMode};
 
 use super::args_enums::CompletionTarget;
 use super::args_manage::InstallMethodArg;
 use super::args_mcp::{CliOutput, McpAction, TaintPolicy};
 
-/// Whether `deslop ai crate-context` prints only or writes `.deslop/crate-context.md`.
+/// Whether `unsloppy ai crate-context` prints only or writes `.unsloppy/crate-context.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CrateContextMode {
     PrintOnly,
@@ -39,7 +41,7 @@ pub(crate) enum Command {
     Help(String),
     /// Print binary version.
     Version,
-    /// Check local tools and configuration conflicts (`deslop doctor`).
+    /// Check local tools and configuration conflicts (`unsloppy doctor`).
     Doctor { root: PathBuf, output: CliOutput },
     /// Preview or create starter guardrails (`unsloppy init`).
     Init {
@@ -79,7 +81,7 @@ pub(crate) enum Command {
     },
     /// Inspect resolved layered configuration (`unsloppy config`).
     Config { root: PathBuf, output: CliOutput },
-    /// Run sub-second static D0 checks (`deslop check`).
+    /// Run sub-second static D0 checks (`unsloppy check`).
     Check {
         root: PathBuf,
         scope: ScanScope,
@@ -90,7 +92,7 @@ pub(crate) enum Command {
         filter: Box<FindingFilter>,
         render: RenderOptions,
     },
-    /// Unified single-shot repo health snapshot (`deslop status`).
+    /// Unified single-shot repo health snapshot (`unsloppy status`).
     Status {
         root: PathBuf,
         format: OutputFormat,
@@ -107,19 +109,19 @@ pub(crate) enum Command {
         script: Option<PlanScriptConfig>,
         out_file: Option<PathBuf>,
     },
-    /// List deterministic rules (`deslop rules list`).
+    /// List deterministic rules (`unsloppy rules list`).
     RulesList {
         lang: Option<Lang>,
         query: Option<String>,
         format: OutputFormat,
     },
-    /// Show full specification for one rule (`deslop rules show <RULE_ID>`).
+    /// Show full specification for one rule (`unsloppy rules show <RULE_ID>`).
     RulesShow { rule_id: String, output: CliOutput },
-    /// List project waivers (`deslop waivers list`).
+    /// List project waivers (`unsloppy waivers list`).
     WaiversList { root: PathBuf, output: CliOutput },
-    /// Validate zero expired waivers (`deslop waivers check`).
+    /// Validate zero expired waivers (`unsloppy waivers check`).
     WaiversCheck { root: PathBuf, output: CliOutput },
-    /// Run staged verification (`D0` + `D1`) and emit a receipt (`deslop gate`).
+    /// Run staged verification (`D0` + `D1`) and emit a receipt (`unsloppy gate`).
     Gate {
         root: PathBuf,
         phase: Phase,
@@ -134,14 +136,14 @@ pub(crate) enum Command {
         receipt: Option<String>,
         output: CliOutput,
     },
-    /// Read a receipt or diff base vs. head receipts for regressions (`deslop inspect`).
+    /// Read a receipt or diff base vs. head receipts for regressions (`unsloppy inspect`).
     Inspect {
         root: PathBuf,
         receipt: PathBuf,
         diff: Option<(PathBuf, PathBuf)>,
         output: CliOutput,
     },
-    /// Record an explicit, justified rule waiver (`deslop waive`).
+    /// Record an explicit, justified rule waiver (`unsloppy waive`).
     Waive {
         root: PathBuf,
         rule: String,
@@ -150,47 +152,47 @@ pub(crate) enum Command {
         expires_on: Option<String>,
         output: CliOutput,
     },
-    /// Inspect `Cargo.lock` duplicate crate versions and native TLS crates (`deslop deps`).
+    /// Inspect `Cargo.lock` duplicate crate versions and native TLS crates (`unsloppy deps`).
     Deps { root: PathBuf, output: CliOutput },
-    /// Print workspace Dependency Structure Matrix and coupling metrics (`deslop dsm`).
+    /// Print workspace Dependency Structure Matrix and coupling metrics (`unsloppy dsm`).
     Dsm { root: PathBuf, output: CliOutput },
-    /// Parse `cargo build --timings` HTML and highlight slow duplicate crates (`deslop timings`).
+    /// Parse `cargo build --timings` HTML and highlight slow duplicate crates (`unsloppy timings`).
     Timings {
         root: PathBuf,
         file: Option<PathBuf>,
         output: CliOutput,
     },
-    /// Generate or drift-check Antigravity/Claude/Codex/Cursor plugin files (`deslop ai sync`).
+    /// Generate or drift-check Antigravity/Claude/Codex/Cursor plugin files (`unsloppy ai sync`).
     AiSync {
         out: PathBuf,
         mode: SyncMode,
         output: CliOutput,
     },
-    /// Build a blinded copy-clarity review packet across help, rules, and skills (`deslop ai review-copy`).
+    /// Build a blinded copy-clarity review packet across help, rules, and skills (`unsloppy ai review-copy`).
     AiReviewCopy { output: CliOutput },
-    /// Generate offline crate-context guidance from Cargo.toml and Cargo.lock (`deslop ai crate-context`).
+    /// Generate offline crate-context guidance from Cargo.toml and Cargo.lock (`unsloppy ai crate-context`).
     AiCrateContext {
         root: PathBuf,
         crate_name: Option<String>,
         mode: CrateContextMode,
         output: CliOutput,
     },
-    /// Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git (`deslop ai hooks`).
+    /// Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git (`unsloppy ai hooks`).
     AiHooks {
         root: PathBuf,
         provider: HookProvider,
         mode: HookMode,
         output: CliOutput,
     },
-    /// Run live planted-defect verification across static rules and receipt diffs (`deslop selftest`).
+    /// Run live planted-defect verification across static rules and receipt diffs (`unsloppy selftest`).
     Selftest {
         keep: SelftestKeepMode,
         output: CliOutput,
     },
-    /// Run or configure the stdio JSON-RPC 2.0 MCP server (`deslop mcp`).
+    /// Run or configure the stdio JSON-RPC 2.0 MCP server (`unsloppy mcp`).
     Mcp(McpAction),
     /// Generate shell completion scripts or Warp/Fig TypeScript specs (`unsloppy completions <shell>`).
     Completions { target: CompletionTarget },
-    /// Print the portable Usage KDL CLI specification (`deslop spec`).
+    /// Print the portable Usage KDL CLI specification (`unsloppy spec`).
     Spec,
 }

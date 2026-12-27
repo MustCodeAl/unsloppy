@@ -1,8 +1,8 @@
 //! Grouping, filtering, verbosity, and output-shaping flags for `unsloppy check`.
 
-use core_contract::types::OutputFormat;
-use core_receipt::organize::{FalsePositiveFilter, FindingFilter, GroupBy};
-use core_receipt::render_opts::{RenderOptions, Verbosity};
+use unsloppy_report::organize::{FalsePositiveFilter, FindingFilter, GroupBy};
+use unsloppy_report::render_opts::{RenderOptions, Verbosity};
+use unsloppy_schema::types::OutputFormat;
 use usage_rs::{ArgGroup, Args};
 
 use super::args_enums::{

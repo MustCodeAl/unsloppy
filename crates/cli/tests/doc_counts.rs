@@ -1,11 +1,11 @@
 //! Ensures documented D0 rule counts in `README.md` and `docs/ARCHITECTURE.md` match live catalogs.
 
-use core_runner::pack::LanguagePack;
-use core_scanner::rules::CORE_RULES;
-use pack_go::GoPack;
-use pack_rust::RustPack;
-use pack_ts::TypeScriptPack;
-use pack_wire::WirePack;
+use unsloppy_engine::pack::LanguagePack;
+use unsloppy_lang_go::GoPack;
+use unsloppy_lang_rust::RustPack;
+use unsloppy_lang_ts::TypeScriptPack;
+use unsloppy_lang_wire::WirePack;
+use unsloppy_scan::rules::CORE_RULES;
 
 #[test]
 fn readme_and_architecture_rule_counts_match_catalogs() {

@@ -19,8 +19,8 @@ pub(crate) use self::args_mcp::{
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use core_contract::types::{OutputFormat, Phase, StrictMode};
-use core_runner::runner::{ApplyMode, ScanScope};
+use unsloppy_engine::runner::{ApplyMode, ScanScope};
+use unsloppy_schema::types::{OutputFormat, Phase, StrictMode};
 use usage_rs::{Args, Cli, Error as UsageError, Subcommands};
 
 use self::args_check::{CheckFormatGroup, CheckTriageArgs, convert_check_triage};
@@ -284,7 +284,7 @@ pub(crate) fn parse_args(args: &[String]) -> Result<Command, String> {
     };
 
     if let Some(color) = parsed.color {
-        core_io::set_color_choice(color.into_choice());
+        unsloppy_sys::set_color_choice(color.into_choice());
     }
 
     let Some(sub) = parsed.command else {
@@ -427,7 +427,7 @@ fn convert_check(a: CheckArgs) -> Result<Command, String> {
         .and_then(|p| p.extension())
         .and_then(OsStr::to_str)
     {
-        core_receipt::render_opts::parse_output_format(ext).unwrap_or(OutputFormat::Human)
+        unsloppy_report::render_opts::parse_output_format(ext).unwrap_or(OutputFormat::Human)
     } else {
         OutputFormat::Human
     };

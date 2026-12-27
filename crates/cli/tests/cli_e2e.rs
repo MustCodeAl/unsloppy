@@ -12,7 +12,8 @@ fn bin_path() -> &'static str {
 
 fn temp_repo(label: &str) -> std::path::PathBuf {
     let id = CLI_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("deslop-cli-{label}-{}-{id}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("unsloppy-cli-{label}-{}-{id}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }
@@ -415,7 +416,7 @@ fn cli_dsm_reports_strictly_lower_triangular_workspace() {
     );
     let out = String::from_utf8_lossy(&dsm.stdout);
     assert!(out.contains("\"upper_violations\": []"), "got: {out}");
-    assert!(out.contains("core-contract"), "got: {out}");
+    assert!(out.contains("unsloppy-schema"), "got: {out}");
 }
 
 #[test]
@@ -738,4 +739,46 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+#[test]
+fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
+    let dir = temp_repo("eyre-plain");
+    fs::create_dir_all(&dir).unwrap();
+
+    let missing_receipt = Command::new(bin_path())
+        .args([
+            "--color",
+            "never",
+            "inspect",
+            "--cwd",
+            &dir.to_string_lossy(),
+        ])
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(missing_receipt.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&missing_receipt.stderr);
+    assert!(
+        !stderr.contains('\u{1b}'),
+        "expected zero ANSI codes in stderr under `--color never`, got: {stderr:?}"
+    );
+    assert!(
+        stderr.contains("Suggestion:"),
+        "expected color-eyre suggestion section, got: {stderr}"
+    );
+
+    let json_err = Command::new(bin_path())
+        .args(["inspect", "--json", "--cwd", &dir.to_string_lossy()])
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(json_err.status.code(), Some(1));
+    let json_stderr = String::from_utf8_lossy(&json_err.stderr);
+    assert!(
+        !json_stderr.contains('\u{1b}'),
+        "expected zero ANSI codes in stderr under `--json`, got: {json_stderr:?}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

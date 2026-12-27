@@ -1,10 +1,10 @@
 //! `usage-rs` `ValueEnum` definitions for all CLI flag and positional enums (zero manual string matching).
 
-use ai_harness::hooks::HookProvider;
-use core_contract::types::{Lang, OutputFormat, Phase};
-use core_io::ColorChoice;
-use core_receipt::batch_script::{BatchScriptFormat, BatchScriptScope};
-use core_receipt::organize::{FalsePositiveFilter, GroupBy};
+use unsloppy_harnesses::hooks::HookProvider;
+use unsloppy_report::batch_script::{BatchScriptFormat, BatchScriptScope};
+use unsloppy_report::organize::{FalsePositiveFilter, GroupBy};
+use unsloppy_schema::types::{Lang, OutputFormat, Phase};
+use unsloppy_sys::ColorChoice;
 use usage_rs::ValueEnum;
 use usage_rs::complete::Shell;
 
@@ -216,10 +216,10 @@ pub(crate) enum SeverityArg {
 }
 
 impl SeverityArg {
-    pub(crate) const fn into_severity(self) -> core_contract::types::Severity {
+    pub(crate) const fn into_severity(self) -> unsloppy_schema::types::Severity {
         match self {
-            Self::Error => core_contract::types::Severity::Error,
-            Self::Warning => core_contract::types::Severity::Warning,
+            Self::Error => unsloppy_schema::types::Severity::Error,
+            Self::Warning => unsloppy_schema::types::Severity::Warning,
         }
     }
 }

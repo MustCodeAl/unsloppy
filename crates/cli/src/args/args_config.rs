@@ -2,20 +2,13 @@
 
 use usage_rs::Config;
 
-/// Repository configuration schema (`unsloppy.toml`, with read fallback to `deslop.toml`).
+/// Repository configuration schema (`unsloppy.toml`).
 #[derive(Debug, Config)]
 #[expect(
     dead_code,
-    reason = "usage-rs Config derive emits config schema metadata for Usage KDL, docs, and manpages while TOML parsing lives in core-contract"
+    reason = "usage-rs Config derive emits config schema metadata for Usage KDL, docs, and manpages while TOML parsing lives in unsloppy-schema"
 )]
-#[expect(
-    clippy::duplicated_attributes,
-    reason = "usage-rs Config accepts repeatable file(..., findup) attributes for primary and legacy config filenames"
-)]
-#[usage(
-    file(path = "unsloppy.toml", findup),
-    file(path = "deslop.toml", findup)
-)]
+#[usage(file(path = "unsloppy.toml", findup))]
 pub(crate) struct UnsloppySettings {
     /// Enabled language packs (`rust`, `go`, `typescript`, `wire`).
     pub(crate) languages: Option<Vec<String>>,

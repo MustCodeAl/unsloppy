@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use ai_harness::hooks::HookMode;
-use ai_harness::sync::SyncMode;
-use core_runner::selftest::SelftestKeepMode;
+use unsloppy_engine::selftest::SelftestKeepMode;
+use unsloppy_harnesses::hooks::HookMode;
+use unsloppy_harnesses::sync::SyncMode;
 use usage_rs::{Args, Subcommands};
 
 use super::args_enums::{HookProviderArg, ShellArg};

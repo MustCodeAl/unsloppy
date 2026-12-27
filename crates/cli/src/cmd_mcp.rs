@@ -5,16 +5,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use core_io::{Style, Tone, probe_tool};
-use core_runner::pack::LanguagePack;
 use mcp_dock_lib_rs::{Client, Entry, Env, Job, LaunchSpec, Scope, Status as DockStatus, Task};
 use serde_json::{Value, json};
+use unsloppy_engine::pack::LanguagePack;
+use unsloppy_sys::{Style, Tone, probe_tool};
 
 use crate::args::{
     CliOutput, McpAction, McpClientFilter, McpDryRun, McpProvider, McpScope, McpTokensaveMode,
     all_help_pages,
 };
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
 /// Whether an MCP mutation installs or removes a registration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,10 +28,13 @@ pub(crate) fn handle_mcp_action(
     packs: &'static [&'static dyn LanguagePack],
 ) -> i32 {
     match action {
-        McpAction::Serve => match mcp_server::run_stdio_server(packs, all_help_pages()) {
+        McpAction::Serve => match unsloppy_mcp::run_stdio_server(packs, all_help_pages()) {
             Ok(()) => 0,
             Err(err) => {
-                write_err(&format!("MCP server error: {err}\n"));
+                write_eyre_suggestion(
+                    format!("MCP server error: {err}"),
+                    "Check stdio transport wiring and inspect client registrations via `unsloppy mcp status`.",
+                );
                 1
             }
         },
@@ -322,7 +325,10 @@ fn handle_mcp_mutate(
     let env = match Env::detect() {
         Ok(env) => env,
         Err(err) => {
-            write_err(&format!("MCP environment error: {err}\n"));
+            write_eyre_suggestion(
+                format!("MCP environment error: {err}"),
+                "Verify `HOME` / `XDG_CONFIG_HOME` environment variables and run `unsloppy mcp status`.",
+            );
             return 1;
         }
     };

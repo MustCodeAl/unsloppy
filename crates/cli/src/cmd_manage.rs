@@ -2,15 +2,15 @@
 
 use std::path::{Path, PathBuf};
 
-use ai_harness::hooks::{HookMode, HookProvider, install_hooks};
-use core_contract::config::load_repo_config_with_sources;
-use core_io::{Style, Tone, run_command_bounded};
 use serde::Serialize;
 use serde_json::json;
+use unsloppy_harnesses::hooks::{HookMode, HookProvider, install_hooks};
+use unsloppy_schema::config::load_repo_config_with_sources;
+use unsloppy_sys::{Style, Tone, run_command_bounded};
 
 use crate::args::{CliOutput, InstallMethodArg, McpProvider, McpScope};
 use crate::cmd_mcp::{McpOp, handle_mcp_mutate_quiet};
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
 const REPO_SLUG: &str = "MustCodeAl/unsloppy";
 const REPO_GIT_URL: &str = "https://github.com/MustCodeAl/unsloppy.git";
@@ -291,7 +291,10 @@ pub(crate) fn handle_upgrade(req: UpgradeRequest<'_>) -> i32 {
                         json!({ "error": err, "current": current })
                     ));
                 } else {
-                    write_err(&format!("Upgrade check failed: {err}\n"));
+                    write_eyre_suggestion(
+                        format!("Upgrade check failed: {err}"),
+                        "Verify network access or pass an explicit release tag with `--version`.",
+                    );
                 }
                 return 1;
             }
@@ -433,7 +436,10 @@ pub(crate) fn handle_config(cwd: &Path, output: CliOutput) -> i32 {
     let (cfg, sources) = match load_repo_config_with_sources(cwd) {
         Ok(res) => res,
         Err(err) => {
-            write_err(&format!("Config error: {err}\n"));
+            write_eyre_suggestion(
+                format!("Config error: {err}"),
+                "Fix syntax or unknown keys in `unsloppy.toml`, or run `unsloppy init --dry-run` to inspect defaults.",
+            );
             return 1;
         }
     };

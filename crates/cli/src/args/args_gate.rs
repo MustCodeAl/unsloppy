@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use core_contract::types::StrictMode;
-use core_runner::pack::FailFastMode;
+use unsloppy_engine::pack::FailFastMode;
+use unsloppy_schema::types::StrictMode;
 use usage_rs::Args;
 
 use super::args_enums::{GatePhaseArg, LangArg};
@@ -67,7 +67,6 @@ pub(crate) struct GateArgs {
     #[usage(
         long,
         env = "UNSLOPPY_GATE_TIMEOUT_SECS",
-        deprecated_env("DESLOP_GATE_TIMEOUT_SECS"),
         value_hint = ValueHint::Other
     )]
     pub(crate) timeout: Option<u64>,

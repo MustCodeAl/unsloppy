@@ -1,20 +1,20 @@
-//! Command handlers wiring CLI inputs to `core-*`, `pack-*`, `ai-harness`, and `mcp-server`.
+//! Command handlers wiring CLI inputs to `unsloppy-engine`, language packs, `unsloppy-harnesses`, and `unsloppy-mcp`.
 
 use std::path::Path;
 
-use core_contract::types::{Phase, Status, StrictMode};
-use core_receipt::organize::FindingFilter;
-use core_receipt::render::{render_check_with_options, render_gate_human};
-use core_receipt::render_opts::RenderOptions;
-use core_runner::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
-use core_runner::runner::{
+use serde_json::{Value, json};
+use unsloppy_engine::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
+use unsloppy_engine::runner::{
     ApplyMode, CheckOptions, GateOptions, ScanScope, run_check, run_doctor, run_gate, run_init,
 };
-use pack_go::GoPack;
-use pack_rust::RustPack;
-use pack_ts::TypeScriptPack;
-use pack_wire::WirePack;
-use serde_json::{Value, json};
+use unsloppy_lang_go::GoPack;
+use unsloppy_lang_rust::RustPack;
+use unsloppy_lang_ts::TypeScriptPack;
+use unsloppy_lang_wire::WirePack;
+use unsloppy_report::organize::FindingFilter;
+use unsloppy_report::render::{render_check_with_options, render_gate_human};
+use unsloppy_report::render_opts::RenderOptions;
+use unsloppy_schema::types::{Phase, Status, StrictMode};
 
 use crate::args::{CliOutput, Command, TaintPolicy, completion_script, parse_args, usage_spec_kdl};
 use crate::cmd_ai::{
@@ -30,7 +30,7 @@ use crate::cmd_manage::{
 use crate::cmd_mcp::handle_mcp_action;
 use crate::cmd_receipt::{handle_inspect, handle_selftest, handle_waive};
 use crate::cmd_rust::{handle_deps, handle_timings};
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
 static RUST_PACK: RustPack = RustPack;
 static GO_PACK: GoPack = GoPack;
@@ -44,7 +44,10 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
     let cmd = match parse_args(raw_args) {
         Ok(c) => c,
         Err(msg) => {
-            write_err(&format!("Error: {msg}\n"));
+            write_eyre_suggestion(
+                msg,
+                "Run `unsloppy --help` to inspect available subcommands and flags.",
+            );
             return 1;
         }
     };
@@ -306,7 +309,10 @@ fn handle_init(
             0
         }
         Err(err) => {
-            write_err(&format!("Init failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("Init failed: {err}"),
+                "Check directory permissions or preview planned files with `unsloppy init --dry-run`.",
+            );
             1
         }
     }
@@ -320,18 +326,21 @@ fn handle_check(
     root: &Path,
     scope: ScanScope,
     strict: StrictMode,
-    lang: Option<core_contract::types::Lang>,
-    format: core_contract::types::OutputFormat,
+    lang: Option<unsloppy_schema::types::Lang>,
+    format: unsloppy_schema::types::OutputFormat,
     out_file: Option<&Path>,
     filter: &FindingFilter,
     render: &RenderOptions,
     packs: &[&dyn LanguagePack],
 ) -> i32 {
-    if format == core_contract::types::OutputFormat::Json
-        || format == core_contract::types::OutputFormat::Jsonl
-        || format == core_contract::types::OutputFormat::Sarif
-    {
-        core_io::set_color_choice(core_io::ColorChoice::Never);
+    if matches!(
+        format,
+        unsloppy_schema::types::OutputFormat::Json
+            | unsloppy_schema::types::OutputFormat::Jsonl
+            | unsloppy_schema::types::OutputFormat::Sarif
+            | unsloppy_schema::types::OutputFormat::Agent
+    ) {
+        unsloppy_sys::set_color_choice(unsloppy_sys::ColorChoice::Never);
     }
     let mut opts = CheckOptions::default_now();
     opts.scope = scope;
@@ -343,17 +352,17 @@ fn handle_check(
                 rep.summary.errors = rep
                     .findings
                     .iter()
-                    .filter(|f| f.severity == core_contract::types::Severity::Error)
+                    .filter(|f| f.severity == unsloppy_schema::types::Severity::Error)
                     .count();
                 rep.summary.warnings = rep.findings.len().saturating_sub(rep.summary.errors);
             }
             let rendered = render_check_with_options(&rep.findings, &rep.summary, format, render);
             if let Some(target) = out_file {
-                if let Err(err) = core_io::atomic_write(target, rendered.as_bytes()) {
-                    write_err(&format!(
-                        "Failed writing output to '{}': {err}\n",
-                        target.display()
-                    ));
+                if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
+                    write_eyre_suggestion(
+                        format!("Failed writing output to '{}': {err}", target.display()),
+                        "Verify the destination directory exists and is writable.",
+                    );
                     return 1;
                 }
             } else {
@@ -367,7 +376,10 @@ fn handle_check(
             }
         }
         Err(err) => {
-            write_err(&format!("Check failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("Check failed: {err}"),
+                "Run `unsloppy config` to validate `unsloppy.toml` and layered configuration sources.",
+            );
             1
         }
     }
@@ -382,8 +394,8 @@ fn handle_gate(
     phase: Phase,
     strict: StrictMode,
     taint: TaintPolicy,
-    fail_fast: core_runner::pack::FailFastMode,
-    lang: Option<core_contract::types::Lang>,
+    fail_fast: unsloppy_engine::pack::FailFastMode,
+    lang: Option<unsloppy_schema::types::Lang>,
     skip: Vec<String>,
     only: Vec<String>,
     timeout_secs: Option<u64>,
@@ -401,18 +413,21 @@ fn handle_gate(
     opts.with_steps = with;
     opts.fail_fast = fail_fast;
     opts.receipt_path = receipt;
-    core_runner::step_exec::set_gate_timeout_override_secs(timeout_secs);
-    core_runner::step_exec::set_gate_only_steps(only);
+    unsloppy_engine::step_exec::set_gate_timeout_override_secs(timeout_secs);
+    unsloppy_engine::step_exec::set_gate_only_steps(only);
     let outcome = run_gate(root, opts, packs);
-    core_runner::step_exec::set_gate_timeout_override_secs(None);
-    core_runner::step_exec::set_gate_only_steps(Vec::new());
+    unsloppy_engine::step_exec::set_gate_timeout_override_secs(None);
+    unsloppy_engine::step_exec::set_gate_only_steps(Vec::new());
     match outcome {
         Ok(rep) => {
             if output == CliOutput::Json {
-                match core_receipt::builder::receipt_to_json(&rep.receipt) {
+                match unsloppy_report::builder::receipt_to_json(&rep.receipt) {
                     Ok(json) => write_out(&json),
                     Err(err) => {
-                        write_err(&format!("Gate failed: {err}\n"));
+                        write_eyre_suggestion(
+                            format!("Gate failed: {err}"),
+                            "Re-run `unsloppy gate` or inspect receipt serialization state.",
+                        );
                         return 1;
                     }
                 }
@@ -426,7 +441,10 @@ fn handle_gate(
             if failed { 2 } else { 0 }
         }
         Err(err) => {
-            write_err(&format!("Gate failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("Gate failed: {err}"),
+                "Run `unsloppy doctor` and `unsloppy config` to diagnose missing tools or malformed configuration.",
+            );
             1
         }
     }

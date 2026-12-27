@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use core_contract::types::{OutputFormat, Phase, StrictMode};
-use core_receipt::batch_script::{BatchScriptFalsePositives, BatchScriptScope};
-use core_receipt::organize::GroupBy;
-use core_receipt::render_opts::Verbosity;
-use core_runner::pack::FailFastMode;
-use core_runner::runner::ScanScope;
+use unsloppy_engine::pack::FailFastMode;
+use unsloppy_engine::runner::ScanScope;
+use unsloppy_report::batch_script::{BatchScriptFalsePositives, BatchScriptScope};
+use unsloppy_report::organize::GroupBy;
+use unsloppy_report::render_opts::Verbosity;
+use unsloppy_schema::types::{OutputFormat, Phase, StrictMode};
 use usage_rs::{Args, Subcommands};
 
 use super::args_enums::{
@@ -320,9 +320,9 @@ pub(crate) fn convert_pre_commit(a: PreCommitArgs) -> Command {
         format,
         out_file: None,
         filter: Box::default(),
-        render: core_receipt::render_opts::RenderOptions {
+        render: unsloppy_report::render_opts::RenderOptions {
             verbosity: a.detail.into_verbosity(),
-            ..core_receipt::render_opts::RenderOptions::default()
+            ..unsloppy_report::render_opts::RenderOptions::default()
         },
     }
 }

@@ -3,28 +3,28 @@
 use std::fs;
 use std::path::Path;
 
-use ai_harness::sync::{SyncMode, sync_harnesses};
-use core_contract::config::load_repo_config;
-use core_contract::time::{ExpiryCheck, check_expiry, today_ymd};
-use core_contract::types::{Lang, OutputFormat};
-use core_io::{Style, Tone, sanitize_terminal_text};
-use core_ratchet::load_project_waivers;
-use core_receipt::batch_hints::check_triage_json;
-use core_receipt::batch_script::{BatchScriptOptions, generate_batch_script};
-use core_receipt::builder::receipt_from_json;
-use core_receipt::concurrency::build_concurrency_plan_json;
-use core_receipt::organize::{
+use serde_json::{Value, json};
+use unsloppy_engine::pack::{LanguagePack, ProbeLevel};
+use unsloppy_engine::runner::{CheckOptions, ScanScope, run_check, run_doctor};
+use unsloppy_harnesses::sync::{SyncMode, sync_harnesses};
+use unsloppy_policy::load_project_waivers;
+use unsloppy_report::batch_hints::check_triage_json;
+use unsloppy_report::batch_script::{BatchScriptOptions, generate_batch_script};
+use unsloppy_report::builder::receipt_from_json;
+use unsloppy_report::concurrency::build_concurrency_plan_json;
+use unsloppy_report::organize::{
     GroupBy, build_facets_summary_json, build_organized_json, classify_finding,
 };
-use core_receipt::render_opts::Verbosity;
-use core_runner::pack::{LanguagePack, ProbeLevel};
-use core_runner::runner::{CheckOptions, ScanScope, run_check, run_doctor};
-use serde_json::{Value, json};
+use unsloppy_report::render_opts::Verbosity;
+use unsloppy_schema::config::load_repo_config;
+use unsloppy_schema::time::{ExpiryCheck, check_expiry, today_ymd};
+use unsloppy_schema::types::{Lang, OutputFormat};
+use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
 
 use crate::args::PlanScriptConfig;
-use crate::io_out::{write_err, write_out};
+use crate::io_out::{write_eyre_suggestion, write_out};
 
-/// Runs unified repository health snapshot (`deslop status`).
+/// Runs unified repository health snapshot (`unsloppy status`).
 pub(crate) fn handle_status(
     root: &Path,
     format: OutputFormat,
@@ -61,13 +61,7 @@ pub(crate) fn handle_status(
         Err(_) => (0, 0, 0, 0, 0),
     };
 
-    let receipt_path = if root.join(".unsloppy/receipt.json").is_file()
-        || !root.join(".deslop/receipt.json").is_file()
-    {
-        root.join(".unsloppy/receipt.json")
-    } else {
-        root.join(".deslop/receipt.json")
-    };
+    let receipt_path = root.join(".unsloppy/receipt.json");
     let receipt_status = match fs::read_to_string(receipt_path) {
         Ok(raw) => match receipt_from_json(&raw) {
             Ok(rec) if rec.tainted => format!("{} (tainted)", rec.status.as_str()),
@@ -232,11 +226,14 @@ pub(crate) fn handle_plan(
                 }
             };
             if let Some(target) = out_file {
-                if let Err(err) = core_io::atomic_write(target, rendered.as_bytes()) {
-                    write_err(&format!(
-                        "Failed writing plan output to '{}': {err}\n",
-                        target.display()
-                    ));
+                if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
+                    write_eyre_suggestion(
+                        format!(
+                            "Failed writing plan output to '{}': {err}",
+                            target.display()
+                        ),
+                        "Verify the destination directory exists and is writable.",
+                    );
                     return 1;
                 }
             } else {
@@ -245,7 +242,10 @@ pub(crate) fn handle_plan(
             0
         }
         Err(err) => {
-            write_err(&format!("Plan failed: {err}\n"));
+            write_eyre_suggestion(
+                format!("Plan failed: {err}"),
+                "Run `unsloppy config` to validate `unsloppy.toml` settings.",
+            );
             1
         }
     }
