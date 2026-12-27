@@ -114,7 +114,7 @@ pub fn inspect_local_crate(
         || clean_name.contains("..")
     {
         return Err(format!(
-            "Invalid crate name '{crate_name}'. Pass a plain Cargo package name such as `serde` or `core-contract`."
+            "Invalid crate name '{crate_name}'. Pass a plain Cargo package name such as `serde` or `unsloppy-schema`."
         ));
     }
 

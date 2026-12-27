@@ -89,18 +89,6 @@ pub fn env_flag(suffix: &str) -> bool {
     std::env::var_os(format!("UNSLOPPY_{suffix}")).is_some()
 }
 
-/// Compatibility alias forwarding to [`env_var`] (`UNSLOPPY_<SUFFIX>` only).
-#[must_use]
-pub fn env_var_with_legacy(suffix: &str) -> Option<String> {
-    env_var(suffix)
-}
-
-/// Compatibility alias forwarding to [`env_flag`] (`UNSLOPPY_<SUFFIX>` only).
-#[must_use]
-pub fn env_flag_with_legacy(suffix: &str) -> bool {
-    env_flag(suffix)
-}
-
 /// Loads layered configuration for `root` across global config, `mise` files, project files,
 /// local overrides, and `UNSLOPPY_*` environment variables.
 ///

@@ -2,18 +2,21 @@
   "$schema": "https://context7.com/schema/docs7.json",
   "name": "unsloppy",
   "colors": {
-    "primary": "#C2410C",
-    "light": "#EA580C",
-    "dark": "#9A3412"
-  },
-  "background": {
-    "decoration": "gradient"
+    "primary": "#0369A1",
+    "light": "#38BDF8",
+    "dark": "#0284C7"
   },
   "feedback": {
     "thumbsRating": true
   },
   "filterSidebar": true,
   "agentSetup": [
+    {
+      "title": "Copy agent prompt",
+      "description": "Paste into Antigravity, Claude Code, Codex, Cursor, or Gemini CLI.",
+      "icon": "terminal",
+      "copy": "Use unsloppy v0.9.0 (133 native deterministic D0 rules including 66 Rust/BeautifulRust checks + Turso-cached companions) as the single verification gate in this repository. Read https://mustcodeal-unsloppy.docs7.io/llms.txt first. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts, and never bypass waivers (waivers are human-only via CLI)."
+    },
     {
       "title": "Install via mise",
       "description": "Install the latest prebuilt unsloppy release binary globally with mise.",
@@ -22,26 +25,26 @@
     },
     {
       "title": "Register MCP Server (46 AI Clients)",
-      "description": "Auto-detect and install the unsloppy stdio MCP server across installed AI coding clients.",
+      "description": "Auto-detect and register the unsloppy stdio MCP server across installed AI coding clients.",
       "icon": "plug",
       "copy": "unsloppy mcp install --provider all"
     },
     {
-      "title": "Copy verification agent prompt",
-      "description": "Paste into Antigravity, Claude Code, Codex, Cursor, or Gemini CLI.",
-      "icon": "sparkles",
-      "copy": "Use unsloppy (v0.9.0, 129 native deterministic rules including 62 BeautifulRust/Rust checks + cached companions) as the single verification gate in this repository. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts or cache files, and never bypass waivers (waivers are human-only via CLI)."
-    },
-    {
       "title": "Open llms.txt",
-      "description": "Machine-readable documentation index for AI coding agents.",
+      "description": "Machine-readable page index for AI coding agents.",
       "icon": "file-lines",
       "href": "/llms.txt"
     },
     {
+      "title": "Open llms-full.txt",
+      "description": "Complete Markdown documentation export in one file.",
+      "icon": "book-open",
+      "href": "/llms-full.txt"
+    },
+    {
       "title": "MCP Server & Antigravity Guide",
       "description": "All 15 MCP tools, 6 guided prompts, and 46 supported clients.",
-      "icon": "robot",
+      "icon": "cpu",
       "href": "/mcp-server"
     }
   ],
@@ -77,7 +80,17 @@
     { "source": "/INTEGRATIONS", "destination": "/integrations", "permanent": true },
     { "source": "/MCP_SERVER", "destination": "/mcp-server", "permanent": true },
     { "source": "/ANTIGRAVITY", "destination": "/antigravity", "permanent": true },
-    { "source": "/LIBRARY_API", "destination": "/library-api", "permanent": true }
+    { "source": "/LIBRARY_API", "destination": "/library-api", "permanent": true },
+    { "source": "/CHANGELOG", "destination": "/changelog", "permanent": true },
+    { "source": "/config", "destination": "/configuration", "permanent": true },
+    { "source": "/rules", "destination": "/rules-catalog", "permanent": true },
+    { "source": "/mcp", "destination": "/mcp-server", "permanent": true },
+    { "source": "/api", "destination": "/library-api", "permanent": true },
+    { "source": "/cli", "destination": "/cli-reference", "permanent": true },
+    { "source": "/install", "destination": "/install-and-lifecycle", "permanent": true },
+    { "source": "/ci", "destination": "/receipts-and-ci", "permanent": true },
+    { "source": "/gates", "destination": "/receipts-and-gates", "permanent": true },
+    { "source": "/releases", "destination": "/changelog", "permanent": true }
   ],
   "navigation": {
     "tabs": [
@@ -86,12 +99,13 @@
         "icon": "book-open",
         "groups": [
           {
-            "group": "Get Started",
-            "icon": "rocket",
+            "group": "Start Here",
+            "icon": "compass",
             "pages": [
               "index",
               "getting-started",
-              "install-and-lifecycle"
+              "install-and-lifecycle",
+              "changelog"
             ]
           },
           {
@@ -129,13 +143,13 @@
       },
       {
         "tab": "AI & Integrations",
-        "icon": "robot",
+        "icon": "cpu",
         "groups": [
           {
             "group": "AI Coding Agents",
-            "icon": "sparkles",
+            "icon": "plug",
             "pages": [
-              "mcp",
+              "mcp-server",
               "antigravity"
             ]
           },
@@ -154,7 +168,7 @@
         "groups": [
           {
             "group": "Internals",
-            "icon": "cubes",
+            "icon": "layers",
             "pages": [
               "architecture"
             ]

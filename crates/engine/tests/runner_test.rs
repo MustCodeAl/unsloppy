@@ -1,4 +1,4 @@
-//! Integration tests for `core-runner` gate orchestration.
+//! Integration tests for `unsloppy-engine` gate orchestration.
 
 use std::fs;
 use std::path::Path;

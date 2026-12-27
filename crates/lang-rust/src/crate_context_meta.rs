@@ -11,7 +11,7 @@ use serde::Deserialize;
 pub struct WorkspaceCrateInfo {
     /// Cargo package name.
     pub name: String,
-    /// Relative path to crate directory (e.g. `.` or `crates/pack-rust`).
+    /// Relative path to crate directory (e.g. `.` or `crates/lang-rust`).
     pub rel_dir: String,
     /// `lib`, `bin`, or `lib+bin`.
     pub kind: &'static str,

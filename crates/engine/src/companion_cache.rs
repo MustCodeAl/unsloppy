@@ -17,7 +17,7 @@ use std::time::UNIX_EPOCH;
 
 use rayon::prelude::*;
 use unsloppy_scan::walker::ScannedFile;
-use unsloppy_schema::config::env_flag_with_legacy;
+use unsloppy_schema::config::env_flag;
 use unsloppy_schema::hash::fnv1a_64_hex;
 use unsloppy_schema::types::{AuditSummary, Finding, Lang, RepoConfig, VerificationReceipt};
 use unsloppy_store::SyncStore;
@@ -166,7 +166,7 @@ impl CompanionFingerprints {
         lang_filter: Option<Lang>,
         disabled: &BTreeSet<&str>,
     ) -> Self {
-        let enabled = !env_flag_with_legacy("NO_CACHE") && root.join(".git").exists();
+        let enabled = !env_flag("NO_CACHE") && root.join(".git").exists();
         if !enabled {
             return Self::default();
         }
@@ -175,7 +175,7 @@ impl CompanionFingerprints {
             ScanScope::FullRepo => "full",
             ScanScope::ChangedOnly => "changed",
         };
-        let deep_findings = env_flag_with_legacy("DEEP_FINDINGS");
+        let deep_findings = env_flag("DEEP_FINDINGS");
         let mut cfg_buf = String::with_capacity(256);
         let _ = writeln!(
             cfg_buf,
@@ -257,7 +257,7 @@ impl CompanionFingerprints {
                 let _ = writeln!(rust_eco_buf, "root:{rel}|{}", file_metadata_stamp(&p));
             }
         }
-        for state_dir in [".unsloppy", ".deslop"] {
+        for state_dir in [".unsloppy"] {
             for state_file in RUST_ECO_STATE_FILES {
                 let p = root.join(state_dir).join(state_file);
                 if p.is_file() {

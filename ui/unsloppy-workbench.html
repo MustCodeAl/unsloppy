@@ -589,8 +589,8 @@
         { rule_id: "CORE_TODO", lang: "rust", severity: "warning", file: "crates/api/src/auth.rs", line: 64, what: "Unresolved TODO marker in production code.", why: "Leaves unfinished authorization check untracked.", fix: "Implement the check or link a tracked issue." },
         { rule_id: "TS_CONSOLE_LOG", lang: "typescript", severity: "warning", file: "apps/web/src/client.ts", line: 28, what: "Production console.log left in browser client.", why: "Leaks debug payloads into browser consoles.", fix: "Remove console.log or route through structured logger." },
         { rule_id: "RUST_FILE_TOO_LONG", lang: "rust", severity: "warning", file: "crates/worker/src/exec.rs", line: 512, what: "Source file exceeds 500-line modularity budget.", why: "Reduces agent context efficiency and reviewability.", fix: "Extract process-spawning helpers into a sibling module." },
-        { rule_id: "TOKENSAVE_Q_FILE_FAN_IN", lang: "rust", severity: "warning", file: "crates/core-io/src/exec.rs", line: 1, what: "File fan-in increased from 8 to 11.", why: "High fan-in can amplify blast radius.", fix: "Verify whether shared core utility fan-in is intentional or waive." },
-        { rule_id: "TOKENSAVE_Q_COMPLEXITY_COGNITIVE", lang: "rust", severity: "warning", file: "crates/cli-app/src/args.rs", line: 233, what: "Cognitive complexity 16 [unmatched rename/move].", why: "Moved function matched as new complexity regression.", fix: "Confirm rename/move diff before refactoring." }
+        { rule_id: "TOKENSAVE_Q_FILE_FAN_IN", lang: "rust", severity: "warning", file: "crates/sys/src/exec.rs", line: 1, what: "File fan-in increased from 8 to 11.", why: "High fan-in can amplify blast radius.", fix: "Verify whether shared core utility fan-in is intentional or waive." },
+        { rule_id: "TOKENSAVE_Q_COMPLEXITY_COGNITIVE", lang: "rust", severity: "warning", file: "crates/cli/src/args/mod.rs", line: 233, what: "Cognitive complexity 16 [unmatched rename/move].", why: "Moved function matched as new complexity regression.", fix: "Confirm rename/move diff before refactoring." }
       ]
     };
 
@@ -687,7 +687,7 @@
         maxLines: 500,
         packs: { rust: true, go: true, ts: true },
         companions: { deslopfy: true, deslopPlease: true, tokensave: true, antislop: true },
-        crateOrder: "unsloppy-core-contract, unsloppy-core-io, unsloppy-core-ratchet, unsloppy-core-receipt, unsloppy-core-scanner, unsloppy-core-runner, unsloppy-pack-rust, unsloppy-pack-go, unsloppy-pack-ts, unsloppy-pack-wire, unsloppy-ai-harness, unsloppy, unsloppy-mcp-server, unsloppy-cli"
+        crateOrder: "unsloppy-schema, unsloppy-sys, unsloppy-policy, unsloppy-report, unsloppy-store, unsloppy-scan, unsloppy-engine, unsloppy-lang-rust, unsloppy-lang-go, unsloppy-lang-ts, unsloppy-lang-wire, unsloppy-harnesses, unsloppy, unsloppy-mcp, unsloppy-cli"
       },
       hooks: {
         enabled: true,
@@ -1074,7 +1074,7 @@ if __name__ == "__main__":
       lines.push("---", "");
       lines.push(`# ${r.description || "unsloppy Project Guardrails"}`, "");
       lines.push(`- Keep every source file at or below **${state.cfg.maxLines} lines** and preserve strict lower-triangular \`crate_order\`.`);
-      lines.push(`- Run \`deslop check --changed${state.cfg.strict ? " --strict" : ""}\` before handoff or stopping.`);
+      lines.push(`- Run \`unsloppy check --changed${state.cfg.strict ? " --strict" : ""}\` before handoff or stopping.`);
       if (state.cfg.companions.deslopfy) lines.push("- Run `cargo deslopfy lint` on modified Rust crates.");
       if (state.cfg.companions.deslopPlease) lines.push("- Keep `deslop-please --json` at `0` module-cycle and shallow-module diagnostics.");
       if (state.cfg.companions.tokensave) lines.push("- Query `tokensave` / `.unsloppy/crate-context.md` before adding dependencies or refactoring symbols.");
@@ -1103,8 +1103,8 @@ if __name__ == "__main__":
       }
       if (c.sub === "ai-hooks") return `unsloppy ai hooks --provider ${c.provider}${c.strict ? " --dry-run" : ""}`;
       if (c.sub === "ai-sync") return `unsloppy ai sync${c.strict ? " --check" : ""}`;
-      if (c.sub === "crate-context") return "deslop ai crate-context --write";
-      return `deslop ${c.sub}${c.json ? " --json" : ""}`;
+      if (c.sub === "crate-context") return "unsloppy ai crate-context --write";
+      return `unsloppy ${c.sub}${c.json ? " --json" : ""}`;
     }
 
 
@@ -1132,7 +1132,7 @@ if __name__ == "__main__":
         id.startsWith("DESLOPFY_") ? "deslopfy" :
         id.startsWith("DESLOP_PLEASE_") ? "deslop-please" :
         id.startsWith("ANTISLOP_") ? "antislop" :
-        id.startsWith("CUSTOM_") || id.startsWith("PROJ_") ? "custom-rule" : "deslop"
+        id.startsWith("CUSTOM_") || id.startsWith("PROJ_") ? "custom-rule" : "unsloppy"
       );
       const language = f.language || f.lang || (
         lower.endsWith(".rs") ? "rust" :
@@ -1393,7 +1393,7 @@ if __name__ == "__main__":
       stage.querySelectorAll("[data-fix-key]").forEach(btn => btn.addEventListener("click", () => {
         const f = all.find(x => findingKey(x) === btn.dataset.fixKey);
         if (!f) return;
-        const prompt = `Fix ${f.rule_id} in ${f.file}:${f.line} — ${f.what}. Recommended fix: ${f.fix}. Then run \`deslop check --changed --strict\`.`;
+        const prompt = `Fix ${f.rule_id} in ${f.file}:${f.line} — ${f.what}. Recommended fix: ${f.fix}. Then run \`unsloppy check --changed --strict\`.`;
         dispatchHost("fix_finding", f, prompt, "Dispatched & copied agent fix prompt");
       }));
     }
@@ -1457,7 +1457,7 @@ if __name__ == "__main__":
               <div class="panel">
                 <div class="panel-head"><strong>Wave 1 · Serial Barrier (${plan.serial.length})</strong><span class="tag ${plan.serial.length ? "err" : "neutral"}">max_parallel=1</span></div>
                 <div>${!plan.serial.length ? `<div class="panel-body muted">No serial barrier needed.</div>` : plan.serial.map((s, i) => `
-                  <div class="finding-row"><div class="finding-top"><div class="finding-meta"><span class="tag err">${esc(s.priority)}</span><strong class="mono">${esc(s.file)}</strong><span class="muted">${s.rules.join(", ")}</span></div><button class="btn sm" data-shard-copy="${esc(`Serial Wave Shard ${i + 1}: Own ONLY ${s.file}. Fix ${s.rules.join(", ")} then run deslop check --changed --strict.`)}">Copy Shard</button></div></div>`).join("")}
+                  <div class="finding-row"><div class="finding-top"><div class="finding-meta"><span class="tag err">${esc(s.priority)}</span><strong class="mono">${esc(s.file)}</strong><span class="muted">${s.rules.join(", ")}</span></div><button class="btn sm" data-shard-copy="${esc(`Serial Wave Shard ${i + 1}: Own ONLY ${s.file}. Fix ${s.rules.join(", ")} then run unsloppy check --changed --strict.`)}">Copy Shard</button></div></div>`).join("")}
                 </div>
               </div>
               <div class="panel">
@@ -1589,7 +1589,7 @@ if __name__ == "__main__":
         const expires = document.getElementById("wExp").value;
         const err = document.getElementById("wErr");
         if (!rule || !file || !reason || !expires) { err.textContent = "Rule ID, file, justification, and expiry date are all required."; return; }
-        if (reason.length < 12) { err.textContent = "Justification must be at least 12 characters to pass deslop waiver validation."; return; }
+        if (reason.length < 12) { err.textContent = "Justification must be at least 12 characters to pass unsloppy waiver validation."; return; }
         state.waivers.push({ rule, file, reason, owner: owner || "human", expires });
         state.waiverDraft = { rule: "", file: "", reason: "", owner, expires: futureDate(30) };
         render();
@@ -1599,7 +1599,7 @@ if __name__ == "__main__":
         state.waivers.splice(Number(btn.dataset.rmWaiver), 1);
         render();
       }));
-      document.getElementById("btnCopyWaiveCli").addEventListener("click", () => copy(cli, "Copied deslop waive commands"));
+      document.getElementById("btnCopyWaiveCli").addEventListener("click", () => copy(cli, "Copied unsloppy waive commands"));
       document.getElementById("btnCopyWaiveToml").addEventListener("click", () => copy(toml, "Copied waivers.toml"));
       document.getElementById("btnDlWaiveToml").addEventListener("click", () => download("waivers.toml", toml));
     }
@@ -1636,7 +1636,7 @@ if __name__ == "__main__":
           <section class="panel">
             <div class="panel-head"><strong>Antigravity hooks.json Editor</strong><button id="btnDlHooks" class="btn sm">Download</button></div>
             <div class="panel-body form-grid">
-              <div class="check-row"><label class="check-label"><input type="checkbox" id="hEnabled" ${state.hooks.enabled ? "checked" : ""}/> Enable <code>deslop-guard</code> hook group</label></div>
+              <div class="check-row"><label class="check-label"><input type="checkbox" id="hEnabled" ${state.hooks.enabled ? "checked" : ""}/> Enable <code>unsloppy-guard</code> hook group</label></div>
               <div class="check-row"><label class="check-label"><input type="checkbox" id="hStart" ${state.hooks.sessionStart ? "checked" : ""}/> SessionStart — inject crate context &amp; swarm hygiene</label></div>
               <div class="check-row"><label class="check-label"><input type="checkbox" id="hPost" ${state.hooks.postToolUse ? "checked" : ""}/> PostToolUse — run fast changed-file lint after edits</label></div>
               <div class="field"><label for="hMatcher">PostToolUse tool matcher</label><input id="hMatcher" type="text" value="${esc(state.hooks.postMatcher)}" /></div>
@@ -1702,16 +1702,16 @@ if __name__ == "__main__":
           <div class="panel-body form-grid">
             <div class="filter-bar">
               <select id="cmdSub" aria-label="Command">
-                <option value="check" ${c.sub === "check" ? "selected" : ""}>deslop check</option>
-                <option value="gate" ${c.sub === "gate" ? "selected" : ""}>deslop gate</option>
-                <option value="doctor" ${c.sub === "doctor" ? "selected" : ""}>deslop doctor</option>
-                <option value="dsm" ${c.sub === "dsm" ? "selected" : ""}>deslop dsm</option>
-                <option value="deps" ${c.sub === "deps" ? "selected" : ""}>deslop deps</option>
-                <option value="timings" ${c.sub === "timings" ? "selected" : ""}>deslop timings</option>
-                <option value="ai-sync" ${c.sub === "ai-sync" ? "selected" : ""}>deslop ai sync</option>
-                <option value="ai-hooks" ${c.sub === "ai-hooks" ? "selected" : ""}>deslop ai hooks</option>
-                <option value="crate-context" ${c.sub === "crate-context" ? "selected" : ""}>deslop ai crate-context</option>
-                <option value="selftest" ${c.sub === "selftest" ? "selected" : ""}>deslop selftest</option>
+                <option value="check" ${c.sub === "check" ? "selected" : ""}>unsloppy check</option>
+                <option value="gate" ${c.sub === "gate" ? "selected" : ""}>unsloppy gate</option>
+                <option value="doctor" ${c.sub === "doctor" ? "selected" : ""}>unsloppy doctor</option>
+                <option value="dsm" ${c.sub === "dsm" ? "selected" : ""}>unsloppy dsm</option>
+                <option value="deps" ${c.sub === "deps" ? "selected" : ""}>unsloppy deps</option>
+                <option value="timings" ${c.sub === "timings" ? "selected" : ""}>unsloppy timings</option>
+                <option value="ai-sync" ${c.sub === "ai-sync" ? "selected" : ""}>unsloppy ai sync</option>
+                <option value="ai-hooks" ${c.sub === "ai-hooks" ? "selected" : ""}>unsloppy ai hooks</option>
+                <option value="crate-context" ${c.sub === "crate-context" ? "selected" : ""}>unsloppy ai crate-context</option>
+                <option value="selftest" ${c.sub === "selftest" ? "selected" : ""}>unsloppy selftest</option>
               </select>
               ${c.sub === "check" ? `
                 <label class="check-label"><input type="checkbox" id="cmdChanged" ${c.changed ? "checked" : ""}/> --changed</label>
@@ -1732,7 +1732,7 @@ if __name__ == "__main__":
         </section>
 
         <section class="panel">
-          <div class="panel-head"><strong>14 Registered MCP Tools</strong><span class="mono muted">deslop mcp</span></div>
+          <div class="panel-head"><strong>15 Registered MCP Tools</strong><span class="mono muted">unsloppy mcp</span></div>
           <div>
             ${MCP_CATALOG.map(t => `
               <div class="finding-row">
@@ -1801,7 +1801,7 @@ if __name__ == "__main__":
               </select>
             </div>
             <div class="muted" style="font-size:12px; margin-bottom:10px;">
-              Tip: Run <code class="mono">deslop doctor --json</code> and paste or open the JSON above to inspect your live machine environment.
+              Tip: Run <code class="mono">unsloppy doctor --json</code> and paste or open the JSON above to inspect your live machine environment.
             </div>
             <div>
               ${!filtered.length ? `<div class="muted">No doctor probes match the current filter.</div>` :
@@ -1915,9 +1915,9 @@ if __name__ == "__main__":
     });
 
     // Theme toggle
-    const applyTheme = t => { document.documentElement.setAttribute("data-theme", t); try { localStorage.setItem("deslop-theme", t); } catch {} };
+    const applyTheme = t => { document.documentElement.setAttribute("data-theme", t); try { localStorage.setItem("unsloppy-theme", t); } catch {} };
     try {
-      const saved = localStorage.getItem("deslop-theme");
+      const saved = localStorage.getItem("unsloppy-theme");
       if (saved === "light" || saved === "dark") applyTheme(saved);
     } catch {}
     document.getElementById("btnTheme").addEventListener("click", () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"));

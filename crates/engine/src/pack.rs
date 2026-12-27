@@ -60,7 +60,7 @@ pub struct GateContext<'a> {
     pub skip_steps: &'a [String],
     /// Whether to abort remaining steps after a failure.
     pub fail_fast: FailFastMode,
-    /// Loaded `deslop.toml` settings.
+    /// Loaded `unsloppy.toml` settings.
     pub config: &'a RepoConfig,
 }
 
@@ -112,7 +112,7 @@ pub enum InitExecutable {
     Script,
 }
 
-/// Unified interface implemented by `pack-rust`, `pack-go`, `pack-ts`, and `pack-wire`.
+/// Unified interface implemented by `unsloppy-lang-rust`, `unsloppy-lang-go`, `unsloppy-lang-ts`, and `unsloppy-lang-wire`.
 pub trait LanguagePack: Send + Sync {
     /// Language family owned by this pack.
     fn lang(&self) -> Lang;

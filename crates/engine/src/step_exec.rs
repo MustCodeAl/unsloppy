@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use unsloppy_policy::ratchet::{evaluate_ratchet, parse_baseline_json};
-use unsloppy_schema::config::{env_var_with_legacy, resolve_state_file};
+use unsloppy_schema::config::{env_var, resolve_state_file};
 use unsloppy_schema::types::{Lang, Layer, Status, StepResult};
 use unsloppy_sys::{CommandOutput, probe_tool, run_command_bounded_env};
 
@@ -28,14 +28,14 @@ pub fn set_gate_timeout_override_secs(secs: Option<u64>) {
 }
 
 /// Resolves the active per-step gate timeout in milliseconds, honoring `--timeout` first,
-/// then `UNSLOPPY_GATE_TIMEOUT_SECS` (or legacy `DESLOP_GATE_TIMEOUT_SECS`), then `GATE_STEP_TIMEOUT_MS` (600 s).
+/// then `UNSLOPPY_GATE_TIMEOUT_SECS`, then `GATE_STEP_TIMEOUT_MS` (600 s).
 #[must_use]
 pub fn gate_step_timeout_ms() -> u64 {
     let cli_ms = GATE_TIMEOUT_OVERRIDE_MS.load(Ordering::Relaxed);
     if cli_ms > 0 {
         return cli_ms;
     }
-    env_var_with_legacy("GATE_TIMEOUT_SECS")
+    env_var("GATE_TIMEOUT_SECS")
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&secs| secs > 0)
         .map_or(GATE_STEP_TIMEOUT_MS, |secs| secs.saturating_mul(1_000))
@@ -307,7 +307,7 @@ pub fn compute_audit_score(errors: usize, warnings: usize, files_scanned: usize)
     score
 }
 
-/// Merges duplicate `deslop.toml` init actions across multiple detected language packs so
+/// Merges duplicate `unsloppy.toml` init actions across multiple detected language packs so
 /// mixed-language repositories (e.g. Rust + TypeScript) list every detected language.
 #[must_use]
 pub fn merge_init_actions(actions: Vec<InitAction>, enabled_langs: &[Lang]) -> Vec<InitAction> {
@@ -337,9 +337,7 @@ pub fn merge_init_actions(actions: Vec<InitAction>, enabled_langs: &[Lang]) -> V
         if !seen.insert(action.rel_path.clone()) {
             continue;
         }
-        if (action.rel_path == "unsloppy.toml" || action.rel_path == "deslop.toml")
-            && !lang_names.is_empty()
-        {
+        if action.rel_path == "unsloppy.toml" && !lang_names.is_empty() {
             let replaced: Vec<String> = action
                 .content
                 .lines()
