@@ -25,8 +25,8 @@ use usage_rs::{Args, Cli, Error as UsageError, Subcommands};
 
 use self::args_check::{CheckFormatGroup, CheckTriageArgs, convert_check_triage};
 use self::args_config::UnsloppySettings;
-pub(crate) use self::args_enums::CompletionTarget;
 use self::args_enums::{ColorArg, LangArg, OutputFormatArg};
+pub(crate) use self::args_enums::{CompletionTarget, McpBridgeTarget};
 use self::args_gate::{GateArgs, convert_gate};
 use self::args_lifecycle::{
     LifecycleGateArgs, PlanArgs, PreCommitArgs, RulesArgs, StatusArgs, WaiversArgs,
@@ -225,13 +225,52 @@ pub(crate) fn usage_spec_kdl() -> String {
     UnsloppyCli::to_kdl()
 }
 
-/// Generates a shell completion script or IDE-style completion spec (`usage-ide-completions`) for `target`.
-#[must_use]
-pub(crate) fn completion_script(target: CompletionTarget) -> String {
+/// Error returned when rendering an MCP bridge artifact via `usage-mcp-bridge`.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CompletionRenderError {
+    /// Generating MCP tool descriptors or server code from the CLI spec failed.
+    #[error(transparent)]
+    Bridge(#[from] usage_mcp_bridge::BridgeError),
+    /// Serializing the MCP tool descriptor catalog to JSON failed.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+/// Generates a shell completion script, IDE-style completion spec (`usage-ide-completions`),
+/// or MCP schema / SDK module (`usage-mcp-bridge`) for `target`.
+///
+/// # Errors
+/// Returns [`CompletionRenderError`] if `usage-mcp-bridge` detects duplicate tool names or
+/// JSON serialization fails.
+pub(crate) fn completion_script(target: CompletionTarget) -> Result<String, CompletionRenderError> {
     match target {
-        CompletionTarget::Shell(shell) => UnsloppyCli::completion_script(shell),
-        CompletionTarget::Ide(ide_target) => {
-            usage_ide_completions::render(UnsloppyCli::spec(), ide_target)
+        CompletionTarget::Shell(shell) => Ok(UnsloppyCli::completion_script(shell)),
+        CompletionTarget::Ide(ide_target) => Ok(usage_ide_completions::render(
+            UnsloppyCli::spec(),
+            ide_target,
+        )),
+        CompletionTarget::McpBridge(bridge_target) => {
+            let spec = UnsloppyCli::spec();
+            let mcp_opts = usage_mcp_bridge::McpOptions::new()
+                .with_naming(usage_mcp_bridge::ToolNaming::BinPrefixed);
+            match bridge_target {
+                McpBridgeTarget::Schema => {
+                    let tools = usage_mcp_bridge::tool_descriptors_from_spec(spec, &mcp_opts)?;
+                    Ok(serde_json::to_string_pretty(&tools)?)
+                }
+                McpBridgeTarget::Rmcp => {
+                    let codegen =
+                        usage_mcp_bridge::CodegenOptions::new().with_mcp_options(mcp_opts);
+                    Ok(usage_mcp_bridge::generate_rmcp_module(spec, &codegen)?)
+                }
+                McpBridgeTarget::RustSdk => {
+                    let codegen =
+                        usage_mcp_bridge::CodegenOptions::new().with_mcp_options(mcp_opts);
+                    Ok(usage_mcp_bridge::generate_rust_mcp_sdk_module(
+                        spec, &codegen,
+                    )?)
+                }
+            }
         }
     }
 }

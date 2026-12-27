@@ -1,7 +1,7 @@
 # unsloppy completions
 
 > Generate shell completions, IDE/terminal completion specs, and Warp Workflows for `unsloppy`.
-> Powered by `usage-rs` and `usage-ide-completions`.
+> Powered by `usage-rs`, `usage-ide-completions`, and `usage-mcp-bridge`.
 > More information: <https://mustcodeal-unsloppy.docs7.io/install-and-lifecycle>.
 
 - Generate Zsh completions:
@@ -27,3 +27,7 @@
 - Generate Warp Workflows YAML:
 
 `unsloppy completions warp-workflows > {{~/.warp/workflows/unsloppy.yaml}}`
+
+- Generate MCP tool JSON schema or Rust MCP server modules (`rmcp` / `rust-mcp-sdk`):
+
+`unsloppy completions {{mcp-schema|mcp-rmcp|mcp-rust-sdk}}`

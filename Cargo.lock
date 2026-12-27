@@ -128,7 +128,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -139,7 +139,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -694,7 +694,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1614,14 +1614,14 @@ dependencies = [
 
 [[package]]
 name = "mcp-dock-lib-rs"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7adaf9bbab0ce519b6ad2ed83c04c9f140077ae487fd4c881eeb37211cea00bc"
+version = "0.5.0"
+source = "git+https://github.com/MustCodeAl/mcp-dock-lib-rs?rev=3c4ea6816cb66cb400b365c3cbad3b2e7bb76c58#3c4ea6816cb66cb400b365c3cbad3b2e7bb76c58"
 dependencies = [
  "dirs",
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
  "toml_edit",
  "tracing",
  "which 8.0.7",
@@ -2635,7 +2635,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3687,6 +3687,7 @@ dependencies = [
  "unsloppy-sys",
  "usage-ide-completions",
  "usage-lib",
+ "usage-mcp-bridge",
  "usage-rs",
 ]
 
@@ -3931,6 +3932,18 @@ dependencies = [
  "unicode-width 0.2.3",
  "usage-argv",
  "winnow",
+]
+
+[[package]]
+name = "usage-mcp-bridge"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b25b725cd88a27a94d4bd5e04ce6dc0f4aeaaa1645d204ea7748fd641ff8b74"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "usage-rs",
 ]
 
 [[package]]

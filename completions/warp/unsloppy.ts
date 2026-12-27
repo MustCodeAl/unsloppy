@@ -1280,7 +1280,7 @@ const completionSpec: Fig.Spec = {
       args: {
         name: "SHELL",
         description: "Target shell for completion script generation.",
-        suggestions: ["bash", "zsh", "fish", "powershell", "pwsh", "elvish", "warp", "inshellisense", "inshellisense-json", "carapace", "nushell", "nu", "warp-workflows", "fig"],
+        suggestions: ["bash", "zsh", "fish", "powershell", "pwsh", "elvish", "warp", "inshellisense", "inshellisense-json", "carapace", "nushell", "nu", "warp-workflows", "fig", "mcp-schema", "mcp-rmcp", "mcp-rust-sdk"],
       },
     },
     {

@@ -14,6 +14,12 @@ keywords:
   </Card>
 </Panel>
 
+<Update label="2026-12-27" description="Unreleased" tags={["MCP", "usage-mcp-bridge", "mcp-dock-lib-rs"]}>
+  ### `mcp-dock-lib-rs` `v0.5.0` & `usage-mcp-bridge` Completions
+  - Upgraded `mcp-dock-lib-rs` to `v0.5.0` and migrated `crates/cli/src/cmd_mcp.rs` to `InstallPlan`, `DockAction`, `execute`, `ServerEntry`, and `StdioSpec`.
+  - Added `usage-mcp-bridge = "0.1"` export targets to `unsloppy completions` (`mcp-schema`, `mcp-rmcp`, and `mcp-rust-sdk`) with typed `CompletionRenderError` handling and automated CLI artifact tests.
+</Update>
+
 <Update label="2026-12-26" description="v0.9.0" tags={["v0.9.0", "Architecture", "Turso", "BeautifulRust", "MCP"]}>
   ### 15-Crate Architecture & Embedded Turso SQL Store
   - Renamed workspace crates into clear domain boundaries (`unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy`, `unsloppy-report`, `unsloppy-store`, `unsloppy-scan`, `unsloppy-engine`, `unsloppy-lang-rust`, `unsloppy-lang-go`, `unsloppy-lang-ts`, `unsloppy-lang-wire`, `unsloppy-harnesses`, `unsloppy`, `unsloppy-mcp`, `unsloppy-cli`) and broke all four internal module cycles.

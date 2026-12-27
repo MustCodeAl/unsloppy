@@ -230,3 +230,29 @@ fn generated_artifacts_match_cli() {
     );
     assert!(nushell.contains("export extern"));
 }
+
+#[test]
+fn mcp_bridge_completions_render_schema_and_sdk_modules() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::args::{CompletionTarget, McpBridgeTarget, completion_script};
+
+    let schema = completion_script(CompletionTarget::McpBridge(McpBridgeTarget::Schema))?;
+    let parsed: serde_json::Value = serde_json::from_str(&schema)?;
+    if !parsed.as_array().is_some_and(|tools| !tools.is_empty()) {
+        return Err("expected non-empty MCP tool array".into());
+    }
+    if !schema.contains("unsloppy_") {
+        return Err("expected bin-prefixed tool names".into());
+    }
+
+    let rmcp_src = completion_script(CompletionTarget::McpBridge(McpBridgeTarget::Rmcp))?;
+    if !rmcp_src.contains("#[tool_router]") {
+        return Err("expected #[tool_router] in rmcp codegen output".into());
+    }
+
+    let sdk_src = completion_script(CompletionTarget::McpBridge(McpBridgeTarget::RustSdk))?;
+    if !sdk_src.contains("tool_box!") {
+        return Err("expected tool_box! in rust-mcp-sdk codegen output".into());
+    }
+    Ok(())
+}

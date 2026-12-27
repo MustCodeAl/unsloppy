@@ -2,6 +2,16 @@
 
 All notable changes to `unsloppy` are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **MCP tool schema & server codegen via `usage-mcp-bridge = "0.1"` (`unsloppy completions mcp-schema|mcp-rmcp|mcp-rust-sdk`)**: Wired `usage-mcp-bridge` into `crates/cli/src/args/` with typed `CompletionRenderError`, bin-prefixed tool descriptors, and `rmcp` / `rust-mcp-sdk` module generation.
+
+### Changed
+
+- **Upgraded `mcp-dock-lib-rs` to `v0.5.0` (`crates/cli/src/cmd_mcp.rs`)**: Migrated `unsloppy mcp` handlers to the v0.5.0 `InstallPlan`, `DockAction`, `execute`, `ServerEntry`, and `StdioSpec` APIs (pinned to `3c4ea68` until published on crates.io).
+
 ## [0.9.0] - 2026-12-26
 
 ### Added
