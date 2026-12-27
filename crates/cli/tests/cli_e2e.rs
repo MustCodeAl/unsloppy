@@ -710,6 +710,28 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
         "contextual unwrap should remain: {after}"
     );
 
+    // Text-engine fallback dry-run and --json mode both exit cleanly
+    let json_rerun = Command::new("python3")
+        .args([
+            script_path.to_string_lossy().as_ref(),
+            "--engine",
+            "text",
+            "--json",
+            "--no-verify",
+        ])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        json_rerun.status.code(),
+        Some(0),
+        "generated python --engine text --json failed: {}",
+        String::from_utf8_lossy(&json_rerun.stderr)
+    );
+    let rerun_json: serde_json::Value =
+        serde_json::from_slice(&json_rerun.stdout).expect("valid json stdout");
+    assert_eq!(rerun_json["edits_applied"], 0);
+
     // JSON metadata mode for --script
     let json_gen = Command::new(bin_path())
         .args([

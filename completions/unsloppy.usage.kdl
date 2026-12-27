@@ -133,7 +133,7 @@ flagset plan-script-args {
     flag --script help="Emit a runnable batch-fix script (`python`, `node`, `shell`) or swarm `prompt`." {
         arg <SCRIPT> {
             choices ignore_case=#true {
-                choice python help="Standalone Python 3 stdlib dry-run/apply script with unified diff preview." {
+                choice python help="Python 3 AST-first (tree-sitter-rust + ast-grep-py, stdlib fallback) dry-run/apply script with unified diff preview." {
                     alias py
                 }
                 choice node help="Standalone Node.js / Bun ESM dry-run/apply script with diff preview." {
