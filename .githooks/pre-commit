@@ -1,4 +1,7 @@
 #!/bin/sh
-# Fast D0 static checks on every commit (sub-second after first build).
+# Fast D0 static checks on changed files for every commit (sub-second via Turso cache).
 set -eu
-exec cargo run -q --bin deslop -- check --strict
+if command -v unsloppy >/dev/null 2>&1; then
+  exec unsloppy check --changed --strict --verbose
+fi
+exec cargo run -q --bin unsloppy -- check --changed --strict --verbose

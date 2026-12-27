@@ -170,3 +170,72 @@ run = [
   "cargo run --quiet --bin unsloppy -- ai sync --check",
   "cargo run --quiet --bin unsloppy -- check --strict",
 ]
+
+
+# --- Harness, Docs & Release Workflows ---
+
+[tasks."harness:mirror"]
+description = "Mirror canonical ai/ into crates/harnesses/assets/ai/ (bundled copy must match)"
+run = "rm -rf crates/harnesses/assets/ai && cp -R ai crates/harnesses/assets/ai"
+
+[tasks."harness:sync"]
+description = "Mirror ai/, then regenerate all 4 harnesses (plugin.json manifests, hooks.json, rules, skills, agents, ui)"
+run = [
+  { task = "harness:mirror" },
+  "cargo run --quiet --bin unsloppy -- ai sync --out .",
+  "cargo run --quiet --bin unsloppy -- ai sync --out . --check",
+]
+
+[tasks."harness:validate"]
+description = "Sync harnesses and validate the Antigravity plugin manifest, hooks, rules, skills, and MCP config"
+run = [
+  { task = "harness:sync" },
+  "agy plugin validate .",
+]
+
+[tasks.completions]
+description = "Regenerate completions, man page, and docs/cli-reference.mdx from the CLI declarations"
+env = { UNSLOPPY_UPDATE_COMPLETIONS = "1" }
+run = "cargo nextest run -p unsloppy-cli --test cli_e2e cli_usage_spec_file_all_shells_and_color_flag_behavior"
+
+[tasks."docs:check"]
+description = "Verify docs rule counts, harness parity, and CLI reference parity"
+run = [
+  "cargo nextest run -p unsloppy-cli --test doc_counts",
+  "cargo nextest run -p unsloppy-harnesses --test sync_test",
+]
+
+[tasks.gate]
+description = "Full local release gate: fmt, harness validate, clippy, nextest, doctests, rustdoc, deny, selftest, strict self-check"
+run = [
+  "cargo fmt --all",
+  "cargo fmt --all -- --check",
+  { task = "harness:validate" },
+  "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo nextest run --workspace --no-tests=warn",
+  "cargo test --workspace --doc",
+  { task = "doc" },
+  "cargo deny check",
+  "cargo run --quiet --bin unsloppy -- selftest",
+  "cargo run --quiet --bin unsloppy -- check --strict --format agent --verbose",
+]
+
+[tasks.reinstall]
+description = "Reinstall the global unsloppy binary from this checkout and sync tealdeer pages"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cargo install --path crates/cli --force
+unsloppy --version
+TLDR_DIR="${HOME}/Library/Application Support/tealdeer/pages/common"
+if [ -d "$TLDR_DIR" ]; then
+  cp -f contrib/tldr/pages/common/unsloppy*.md "$TLDR_DIR/"
+fi
+'''
+
+[tasks.release-check]
+description = "gate + reinstall: everything required before opening a release PR"
+run = [
+  { task = "gate" },
+  { task = "reinstall" },
+]

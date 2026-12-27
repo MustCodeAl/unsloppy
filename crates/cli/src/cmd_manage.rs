@@ -70,7 +70,19 @@ fn parse_version_triple(raw: &str) -> Option<(u64, u64, u64)> {
     Some((maj, min, pat))
 }
 
-fn fetch_latest_tag(cwd: &Path) -> Result<String, String> {
+#[derive(Debug, thiserror::Error)]
+enum ReleaseLookupError {
+    #[error("{0}")]
+    Command(String),
+    #[error("Failed checking latest release from {url}: {stderr}")]
+    HttpFailed { url: String, stderr: String },
+    #[error("Invalid GitHub release JSON: {0}")]
+    InvalidJson(#[from] serde_json::Error),
+    #[error("GitHub release response did not include `tag_name`.")]
+    MissingTagName,
+}
+
+fn fetch_latest_tag(cwd: &Path) -> Result<String, ReleaseLookupError> {
     if let Ok(out) = run_command_bounded(
         "gh",
         &[
@@ -84,19 +96,19 @@ fn fetch_latest_tag(cwd: &Path) -> Result<String, String> {
         return Ok(out.stdout.trim().to_string());
     }
     let api_url = format!("https://api.github.com/repos/{REPO_SLUG}/releases/latest");
-    let out = run_command_bounded("curl", &["-fsSL", &api_url], cwd, 10_000)?;
+    let out = run_command_bounded("curl", &["-fsSL", &api_url], cwd, 10_000)
+        .map_err(ReleaseLookupError::Command)?;
     if out.exit_code != Some(0) {
-        return Err(format!(
-            "Failed checking latest release from {api_url}: {}",
-            out.stderr.trim()
-        ));
+        return Err(ReleaseLookupError::HttpFailed {
+            url: api_url,
+            stderr: out.stderr.trim().to_string(),
+        });
     }
-    let val: serde_json::Value = serde_json::from_str(&out.stdout)
-        .map_err(|err| format!("Invalid GitHub release JSON: {err}"))?;
+    let val: serde_json::Value = serde_json::from_str(&out.stdout)?;
     val.get("tag_name")
         .and_then(serde_json::Value::as_str)
         .map(ToString::to_string)
-        .ok_or_else(|| "GitHub release response did not include `tag_name`.".to_string())
+        .ok_or(ReleaseLookupError::MissingTagName)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -288,7 +300,7 @@ pub(crate) fn handle_upgrade(req: UpgradeRequest<'_>) -> i32 {
                 if output == CliOutput::Json {
                     write_out(&format!(
                         "{:#}\n",
-                        json!({ "error": err, "current": current })
+                        json!({ "error": err.to_string(), "current": current })
                     ));
                 } else {
                     write_eyre_suggestion(

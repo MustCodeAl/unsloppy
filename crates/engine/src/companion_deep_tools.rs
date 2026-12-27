@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use unsloppy_schema::config::{env_flag_with_legacy, resolve_state_file};
+use unsloppy_schema::config::{env_flag, resolve_state_file};
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
 use unsloppy_sys::{probe_tool, run_command_bounded};
 
@@ -37,7 +37,7 @@ fn collect_llvm_cov_findings(root: &Path, min_cov_lines: Option<u8>) -> Vec<Find
     {
         return parse_llvm_cov_json(root, &raw, threshold);
     }
-    if !env_flag_with_legacy("DEEP_FINDINGS") || !root.join("Cargo.toml").is_file() {
+    if !env_flag("DEEP_FINDINGS") || !root.join("Cargo.toml").is_file() {
         return Vec::new();
     }
     if probe_tool("cargo-llvm-cov", "--version", root).is_none() {
@@ -220,7 +220,7 @@ fn collect_rust_anything_findings(root: &Path) -> Vec<Finding> {
     let has_marker =
         root.join(".rust-anything").exists() || root.join("rust-anything.toml").is_file();
     if !has_marker
-        || !env_flag_with_legacy("DEEP_FINDINGS")
+        || !env_flag("DEEP_FINDINGS")
         || probe_tool("rust-anything", "--version", root).is_none()
     {
         return Vec::new();
@@ -314,7 +314,7 @@ fn collect_fast_anything_findings(root: &Path) -> Vec<Finding> {
     let has_marker =
         root.join(".fast-anything").exists() || root.join("fast-anything.json").is_file();
     if !has_marker
-        || !env_flag_with_legacy("DEEP_FINDINGS")
+        || !env_flag("DEEP_FINDINGS")
         || probe_tool("fast-anything", "--version", root).is_none()
     {
         return Vec::new();

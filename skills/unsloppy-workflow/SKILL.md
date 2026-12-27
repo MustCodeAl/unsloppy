@@ -12,11 +12,11 @@ State the concrete target and minimal impacted files before editing, then follow
 
 | Task Type | First Check | Workflow |
 |---|---|---|
-| **Rust design or borrow error** | `unsloppy ai crate-context --write` and `unsloppy deps` | Read `/rust-metacognition`, solve ownership at the design layer instead of cloning, then run `unsloppy check --changed --strict` |
-| **Rust code review** | `unsloppy check --strict` and `unsloppy ai crate-context` | Read `/rust-review`, verify `fmt`/`clippy`/`test`, audit soundness, errors, public API, idioms, docs/tests |
+| **Rust design or borrow error** | `unsloppy ai crate-context --write` and `unsloppy deps` | Read `/rust-metacognition`, solve ownership at the design layer instead of cloning, then run `unsloppy check --changed --strict --format agent --verbose` |
+| **Rust code review** | `unsloppy check --strict --format agent --verbose` and `unsloppy ai crate-context` | Read `/rust-review`, verify `fmt`/`clippy`/`nextest`, audit soundness, errors, BeautifulRust idioms, public API, docs/tests |
 | **Porting code to Rust** | Capture behavioral specs and tests first | Read `/rust-port`, port tests first, map idioms to ownership/`Result`/`Option`/enums, verify parity + `unsloppy gate --strict` |
-| **Bug fix** | Write a failing reproduction first | Trace producer -> transport -> consumer, apply minimal root-cause fix, verify with `unsloppy check --strict` and `unsloppy gate --receipt` |
-| **Refactor & cleanup** | Read `/deletion-first-audit` & `/comment-and-prose-hygiene` | Delete dead code/wrappers, extract cohesive modules, verify layering with `unsloppy dsm` and `unsloppy check --strict` |
+| **Bug fix** | Write a failing reproduction first | Trace producer -> transport -> consumer, apply minimal root-cause fix, verify with `unsloppy check --changed --strict --format agent --verbose` and `unsloppy gate --receipt` |
+| **Refactor & cleanup** | Read `/deletion-first-audit` & `/comment-and-prose-hygiene` | Delete dead code/wrappers, use `unsloppy plan --script python` (`--shard N/M`) for multi-file waves, verify layering with `unsloppy dsm` and `unsloppy check --strict --format agent --verbose` |
 | **Cross-layer contract audit** | `unsloppy check --lang wire --strict` | Verify HTTP/WS route dispatch, emitted vs. consumed events, and schema parity |
 | **Formal verification** | Read `/formal-verification` | Model invariants, confirm injected defect detection, record covered files and commit SHA |
 | **Pre-PR verification** | `unsloppy inspect --diff <base> <head>` | Commit clean tree, run `unsloppy selftest` + `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`, confirm `CLEAN (UNTAINTED)` |

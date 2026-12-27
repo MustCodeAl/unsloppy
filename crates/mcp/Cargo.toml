@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-documentation = "https://docs.rs/unsloppy-mcp-server"
+documentation = "https://docs.rs/unsloppy-mcp"
 readme = "../../README.md"
 description = "Stdio Model Context Protocol (MCP) server built on rmcp exposing 15 unsloppy verification tools and 6 guided prompts."
 keywords.workspace = true
@@ -34,6 +34,7 @@ tokio = { workspace = true, features = ["fs"] }
 toml.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 unsloppy-lang-go.workspace = true
 unsloppy-lang-ts.workspace = true
 unsloppy-lang-wire.workspace = true

@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use unsloppy_schema::config::ConfigError;
+
 /// Concrete error returned by programmatic `unsloppy` library calls.
 #[derive(Debug, thiserror::Error)]
 #[must_use]
@@ -9,7 +11,7 @@ use std::path::PathBuf;
 pub enum UnsloppyError {
     /// Loading or merging configuration (`unsloppy.toml`, `mise.toml`, local overrides, or env) failed.
     #[error("configuration error: {0}")]
-    Config(String),
+    Config(#[from] ConfigError),
     /// Running static D0 checks failed.
     #[error("static check failed: {0}")]
     Check(String),

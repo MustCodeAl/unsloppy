@@ -53,61 +53,61 @@ pub fn execute_tool(
     match name {
         "unsloppy_doctor" => match parse_params::<CwdParams>(args) {
             Ok(p) => run_doctor_tool(&cwd_path(p.cwd.as_deref()), packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_check" => match parse_params::<CheckParams>(args) {
             Ok(p) => run_check_tool(&cwd_path(p.cwd.as_deref()), p, packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_gate" => match parse_params::<GateParams>(args) {
             Ok(p) => run_gate_tool(&cwd_path(p.cwd.as_deref()), p, packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_inspect" => match parse_params::<InspectParams>(args) {
             Ok(p) => run_inspect_tool(&cwd_path(p.cwd.as_deref()), p),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_waive" => waive_blocked_result(),
         "unsloppy_deps" => match parse_params::<CwdParams>(args) {
             Ok(p) => run_deps_tool(&cwd_path(p.cwd.as_deref())),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_ai_sync" => match parse_params::<AiSyncParams>(args) {
             Ok(p) => run_ai_sync_tool(&cwd_path(p.cwd.as_deref()), p),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_review_copy" => run_review_copy_tool(packs, cli_helps),
         "unsloppy_selftest" => match parse_params::<SelftestParams>(args) {
             Ok(p) => run_selftest_tool(p, packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_crate_context" => match parse_params::<CrateContextParams>(args) {
             Ok(p) => run_crate_context_tool(&cwd_path(p.cwd.as_deref()), p),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_dsm" => match parse_params::<CwdParams>(args) {
             Ok(p) => run_dsm_tool(&cwd_path(p.cwd.as_deref())),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_timings" => match parse_params::<TimingsParams>(args) {
             Ok(p) => run_timings_tool(&cwd_path(p.cwd.as_deref()), p),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_rules" => match parse_params::<RulesParams>(args) {
             Ok(p) => run_rules_tool(p, packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_init" => match parse_params::<InitParams>(args) {
             Ok(p) => run_init_tool(&cwd_path(p.cwd.as_deref()), p, packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_hooks_install" => match parse_params::<HooksInstallParams>(args) {
             Ok(p) => run_hooks_install_tool(&cwd_path(p.cwd.as_deref()), p),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         "unsloppy_batch_script" => match parse_params::<BatchScriptParams>(args) {
             Ok(p) => run_batch_script_tool(&cwd_path(p.cwd.as_deref()), p, packs),
-            Err(msg) => err_result(msg),
+            Err(err) => param_err_result(&err),
         },
         other => ToolCallResult {
             text: format!("Unknown MCP tool '{other}'. Call `tools/list` to inspect valid tools."),
@@ -132,12 +132,15 @@ pub(crate) fn cwd_path(raw: Option<&str>) -> PathBuf {
 
 fn parse_params<T: DeserializeOwned + Default>(
     args: Option<&Map<String, Value>>,
-) -> Result<T, String> {
+) -> Result<T, serde_json::Error> {
     let Some(map) = args else {
         return Ok(T::default());
     };
     serde_json::from_value(Value::Object(map.clone()))
-        .map_err(|err| format!("Invalid MCP tool parameters: {err}"))
+}
+
+fn param_err_result(err: &serde_json::Error) -> ToolCallResult {
+    err_result(format!("Invalid MCP tool parameters: {err}"))
 }
 
 pub(crate) fn run_doctor_tool(root: &Path, packs: &[&dyn LanguagePack]) -> ToolCallResult {

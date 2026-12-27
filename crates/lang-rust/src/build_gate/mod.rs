@@ -351,9 +351,9 @@ fn run_fmt_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
 }
 
 /// Detects whether `mbx` (`mr-boxington`) can accelerate Rust build-gate steps
-/// without conflicting with an explicit `RUSTC_WRAPPER`, `UNSLOPPY_DISABLE_MBX`, or legacy `DESLOP_DISABLE_MBX`.
+/// without conflicting with an explicit `RUSTC_WRAPPER` or `UNSLOPPY_DISABLE_MBX`.
 fn cargo_driver(root: &Path) -> &'static str {
-    if unsloppy_schema::config::env_flag_with_legacy("DISABLE_MBX") {
+    if unsloppy_schema::config::env_flag("DISABLE_MBX") {
         return "cargo";
     }
     if std::env::var_os("RUSTC_WRAPPER").is_some_and(|v| !v.is_empty()) {

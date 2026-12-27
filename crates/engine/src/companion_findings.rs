@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::Value;
-use unsloppy_schema::config::env_flag_with_legacy;
+use unsloppy_schema::config::env_flag;
 use unsloppy_schema::types::{Finding, Lang, Layer, RepoConfig, Severity};
 use unsloppy_sys::{binary_exists_on_path, run_command_bounded};
 
@@ -46,7 +46,7 @@ pub(crate) fn collect_companion_findings(
     disabled_rules: &BTreeSet<&str>,
     fingerprints: &CompanionFingerprints,
 ) -> Vec<Finding> {
-    if env_flag_with_legacy("SKIP_EXTERNAL_FINDINGS") {
+    if env_flag("SKIP_EXTERNAL_FINDINGS") {
         return Vec::new();
     }
 

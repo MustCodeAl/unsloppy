@@ -37,10 +37,12 @@ unsloppy-lang-ts.workspace = true
 unsloppy-lang-wire.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 usage-ide-completions.workspace = true
 usage-rs.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 usage_lib = { package = "usage-lib", version = "7.7", default-features = false, features = ["markdown", "manpage"] }
 usage-rs = { version = "7.7", features = ["test", "completions", "config"] }
 

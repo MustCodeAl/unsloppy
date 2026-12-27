@@ -57,15 +57,13 @@ pub fn run_command_bounded_env(
     run_command_inner(program, args, envs, &[], cwd, timeout_ms)
 }
 
-fn run_command_inner(
+fn build_command(
     program: &str,
     args: &[&str],
     envs: &[(&str, &str)],
     remove_envs: &[&str],
     cwd: &Path,
-    timeout_ms: u64,
-) -> Result<CommandOutput, String> {
-    let start = Instant::now();
+) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(cwd)
@@ -78,61 +76,100 @@ fn run_command_inner(
     for &(k, v) in envs {
         cmd.env(k, v);
     }
+    cmd
+}
+
+fn spawn_pipe_drainer<R: Read + Send + 'static>(
+    pipe: Option<R>,
+) -> (
+    Arc<Mutex<Vec<u8>>>,
+    mpsc::Receiver<()>,
+    std::thread::JoinHandle<()>,
+) {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = mpsc::sync_channel(1);
+    let shared = Arc::clone(&buf);
+    let handle = std::thread::spawn(move || {
+        read_pipe_bounded(pipe, &shared);
+        if tx.send(()).is_err() {
+            // Receiver was already dropped after parent timed out and detached the pipe reader.
+        }
+    });
+    (buf, rx, handle)
+}
+
+#[derive(Clone, Copy)]
+enum ChildOutcome {
+    Exited(Option<i32>),
+    TimedOut,
+}
+
+fn wait_child_bounded(
+    child: &mut std::process::Child,
+    program: &str,
+    timeout_ms: u64,
+) -> Result<ChildOutcome, String> {
+    let deadline = Duration::from_millis(timeout_ms);
+    match child.wait_timeout(deadline) {
+        Ok(Some(st)) => Ok(ChildOutcome::Exited(st.code())),
+        Ok(None) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Ok(ChildOutcome::TimedOut)
+        }
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(format!("Failed while waiting for '{program}': {err}."))
+        }
+    }
+}
+
+fn drain_pipe_reader(
+    rx: &mpsc::Receiver<()>,
+    handle: std::thread::JoinHandle<()>,
+    outcome: ChildOutcome,
+) {
+    match outcome {
+        ChildOutcome::TimedOut => {
+            let _ = rx.recv_timeout(Duration::from_millis(500));
+        }
+        ChildOutcome::Exited(_) => {
+            let _ = rx.recv();
+            let _ = handle.join();
+        }
+    }
+}
+
+fn run_command_inner(
+    program: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    remove_envs: &[&str],
+    cwd: &Path,
+    timeout_ms: u64,
+) -> Result<CommandOutput, String> {
+    let start = Instant::now();
+    let mut cmd = build_command(program, args, envs, remove_envs, cwd);
     let mut child = cmd.spawn().map_err(|err| {
         format!(
             "Could not start '{program}': {err}. Check that '{program}' is installed and available on PATH."
         )
     })?;
 
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-    let stdout_buf = Arc::new(Mutex::new(Vec::new()));
-    let stderr_buf = Arc::new(Mutex::new(Vec::new()));
-    let (stdout_tx, stdout_rx) = mpsc::sync_channel(1);
-    let (stderr_tx, stderr_rx) = mpsc::sync_channel(1);
+    let (stdout_buf, stdout_rx, stdout_handle) = spawn_pipe_drainer(child.stdout.take());
+    let (stderr_buf, stderr_rx, stderr_handle) = spawn_pipe_drainer(child.stderr.take());
+    let outcome = wait_child_bounded(&mut child, program, timeout_ms)?;
 
-    let stdout_shared = Arc::clone(&stdout_buf);
-    let stdout_handle = std::thread::spawn(move || {
-        read_pipe_bounded(stdout_pipe, &stdout_shared);
-        if stdout_tx.send(()).is_err() {
-            // Receiver was already dropped after parent timed out and detached the pipe reader.
-        }
-    });
-    let stderr_shared = Arc::clone(&stderr_buf);
-    let stderr_handle = std::thread::spawn(move || {
-        read_pipe_bounded(stderr_pipe, &stderr_shared);
-        if stderr_tx.send(()).is_err() {
-            // Receiver was already dropped after parent timed out and detached the pipe reader.
-        }
-    });
+    drain_pipe_reader(&stdout_rx, stdout_handle, outcome);
+    drain_pipe_reader(&stderr_rx, stderr_handle, outcome);
 
-    let deadline = Duration::from_millis(timeout_ms);
-    let (status, timed_out) = match child.wait_timeout(deadline) {
-        Ok(Some(st)) => (Some(st), false),
-        Ok(None) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            (None, true)
-        }
-        Err(err) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("Failed while waiting for '{program}': {err}."));
-        }
+    let (exit_code, timed_out) = match outcome {
+        ChildOutcome::Exited(code) => (code, false),
+        ChildOutcome::TimedOut => (None, true),
     };
-
-    if timed_out {
-        let _ = stdout_rx.recv_timeout(Duration::from_millis(500));
-        let _ = stderr_rx.recv_timeout(Duration::from_millis(500));
-    } else {
-        let _ = stdout_rx.recv();
-        let _ = stderr_rx.recv();
-        let _ = stdout_handle.join();
-        let _ = stderr_handle.join();
-    }
-
     Ok(CommandOutput {
-        exit_code: status.and_then(|s| s.code()),
+        exit_code,
         timed_out,
         stdout: take_pipe_string(&stdout_buf),
         stderr: take_pipe_string(&stderr_buf),

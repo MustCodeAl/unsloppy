@@ -23,10 +23,10 @@ case "$MODE" in
     printf '{}\n'
     ;;
   stop|Stop)
-    if unsloppy check --changed --strict >/dev/null 2>&1; then
+    if unsloppy check --changed --strict --format agent --verbose >/dev/null 2>&1; then
       printf '{}\n'
     else
-      printf '{"decision":"continue","reason":"unsloppy check --changed --strict reported findings. Run unsloppy check --changed --strict (or unsloppy_check) and fix errors before finishing."}\n'
+      printf '{"decision":"continue","reason":"unsloppy check --changed --strict --format agent --verbose reported findings. Run unsloppy check --changed --strict --format agent --verbose (or unsloppy_check) and fix errors before finishing."}\n'
     fi
     ;;
   *)

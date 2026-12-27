@@ -1,11 +1,6 @@
 //! Integration tests for `unsloppy-store` covering async Turso SQL persistence,
 //! filtering, pruning, schema validation, concurrent companion upserts, and sync/async bridging.
 
-#![expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration tests combine `?` error propagation with standard assert macros"
-)]
-
 use std::collections::BTreeMap;
 use std::error::Error;
 
@@ -78,6 +73,10 @@ fn sample_receipt(summary: AuditSummary) -> VerificationReceipt {
     }
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test]
 async fn memory_schema_check_run_and_finding_filters_roundtrip() -> TestResult {
     let store = UnsloppyStore::open_memory().await?;
@@ -177,6 +176,10 @@ async fn memory_schema_check_run_and_finding_filters_roundtrip() -> TestResult {
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test]
 async fn gate_receipt_roundtrip_preserves_latest_check_findings() -> TestResult {
     let store = UnsloppyStore::open_memory().await?;
@@ -224,6 +227,10 @@ async fn gate_receipt_roundtrip_preserves_latest_check_findings() -> TestResult 
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn companion_cache_concurrent_upserts_preserve_distinct_tools() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -278,6 +285,10 @@ async fn companion_cache_concurrent_upserts_preserve_distinct_tools() -> TestRes
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test]
 async fn run_pruning_keeps_latest_fifty_runs_only() -> TestResult {
     let store = UnsloppyStore::open_memory().await?;
@@ -308,6 +319,10 @@ async fn run_pruning_keeps_latest_fifty_runs_only() -> TestResult {
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test]
 async fn schema_mismatch_rejects_foreign_or_future_databases() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -354,6 +369,10 @@ async fn schema_mismatch_rejects_foreign_or_future_databases() -> TestResult {
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[test]
 fn repo_db_path_stays_outside_repository_and_is_deterministic() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -369,6 +388,10 @@ fn repo_db_path_stays_outside_repository_and_is_deterministic() -> TestResult {
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[test]
 fn sync_store_roundtrips_in_plain_sync_thread() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -412,6 +435,10 @@ fn sync_store_roundtrips_in_plain_sync_thread() -> TestResult {
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test]
 async fn sync_store_works_inside_current_thread_tokio_and_spawn_blocking() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -436,6 +463,10 @@ async fn sync_store_works_inside_current_thread_tokio_and_spawn_blocking() -> Te
     Ok(())
 }
 
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sync_store_works_inside_multi_thread_tokio_and_spawn_blocking() -> TestResult {
     let dir = tempfile::tempdir()?;

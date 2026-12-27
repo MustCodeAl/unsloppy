@@ -25,7 +25,7 @@
 
 `unsloppy inspect --diff {{base.json}} {{head.json}}`
 
-- Prove all 129 native rules and receipt probes catch planted defects:
+- Prove all 133 native rules and receipt probes catch planted defects:
 
 `unsloppy selftest`
 

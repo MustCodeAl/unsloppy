@@ -1,9 +1,11 @@
 //! Schema definition, initialization, repository DB path resolution, and typed row decoders.
 
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use turso::{Connection, Row, Value};
+use unsloppy_schema::config::env_flag;
 use unsloppy_schema::hash::fnv1a_64_hex;
 use unsloppy_schema::types::{Lang, Layer, Severity};
 
@@ -69,7 +71,14 @@ CREATE TABLE IF NOT EXISTS companion_cache (
 /// `<base>/unsloppy/store/<fnv1a_64_hex(canonical_root)>.db`.
 #[must_use]
 pub fn repo_db_path(root: &Path) -> PathBuf {
-    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let canonical = match std::fs::canonicalize(root) {
+        Ok(path) => path,
+        Err(err) if err.kind() == ErrorKind::NotFound => root.to_path_buf(),
+        Err(err) => {
+            debug_store_io(root, &err);
+            root.to_path_buf()
+        }
+    };
     let repo_key = fnv1a_64_hex(canonical.to_string_lossy().as_bytes());
     let base = std::env::var_os("XDG_CACHE_HOME")
         .filter(|v| !v.is_empty())
@@ -129,8 +138,9 @@ fn validate_meta_values(found: &str, stored: &str) -> Result<(), StoreError> {
     }
     let version = stored
         .parse::<i64>()
-        .map_err(|err| StoreError::SchemaMismatch {
-            details: format!("unreadable schema version '{stored}': {err}"),
+        .map_err(|source| StoreError::InvalidSchemaVersion {
+            stored: stored.to_owned(),
+            source,
         })?;
     if version > SCHEMA_VERSION {
         return Err(StoreError::SchemaMismatch {
@@ -196,25 +206,31 @@ pub(crate) fn col_i64(row: &Row, idx: usize) -> Result<i64, StoreError> {
 
 pub(crate) fn col_usize(row: &Row, idx: usize) -> Result<usize, StoreError> {
     let raw = col_i64(row, idx)?;
-    usize::try_from(raw).map_err(|_| StoreError::CorruptRow {
+    usize::try_from(raw).map_err(|source| StoreError::IntRange {
         column: idx,
-        details: format!("integer {raw} out of range for usize"),
+        value: raw,
+        target_type: "usize",
+        source,
     })
 }
 
 pub(crate) fn col_u32(row: &Row, idx: usize) -> Result<u32, StoreError> {
     let raw = col_i64(row, idx)?;
-    u32::try_from(raw).map_err(|_| StoreError::CorruptRow {
+    u32::try_from(raw).map_err(|source| StoreError::IntRange {
         column: idx,
-        details: format!("integer {raw} out of range for u32"),
+        value: raw,
+        target_type: "u32",
+        source,
     })
 }
 
 pub(crate) fn col_u64(row: &Row, idx: usize) -> Result<u64, StoreError> {
     let raw = col_i64(row, idx)?;
-    u64::try_from(raw).map_err(|_| StoreError::CorruptRow {
+    u64::try_from(raw).map_err(|source| StoreError::IntRange {
         column: idx,
-        details: format!("integer {raw} out of range for u64"),
+        value: raw,
+        target_type: "u64",
+        source,
     })
 }
 
@@ -271,5 +287,23 @@ fn unexpected_value(column: usize, expected: &str, found: &Value) -> StoreError 
     StoreError::CorruptRow {
         column,
         details: format!("expected {expected}, found {observed}"),
+    }
+}
+
+fn debug_store_io(path: &Path, err: &std::io::Error) {
+    if env_flag("DEBUG_STORE") {
+        let mut stderr = std::io::stderr().lock();
+        if stderr
+            .write_all(
+                format!(
+                    "unsloppy-store: canonicalize('{}') failed ({err}); falling back to input path\n",
+                    path.display()
+                )
+                .as_bytes(),
+            )
+            .is_err()
+        {
+            // Ignore secondary stderr write errors while logging optional diagnostics.
+        }
     }
 }

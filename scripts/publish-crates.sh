@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Topological crates.io packaging and release helper for the 14 unsloppy crates.
+# Topological crates.io packaging and release helper for the 15 unsloppy crates.
 # Safe by default: `--check` verifies tarball manifests without publishing anything.
 # Pass `--execute` ONLY when intentionally publishing to crates.io.
 set -eu
@@ -12,6 +12,7 @@ unsloppy-schema
 unsloppy-sys
 unsloppy-policy
 unsloppy-report
+unsloppy-store
 unsloppy-scan
 unsloppy-engine
 unsloppy-lang-rust
@@ -35,17 +36,17 @@ case "$MODE" in
     cargo package -p unsloppy-schema --allow-dirty
     echo "--- Full build verification on leaf crate: unsloppy-sys ---"
     cargo package -p unsloppy-sys --allow-dirty
-    echo "All 14 crates packaged cleanly (dry-run only; nothing published)."
+    echo "All 15 crates packaged cleanly (dry-run only; nothing published)."
     ;;
   --execute)
-    echo "=== Publishing 14 unsloppy crates to crates.io in topological order ==="
+    echo "=== Publishing 15 unsloppy crates to crates.io in topological order ==="
     for crate in $CRATES; do
       echo "--- Publishing $crate ---"
       cargo publish -p "$crate"
       echo "Waiting 20s for crates.io index propagation..."
       sleep 20
     done
-    echo "All 14 crates published to crates.io."
+    echo "All 15 crates published to crates.io."
     ;;
   *)
     echo "Usage: $0 [--check|--execute]" >&2

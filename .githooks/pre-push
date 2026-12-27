@@ -1,4 +1,7 @@
 #!/bin/sh
 # Full post-build gate; refuses to push unless the receipt is CLEAN (UNTAINTED).
 set -eu
-exec cargo run -q --bin deslop -- gate --phase post-build --strict --require-untainted
+if command -v unsloppy >/dev/null 2>&1; then
+  exec unsloppy gate --phase post-build --strict --require-untainted
+fi
+exec cargo run -q --bin unsloppy -- gate --phase post-build --strict --require-untainted

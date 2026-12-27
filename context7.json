@@ -1,10 +1,12 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "unsloppy",
-  "description": "Lean Rust engineering harness, programmatic Rust library API (crates/unsloppy), and rmcp 3.17 MCP server (15 tools, 6 prompts, 46 clients) enforcing 129 deterministic D0 rules (Core, Twelve-Factor, UI/WCAG, 62 Rust/BeautifulRust, Go, TypeScript, Wire) plus cached deslop-please, cargo-deslopfy, anti-slop, and tokensave companions.",
+  "description": "unsloppy v0.9.0: deterministic multi-language verification harness, 15-crate lower-triangular Rust workspace (crates/unsloppy facade, embedded Turso SQL store in crates/store, rmcp 3.17 stdio MCP server with 15 tools and 6 guided prompts across 46 AI clients), enforcing 133 native D0 static rules (18 CORE_*, 16 UI_* WCAG/CSS/HTML, 66 RUST_* including BeautifulRust and Rust API Guidelines, 18 GO_*, 11 TS_*, 4 WIRE_*) plus Turso-cached companions (deslop-please v0.3.0+, cargo-deslopfy v0.5.0+, cargo-audit, cargo-outdated, cargo-nextest, tokensave, and anti-slop).",
+  "branch": "main",
   "folders": [
     "docs",
-    "ai"
+    "ai",
+    "crates/unsloppy"
   ],
   "excludeFolders": [
     "target",
@@ -18,25 +20,37 @@
     ".agents",
     "skills",
     "agents",
-    "crates"
+    "rules",
+    "ui",
+    "completions",
+    "contrib",
+    "man",
+    "scripts",
+    "crates/harnesses/assets"
   ],
   "excludeFiles": [
     "Cargo.lock",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md",
+    "deslopfy-baseline.toml"
   ],
   "rules": [
-    "Run `unsloppy check --changed --strict --agent --verbose` (or MCP `unsloppy_check`, which defaults to `format: \"agent\"` and `verbosity: \"verbose\"`) after edits for sub-second D0 static verification (129 native rules plus cached deslop-please v0.3.0+, cargo-deslopfy v0.5.0+, tokensave, and anti-slop findings) before invoking compilers.",
-    "Use `unsloppy rules` / `unsloppy rules show <RULE_ID>` or see `docs/rules-catalog.mdx` for all 129 native D0 rules (`CORE_*` 18, `UI_*` 16, `RUST_*` 62, `GO_*` 18, `TS_*` 11, `WIRE_*` 4), ingested companion rules, `[[custom_rules]]`, scoped `[[exceptions]]`, `// unsloppy:allow-file`, and human-only waivers.",
-    "Filter and shape check output with `--format agent|human|json|jsonl|md|tsv|compact|sarif|github` (shorthand `--agent`, `--json`, etc.), `--group-by`, `--fields`, `--sections`, and `-q`/`-v` (deduplicated box-framed rule cards; see `docs/output-and-filtering.mdx`).",
-    "Set `UNSLOPPY_NO_CACHE=1` only when you need to bypass the content-addressed companion cache at `.unsloppy/cache/companions-v1.json`.",
-    "Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` before completing work and diff PRs with `unsloppy inspect --diff`; never hide or misrepresent DEGRADED or TAINTED verdicts (see `docs/receipts-and-gates.mdx`).",
-    "Waivers (`unsloppy waive`) are strictly human-only CLI governance and are intentionally blocked in the MCP server.",
-    "Use `unsloppy plan --script python|node|shell|prompt` or MCP `unsloppy_batch_script` to generate wave-ordered, atomic batch-fix scripts with dry-run unified diff previews and safe mechanical auto-transforms.",
-    "Use `unsloppy mcp install --provider <claude|codex|cursor|antigravity|all>` (powered by mcp-dock-lib-rs across 46 AI clients; pass `--dry-run` to preview) to register the 15-tool / 6-prompt stdio MCP server where `unsloppy_check` defaults to `agent` + `verbose` with `duration_ms` and `next_actions` (see `docs/mcp-server.mdx`).",
-    "Install, upgrade, or uninstall cleanly via `mise`, `install.sh`, or system `rustc` (`unsloppy install|upgrade|uninstall`) and verify environment health with `unsloppy doctor` (see `docs/install-and-lifecycle.mdx`).",
-    "Inspect 6-layer configuration precedence (`defaults < global < mise < project < local < env`) via `unsloppy config` and `unsloppy.toml` / `mise.toml` (see `docs/configuration.mdx`).",
-    "For programmatic Rust integration without spawning subprocesses, depend on the `unsloppy` crate (`crates/unsloppy`, see `docs/library-api.mdx`).",
-    "Run `unsloppy ai sync --check` in CI to verify zero drift between canonical `ai/` sources and generated plugin/Antigravity manifests.",
-    "Respect the lower-triangular 14-crate `crate_order` enforced by `unsloppy dsm` and `CORE_BOUNDARY_DAG`."
+    "Run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`, which defaults to `format: \"agent\"` and `verbosity: \"verbose\"`) after edits for sub-second D0 static verification across all 133 native rules plus Turso-cached companion findings (`deslop-please >= 0.3.0`, `cargo-deslopfy >= 0.5.0`, `tokensave`, `anti-slop`) before invoking compilers.",
+    "Use `unsloppy rules` / `unsloppy rules show <RULE_ID>` or see `docs/rules-catalog.mdx` for all 133 native D0 rules (`CORE_*` 18, `UI_*` 16, `RUST_*` 66, `GO_*` 18, `TS_*` 11, `WIRE_*` 4), ingested companion rules, `[[custom_rules]]`, scoped `[[exceptions]]`, `// unsloppy:allow-file`, and human-only CLI waivers.",
+    "Shape check output with `--format agent|human|json|jsonl|md|tsv|compact|sarif|github` (shorthand `--agent`, `--json`, etc.), `--group-by`, `--fields`, `--sections`, and `-q`/`-v` (deduplicated box-framed rule cards; see `docs/output-and-filtering.mdx`).",
+    "Verification runs, indexed findings, and concurrent companion caches live in an embedded Turso SQL database under `$XDG_CACHE_HOME/unsloppy/store/<repo-hash>.db` (never dirtying git trees); set `UNSLOPPY_NO_CACHE=1` only to force a cold companion rescan.",
+    "Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` before completing work and compare PR branches with `unsloppy inspect --diff`; never hide or misrepresent DEGRADED or TAINTED verdicts (see `docs/receipts-and-gates.mdx`).",
+    "Waivers (`unsloppy waive`) are strictly human-only CLI governance and are intentionally refused by the MCP server.",
+    "Use `unsloppy plan --script python|node|shell|prompt` (with optional `--shard N/M` for parallel disjoint worker waves) or MCP `unsloppy_batch_script` to generate wave-ordered, snippet-verified atomic batch-fix scripts.",
+    "Register the 15-tool / 6-prompt rmcp 3.17 stdio MCP server across 46 AI clients via `unsloppy mcp install --provider <claude|codex|cursor|antigravity|all>` (powered by `mcp-dock-lib-rs`; pass `--dry-run` to preview; see `docs/mcp-server.mdx`).",
+    "Install, upgrade, or remove the CLI via `mise`, `scripts/install.sh`, or Cargo (`unsloppy install|upgrade|uninstall`) and probe local toolchains including `cargo-nextest`, `cargo-audit`, `cargo-outdated`, `cargo-careful`, and `mbx` via `unsloppy doctor` (see `docs/install-and-lifecycle.mdx`).",
+    "Inspect 6-layer configuration precedence (`defaults < global < mise < project < local < env`) via `unsloppy config` and `unsloppy.toml` / `mise.toml` using `UNSLOPPY_*` environment variables (see `docs/configuration.mdx`).",
+    "For programmatic Rust integration without spawning subprocesses, depend on the `unsloppy` crate (`crates/unsloppy`, `Unsloppy::new`, `CheckRequest`, `GateRequest`, `CheckOutcome`, `UnsloppyError`; see `docs/library-api.mdx`).",
+    "Run `unsloppy ai sync --check` in CI to verify zero drift between canonical `ai/` sources and generated Antigravity, Claude Code, Codex, and Cursor plugin manifests (see `docs/antigravity.mdx`).",
+    "Respect the lower-triangular 15-crate `crate_order` (`unsloppy-schema` through `unsloppy-cli`) enforced by `unsloppy dsm` and `CORE_BOUNDARY_DAG` (see `docs/architecture.mdx`)."
+  ],
+  "previousVersions": [
+    { "tag": "v0.9.0" },
+    { "tag": "v0.8.0" }
   ]
 }

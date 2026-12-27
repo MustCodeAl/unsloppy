@@ -57,6 +57,18 @@ pub enum McpServerError {
     TokioInit(#[source] std::io::Error),
 }
 
+#[derive(Debug, thiserror::Error)]
+enum McpWorkerError {
+    #[error("MCP tool worker panicked: {0}")]
+    Join(#[from] tokio::task::JoinError),
+}
+
+impl From<McpWorkerError> for ErrorData {
+    fn from(err: McpWorkerError) -> Self {
+        Self::internal_error(err.to_string(), None)
+    }
+}
+
 /// `rmcp` [`ServerHandler`] exposing all 15 `unsloppy_*` tools (plus refused `unsloppy_waive`) and 6 guided prompts.
 #[derive(Clone)]
 pub struct UnsloppyMcpServer {
@@ -112,12 +124,10 @@ impl UnsloppyMcpServer {
     {
         let packs = Arc::clone(&self.packs);
         let cli_helps = Arc::clone(&self.cli_helps);
-        tokio::task::spawn_blocking(move || work(&packs, &cli_helps))
+        let result = tokio::task::spawn_blocking(move || work(&packs, &cli_helps))
             .await
-            .map(ToolCallResult::into_call_tool_result)
-            .map_err(|err| {
-                ErrorData::internal_error(format!("MCP tool worker panicked: {err}"), None)
-            })
+            .map_err(McpWorkerError::from)?;
+        Ok(result.into_call_tool_result())
     }
 }
 

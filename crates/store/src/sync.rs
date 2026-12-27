@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use tokio::runtime::{Handle, Runtime, RuntimeFlavor};
 use unsloppy_schema::types::{AuditSummary, Finding, VerificationReceipt};
 
 use crate::{StoreError, StoredRun, UnsloppyStore};
 
-static SHARED_RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
+static SHARED_RUNTIME: OnceLock<Result<Runtime, Arc<std::io::Error>>> = OnceLock::new();
 
 fn shared_runtime() -> Result<&'static Runtime, StoreError> {
     let entry = SHARED_RUNTIME.get_or_init(|| {
@@ -20,12 +20,12 @@ fn shared_runtime() -> Result<&'static Runtime, StoreError> {
             .thread_name("unsloppy-store")
             .enable_all()
             .build()
-            .map_err(|err| err.to_string())
+            .map_err(Arc::new)
     });
     match entry {
         Ok(rt) => Ok(rt),
-        Err(details) => Err(StoreError::RuntimeInit {
-            details: details.clone(),
+        Err(source) => Err(StoreError::RuntimeInit {
+            source: Arc::clone(source),
         }),
     }
 }
@@ -41,12 +41,13 @@ where
             tokio::task::block_in_place(|| handle.block_on(future))
         }
         Ok(_) => std::thread::scope(|scope| {
-            scope
+            match scope
                 .spawn(move || shared_runtime()?.block_on(future))
                 .join()
-                .map_err(|_| StoreError::RuntimeInit {
-                    details: "sync store bridge thread panicked".to_owned(),
-                })?
+            {
+                Ok(res) => res,
+                Err(_panic_payload) => Err(StoreError::BridgePanicked),
+            }
         }),
     }
 }

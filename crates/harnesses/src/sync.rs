@@ -228,7 +228,7 @@ fn render_antigravity_manifest() -> String {
     m.insert(
         "suggestedPrompts".to_string(),
         json!([
-            "Run unsloppy doctor and unsloppy check --changed --strict on this workspace",
+            "Run unsloppy doctor and unsloppy check --changed --strict --format agent --verbose on this workspace",
             "Audit crate dependencies and module layering with unsloppy dsm and unsloppy deps",
             "Generate .unsloppy/crate-context.md and run the post-build verification gate"
         ]),
@@ -254,7 +254,7 @@ fn render_antigravity_manifest() -> String {
 
 fn render_antigravity_plugin_hooks() -> String {
     let root = json!({
-        "deslop-guard": {
+        "unsloppy-guard": {
             "enabled": true,
             "SessionStart": [
                 {
@@ -404,10 +404,10 @@ case "$MODE" in
     printf '{}\n'
     ;;
   stop|Stop)
-    if unsloppy check --changed --strict >/dev/null 2>&1; then
+    if unsloppy check --changed --strict --format agent --verbose >/dev/null 2>&1; then
       printf '{}\n'
     else
-      printf '{"decision":"continue","reason":"unsloppy check --changed --strict reported findings. Run unsloppy check --changed --strict (or unsloppy_check) and fix errors before finishing."}\n'
+      printf '{"decision":"continue","reason":"unsloppy check --changed --strict --format agent --verbose reported findings. Run unsloppy check --changed --strict --format agent --verbose (or unsloppy_check) and fix errors before finishing."}\n'
     fi
     ;;
   *)
@@ -420,7 +420,7 @@ const ANTIGRAVITY_PLUGIN_AGENTS_RULE: &str = "\
 # `unsloppy` Engineering & Swarm Guardrails
 
 1. **Explore via `tokensave` when available**: Before scanning large directories with repeated reads, prefer `tokensave_context`, `tokensave_search`, `tokensave_callers`, and `tokensave_impact` over MCP to keep context tight.
-2. **Verify after every edit**: Run `unsloppy check --changed --strict` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
+2. **Verify after every edit**: Run `unsloppy check --changed --strict --format agent --verbose` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
 3. **Require honest build receipts**: Before concluding a task, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` (or `unsloppy_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
 4. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
 5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, or delegate to `unsloppy-auditor`). Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once in the orchestrator after worker edits land.
@@ -438,7 +438,7 @@ description: Enforce unsloppy Rust soundness, API ergonomics, workspace layering
 # Rust Guardrails (`unsloppy`)
 
 - Read `.unsloppy/crate-context.md` (or run `unsloppy ai crate-context --write`) before adding dependencies or editing crate boundaries so you match the repo's exact edition, MSRV, enabled features, and `crate_order`.
-- Avoid `unwrap()`, `expect()`, `panic!()`, `todo!()`, `process::exit` in libraries, and ad-hoc `#[allow(...)]` in production Rust code; propagate typed errors instead.
+- Follow BeautifulRust rules (`66` native `RUST_*` checks): zero `unwrap()`/`expect()`/`panic!()`/`todo!()`/`unsafe` in library code, semantic enums over raw `bool` params, preserved error sources (`thiserror`, never `Result<_, String>` or `Box<dyn Error>` in libs), `Debug` on public types (redacted for secrets), `#[expect(lint, reason = \"...\")]` over `#[allow]`, no blocking I/O in `async fn` or `Drop`.
 - Keep production Rust source files cohesive (`<= 500` lines) and respect lower-triangular crate dependencies (`unsloppy dsm`).
 - Prefer `mbx` (`mr-boxington`) in multi-worktree/swarm Rust sessions to avoid Cargo target lock contention.
 ";
@@ -452,9 +452,9 @@ description: Enforce unsloppy Go and TypeScript error handling, typing, and fast
 
 # Go & TypeScript Guardrails (`unsloppy`)
 
-- In Go, handle returned errors explicitly, avoid empty `catch`/discarded errors, and verify architecture boundaries with `unsloppy check --lang go --strict`.
-- In TypeScript/JavaScript, avoid `any`, debug `console.log` noise, and silent catch blocks; verify with `unsloppy check --lang ts --strict`.
-- After cross-language API or schema edits, run `unsloppy check --lang wire --strict`.
+- In Go, handle returned errors explicitly, avoid empty `catch`/discarded errors, and verify architecture boundaries with `unsloppy check --lang go --strict --format agent --verbose`.
+- In TypeScript/JavaScript, avoid `any`, debug `console.log` noise, and silent catch blocks; verify with `unsloppy check --lang ts --strict --format agent --verbose`.
+- After cross-language API or schema edits, run `unsloppy check --lang wire --strict --format agent --verbose`.
 ";
 
 const ANTIGRAVITY_GUARDRAILS_RULE: &str = "\
@@ -466,7 +466,7 @@ description: \"Enforce unsloppy verification honesty, fast static checks, swarm/
 # `unsloppy` Engineering & Swarm Guardrails
 
 1. **Explore via `tokensave` when available**: Before scanning directories with repeated grep/glob/file reads, prefer `tokensave_context`, `tokensave_search`, `tokensave_callers`, and `tokensave_impact` over MCP to keep context tight and accurate.
-2. **Verify after every edit**: Run `unsloppy check --changed --strict` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
+2. **Verify after every edit**: Run `unsloppy check --changed --strict --format agent --verbose` (or call the `unsloppy_check` MCP tool) before claiming code is clean.
 3. **Require honest build receipts**: Before concluding a task, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` (or `unsloppy_gate` MCP). Never hide or misrepresent `DEGRADED` or `TAINTED` verdicts.
 4. **Subagent, swarm & workflow coordination**: Parallel subagents and swarm workers should use read-only MCP checks (`unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`) or delegate to `unsloppy-auditor`; run the final `unsloppy gate --receipt` once in the orchestrator after edits merge.
 5. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.

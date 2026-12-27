@@ -21,6 +21,14 @@ fn ensure_not_symlink(path: &Path, role: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn persist_temp_file(parent: &Path, target: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut tmp = NamedTempFile::new_in(parent)?;
+    tmp.write_all(contents)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(target).map_err(|err| err.error)?;
+    Ok(())
+}
+
 /// Atomically writes `contents` to `target`, refusing symlinks on `target` or its parent directory.
 ///
 /// # Errors
@@ -30,11 +38,25 @@ pub fn atomic_write(target: &Path, contents: &[u8]) -> io::Result<()> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
     ensure_not_symlink(parent, "directory")?;
-    let mut tmp = NamedTempFile::new_in(parent)?;
-    tmp.write_all(contents)?;
-    tmp.as_file().sync_all()?;
-    tmp.persist(target).map_err(|err| err.error)?;
-    Ok(())
+    persist_temp_file(parent, target, contents)
+}
+
+const fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+fn push_sanitized_char(out: &mut String, ch: char) {
+    if is_bidi_control(ch) {
+        return;
+    }
+    if ch.is_control() && ch != '\t' {
+        out.push(' ');
+    } else {
+        out.push(ch);
+    }
 }
 
 /// Strips ANSI CSI/OSC/DCS escape sequences (via `anstream`) and Unicode bidirectional control characters from untrusted text.
@@ -43,20 +65,27 @@ pub fn sanitize_terminal_text(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for chunk in anstream::adapter::strip_str(raw) {
         for ch in chunk.chars() {
-            if matches!(
-                ch,
-                '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            ) {
-                continue;
-            }
-            if ch.is_control() && ch != '\t' {
-                out.push(' ');
-            } else {
-                out.push(ch);
-            }
+            push_sanitized_char(&mut out, ch);
         }
     }
     out
+}
+
+fn push_rel_component(out: &mut String, comp: std::path::Component<'_>) -> Option<()> {
+    match comp {
+        std::path::Component::Normal(seg) => {
+            let part = seg.to_str()?;
+            if !out.is_empty() {
+                out.push('/');
+            }
+            out.push_str(part);
+            Some(())
+        }
+        std::path::Component::CurDir => Some(()),
+        std::path::Component::ParentDir
+        | std::path::Component::RootDir
+        | std::path::Component::Prefix(_) => None,
+    }
 }
 
 /// Converts `path` under `root` to a normalized POSIX relative path, rejecting `..` traversals.
@@ -65,19 +94,7 @@ pub fn normalize_rel_path(root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok().unwrap_or(path);
     let mut out = String::with_capacity(rel.as_os_str().len());
     for comp in rel.components() {
-        match comp {
-            std::path::Component::Normal(seg) => {
-                let part = seg.to_str()?;
-                if !out.is_empty() {
-                    out.push('/');
-                }
-                out.push_str(part);
-            }
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir
-            | std::path::Component::RootDir
-            | std::path::Component::Prefix(_) => return None,
-        }
+        push_rel_component(&mut out, comp)?;
     }
     if out.is_empty() {
         Some(".".to_string())

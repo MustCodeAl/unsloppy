@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use crate::config_error::ConfigError;
 use crate::types::{CustomRule, Lang, Severity};
 
 #[derive(Debug, Default, Deserialize)]
@@ -20,7 +21,7 @@ pub(crate) struct RawCustomRule {
     fix: String,
 }
 
-pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRule>, String> {
+pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRule>, ConfigError> {
     let mut out = Vec::with_capacity(raw.len());
     for item in raw {
         let id = item.id.trim();
@@ -29,9 +30,9 @@ pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRu
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
         if !valid_id {
-            return Err(format!(
+            return Err(ConfigError::Validation(format!(
                 "Invalid unsloppy.toml custom_rules.id '{id}': must be >= 4 uppercase ASCII letters/digits/underscores (e.g. PROJ_NO_RAW_SQL)."
-            ));
+            )));
         }
         let mut forbid_patterns = Vec::new();
         if !item.forbid.is_empty() {
@@ -39,18 +40,18 @@ pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRu
         }
         for pat in item.forbid_any {
             if pat.is_empty() {
-                return Err(format!(
+                return Err(ConfigError::Validation(format!(
                     "Invalid unsloppy.toml custom_rules '{id}': `forbid_any` entries must be non-empty patterns."
-                ));
+                )));
             }
             if !forbid_patterns.contains(&pat) {
                 forbid_patterns.push(pat);
             }
         }
         if forbid_patterns.is_empty() {
-            return Err(format!(
+            return Err(ConfigError::Validation(format!(
                 "Invalid unsloppy.toml custom_rules '{id}': specify a non-empty `forbid` string or `forbid_any` list."
-            ));
+            )));
         }
         let mut exclude_globs = Vec::new();
         if let Some(ex) = item.exclude_glob {
@@ -68,9 +69,9 @@ pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRu
         let lang = match item.lang {
             Some(ref raw_lang) if !raw_lang.trim().is_empty() => {
                 Some(Lang::parse(raw_lang).ok_or_else(|| {
-                    format!(
+                    ConfigError::Validation(format!(
                         "Invalid unsloppy.toml custom_rules '{id}': unknown lang '{raw_lang}'. Expected rust, go, typescript, or agnostic."
-                    )
+                    ))
                 })?)
             }
             _ => None,
@@ -79,9 +80,9 @@ pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRu
             None | Some("") | Some("warning" | "warn") => Severity::Warning,
             Some("error") => Severity::Error,
             Some(other) => {
-                return Err(format!(
+                return Err(ConfigError::Validation(format!(
                     "Invalid unsloppy.toml custom_rules '{id}': unknown severity '{other}'. Expected 'warning' or 'error'."
-                ));
+                )));
             }
         };
         for (field, val) in [
@@ -90,9 +91,9 @@ pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRu
             ("fix", item.fix.trim()),
         ] {
             if val.chars().count() < 16 {
-                return Err(format!(
+                return Err(ConfigError::Validation(format!(
                     "Invalid unsloppy.toml custom_rules '{id}': `{field}` must be self-explanatory (>= 16 chars)."
-                ));
+                )));
             }
         }
         out.push(CustomRule {

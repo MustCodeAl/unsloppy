@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use unsloppy_schema::config::{env_flag_with_legacy, resolve_state_file};
+use unsloppy_schema::config::{env_flag, resolve_state_file};
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
 use unsloppy_sys::{probe_tool, run_command_bounded};
 
@@ -39,9 +39,7 @@ fn collect_cargo_outdated_findings(root: &Path) -> Vec<Finding> {
     {
         return parse_cargo_outdated_json(&raw);
     }
-    if !env_flag_with_legacy("DEEP_FINDINGS")
-        || probe_tool("cargo-outdated", "--version", root).is_none()
-    {
+    if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-outdated", "--version", root).is_none() {
         return Vec::new();
     }
     let Ok(out) = run_command_bounded(
@@ -136,9 +134,7 @@ fn collect_cargo_audit_findings(root: &Path) -> Vec<Finding> {
     {
         return parse_cargo_audit_json(&raw);
     }
-    if !env_flag_with_legacy("DEEP_FINDINGS")
-        || probe_tool("cargo-audit", "--version", root).is_none()
-    {
+    if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-audit", "--version", root).is_none() {
         return Vec::new();
     }
     let Ok(out) = run_command_bounded("cargo", &["audit", "--json"], root, FAST_TOOL_TIMEOUT_MS)
@@ -266,9 +262,7 @@ fn collect_cargo_vet_findings(root: &Path) -> Vec<Finding> {
     {
         return parse_cargo_vet_json(&raw);
     }
-    if !env_flag_with_legacy("DEEP_FINDINGS")
-        || probe_tool("cargo-vet", "--version", root).is_none()
-    {
+    if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-vet", "--version", root).is_none() {
         return Vec::new();
     }
     let Ok(out) = run_command_bounded(
@@ -336,9 +330,7 @@ fn collect_cargo_hakari_findings(root: &Path) -> Vec<Finding> {
     if !root.join(".config/hakari.toml").is_file() {
         return Vec::new();
     }
-    if !env_flag_with_legacy("DEEP_FINDINGS")
-        || probe_tool("cargo-hakari", "--version", root).is_none()
-    {
+    if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-hakari", "--version", root).is_none() {
         return Vec::new();
     }
     let Ok(out) = run_command_bounded("cargo", &["hakari", "verify"], root, FAST_TOOL_TIMEOUT_MS)
@@ -375,7 +367,7 @@ fn collect_cargo_geiger_findings(root: &Path) -> Vec<Finding> {
     {
         return parse_cargo_geiger_json(&raw);
     }
-    if !env_flag_with_legacy("DEEP_FINDINGS") {
+    if !env_flag("DEEP_FINDINGS") {
         return Vec::new();
     }
     if probe_tool("cargo-geiger", "--version", root).is_none() {
@@ -450,7 +442,7 @@ fn collect_cargo_anneal_findings(root: &Path) -> Vec<Finding> {
     {
         return parse_cargo_anneal_output(root, &raw);
     }
-    if !root.join("anneal.toml").is_file() || !env_flag_with_legacy("DEEP_FINDINGS") {
+    if !root.join("anneal.toml").is_file() || !env_flag("DEEP_FINDINGS") {
         return Vec::new();
     }
     if probe_tool("cargo-anneal", "--version", root).is_none() {

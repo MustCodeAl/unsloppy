@@ -2,20 +2,20 @@
 
 use std::fs;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static CLI_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_unsloppy")
 }
 
-fn temp_repo(label: &str) -> std::path::PathBuf {
-    let id = CLI_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("unsloppy-cli-{label}-{}-{id}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    dir
+#[expect(
+    clippy::unwrap_used,
+    reason = "test helper panics if OS temp directory creation fails"
+)]
+fn temp_repo(label: &str) -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("unsloppy-cli-{label}-"))
+        .tempdir()
+        .unwrap()
 }
 
 #[test]
@@ -49,7 +49,8 @@ fn cli_help_and_unknown_flag_rejection() {
 
 #[test]
 fn cli_check_catches_bad_rust_and_passes_clean_rust() {
-    let dir = temp_repo("check");
+    let temp_dir = temp_repo("check");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
@@ -89,13 +90,12 @@ fn cli_check_catches_bad_rust_and_passes_clean_rust() {
         "stdout: {}",
         String::from_utf8_lossy(&good.stdout)
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn cli_waive_validation_and_inspect_diff_regression() {
-    let dir = temp_repo("waive-diff");
+    let temp_dir = temp_repo("waive-diff");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
     fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
@@ -184,13 +184,12 @@ fn cli_waive_validation_and_inspect_diff_regression() {
         .unwrap();
     assert_eq!(diff_out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&diff_out.stdout).contains("REGRESSION DETECTED"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn cli_supports_go_ts_and_wire_packs_end_to_end() {
-    let dir = temp_repo("polyglot");
+    let temp_dir = temp_repo("polyglot");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("pkg")).unwrap();
     fs::create_dir_all(dir.join("web")).unwrap();
     fs::write(dir.join("go.mod"), "module example.com/poly\n").unwrap();
@@ -233,14 +232,12 @@ fn cli_supports_go_ts_and_wire_packs_end_to_end() {
         .unwrap();
     assert_eq!(wire_out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&wire_out.stdout).contains("WIRE_ORPHAN_EVENT_TOPIC"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn cli_ai_sync_check_and_review_copy_work_end_to_end() {
-    let dir = temp_repo("ai-sync");
-    fs::create_dir_all(&dir).unwrap();
+    let temp_dir = temp_repo("ai-sync");
+    let dir = temp_dir.path();
 
     let sync_out = Command::new(bin_path())
         .args(["ai", "sync", "--out", &dir.to_string_lossy()])
@@ -273,8 +270,6 @@ fn cli_ai_sync_check_and_review_copy_work_end_to_end() {
     assert!(pkt.contains("GO_IGNORED_ERROR"));
     assert!(pkt.contains("TS_EXPLICIT_ANY"));
     assert!(pkt.contains("WIRE_EXHAUSTIVE_DESTRUCTURE"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -293,8 +288,8 @@ fn cli_validation_and_deps_tls_regression_guards() {
     assert_eq!(bad_inspect.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&bad_inspect.stderr).contains("--diff"));
 
-    let dir = temp_repo("deps-tls");
-    fs::create_dir_all(&dir).unwrap();
+    let temp_dir = temp_repo("deps-tls");
+    let dir = temp_dir.path();
     fs::write(
         dir.join("Cargo.lock"),
         "version = 3\n\n[[package]]\nname = \"openssl-sys\"\nversion = \"0.9.102\"\n",
@@ -308,8 +303,6 @@ fn cli_validation_and_deps_tls_regression_guards() {
     let out = String::from_utf8_lossy(&deps.stdout);
     assert!(out.contains("native_tls_crates"));
     assert!(out.contains("openssl-sys"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -324,7 +317,8 @@ fn cli_selftest_crate_context_and_mcp_setup() {
     assert!(st_out.contains("RUST_POISON_INTO_INNER"));
     assert!(st_out.contains("receipt-test-shrink-regression"));
 
-    let dir = temp_repo("crate-ctx");
+    let temp_dir = temp_repo("crate-ctx");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
@@ -394,8 +388,6 @@ fn cli_selftest_crate_context_and_mcp_setup() {
         String::from_utf8_lossy(&mcp_dry.stderr)
     );
     assert!(String::from_utf8_lossy(&mcp_dry.stdout).contains("dry-run"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -421,7 +413,8 @@ fn cli_dsm_reports_strictly_lower_triangular_workspace() {
 
 #[test]
 fn cli_gate_require_untainted_rejects_dirty_tree_and_passes_clean_tree() {
-    let dir = temp_repo("gate-untainted");
+    let temp_dir = temp_repo("gate-untainted");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
@@ -439,7 +432,7 @@ fn cli_gate_require_untainted_rejects_dirty_tree_and_passes_clean_tree() {
     ] {
         let ok = Command::new("git")
             .args(args)
-            .current_dir(&dir)
+            .current_dir(dir)
             .status()
             .unwrap();
         assert!(ok.success(), "git {args:?} failed");
@@ -488,8 +481,6 @@ fn cli_gate_require_untainted_rejects_dirty_tree_and_passes_clean_tree() {
         String::from_utf8_lossy(&dirty_gate.stdout).contains("TAINTED"),
         "expected TAINTED in stdout"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -590,7 +581,8 @@ fn cli_usage_spec_file_all_shells_and_color_flag_behavior() {
         "completions/unsloppy.usage.kdl drifted from live `unsloppy spec`; regenerate it"
     );
 
-    let dir = temp_repo("color-policy");
+    let temp_dir = temp_repo("color-policy");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("Cargo.toml"), "[package]\nname = \"colordemo\"\n").unwrap();
     fs::write(
@@ -626,13 +618,12 @@ fn cli_usage_spec_file_all_shells_and_color_flag_behavior() {
         !String::from_utf8_lossy(&never.stdout).contains('\u{1b}'),
         "expected zero ANSI escape codes with `--color never`"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
-    let dir = temp_repo("plan-script");
+    let temp_dir = temp_repo("plan-script");
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
@@ -673,7 +664,7 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
     // Dry-run executes cleanly without mutating the file
     let dry = Command::new("python3")
         .arg(&script_path)
-        .current_dir(&dir)
+        .current_dir(dir)
         .output()
         .unwrap();
     assert_eq!(
@@ -700,7 +691,7 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
             "--apply",
             "--no-verify",
         ])
-        .current_dir(&dir)
+        .current_dir(dir)
         .output()
         .unwrap();
     assert_eq!(
@@ -735,16 +726,12 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
     let json_out = String::from_utf8_lossy(&json_gen.stdout);
     assert!(json_out.contains("\"format\": \"prompt\""));
     assert!(json_out.contains("\"filename\": \"unsloppy_swarm_prompt.md\""));
-
-    if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
-    }
 }
 
 #[test]
 fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
-    let dir = temp_repo("eyre-plain");
-    fs::create_dir_all(&dir).unwrap();
+    let temp_dir = temp_repo("eyre-plain");
+    let dir = temp_dir.path();
 
     let missing_receipt = Command::new(bin_path())
         .args([
@@ -779,6 +766,4 @@ fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
         !json_stderr.contains('\u{1b}'),
         "expected zero ANSI codes in stderr under `--json`, got: {json_stderr:?}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }

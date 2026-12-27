@@ -10,7 +10,7 @@ use unsloppy_policy::waiver::{apply_waivers, load_project_waivers};
 use unsloppy_report::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
 use unsloppy_scan::rules::scan_core_filtered;
 use unsloppy_scan::walker::{ScannedFile, discover_files, git_changed_files, git_head_and_dirty};
-use unsloppy_schema::config::{env_flag_with_legacy, load_repo_config};
+use unsloppy_schema::config::{env_flag, load_repo_config};
 use unsloppy_schema::time::{now_utc_iso8601, today_ymd};
 use unsloppy_schema::types::{
     AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Severity, Status,
@@ -120,7 +120,7 @@ pub struct GateReport {
     pub receipt: VerificationReceipt,
 }
 
-/// Runs fast deterministic static D0 checks across `core-scanner` and matching language packs.
+/// Runs fast deterministic static D0 checks across `unsloppy-scan` and matching language packs.
 ///
 /// # Errors
 /// Returns a self-explanatory message if `unsloppy.toml` or `.unsloppy/baseline.json` is malformed.
@@ -130,7 +130,7 @@ pub fn run_check(
     packs: &[&dyn LanguagePack],
 ) -> Result<CheckReport, String> {
     let start = Instant::now();
-    let config = load_repo_config(root)?;
+    let config = load_engine_config(root)?;
     let all_files = discover_files(root, &config);
     let existing_files: BTreeSet<String> = all_files.iter().map(|f| f.rel_path.clone()).collect();
     let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
@@ -327,7 +327,7 @@ pub fn run_gate(
     opts: GateOptions,
     packs: &[&dyn LanguagePack],
 ) -> Result<GateReport, String> {
-    let mut config = load_repo_config(root)?;
+    let mut config = load_engine_config(root)?;
     merge_with_steps(&mut config.rust_deep_checks, &opts.with_steps)?;
     let check_opts = CheckOptions {
         scope: ScanScope::FullRepo,
@@ -465,7 +465,7 @@ pub fn run_gate(
         })?;
     }
 
-    if !env_flag_with_legacy("NO_CACHE") && root.join(".git").exists() {
+    if !env_flag("NO_CACHE") && root.join(".git").exists() {
         persist_gate_receipt(root, &receipt);
     }
 
@@ -507,7 +507,7 @@ pub fn run_init(
     mode: ApplyMode,
     packs: &[&dyn LanguagePack],
 ) -> Result<Vec<InitAction>, String> {
-    let config = load_repo_config(root)?;
+    let config = load_engine_config(root)?;
     let enabled = select_packs(root, &config, None, packs);
     let enabled_langs: Vec<Lang> = enabled.iter().map(|p| p.lang()).collect();
     let mut raw_actions = Vec::new();
@@ -543,6 +543,13 @@ pub fn run_init(
     }
 
     Ok(actions)
+}
+
+fn load_engine_config(root: &Path) -> Result<RepoConfig, String> {
+    match load_repo_config(root) {
+        Ok(cfg) => Ok(cfg),
+        Err(err) => Err(err.to_string()),
+    }
 }
 
 fn select_files(root: &Path, scope: ScanScope, all: Vec<ScannedFile>) -> Vec<ScannedFile> {

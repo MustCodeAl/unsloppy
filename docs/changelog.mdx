@@ -1,0 +1,48 @@
+---
+title: "Changelog"
+description: "Dated release notes for unsloppy across architecture, static rules, Turso storage, MCP server, and CLI releases."
+keywords:
+  - unsloppy changelog
+  - v0.9.0
+  - release notes
+---
+
+<Panel>
+  <GitHub.Repo repo="MustCodeAl/unsloppy" variant="flat" />
+  <Card title="Upgrade to v0.9.0" icon="arrows-rotate" href="/install-and-lifecycle">
+    Run `unsloppy upgrade` or `mise use -g github:MustCodeAl/unsloppy@v0.9.0`.
+  </Card>
+</Panel>
+
+<Update label="2026-12-26" description="v0.9.0" tags={["v0.9.0", "Architecture", "Turso", "BeautifulRust", "MCP"]}>
+  ### 15-Crate Architecture & Embedded Turso SQL Store
+  - Renamed workspace crates into clear domain boundaries (`unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy`, `unsloppy-report`, `unsloppy-store`, `unsloppy-scan`, `unsloppy-engine`, `unsloppy-lang-rust`, `unsloppy-lang-go`, `unsloppy-lang-ts`, `unsloppy-lang-wire`, `unsloppy-harnesses`, `unsloppy`, `unsloppy-mcp`, `unsloppy-cli`) and broke all four internal module cycles.
+  - Added `crates/store` (`unsloppy-store`, backed by embedded `turso 0.8.4`) storing `runs`, indexed `findings`, and concurrent per-tool `companion_cache` tables in `$XDG_CACHE_HOME/unsloppy/store/<repo-hash>.db` so git working trees stay clean across parallel agents.
+
+  ### 133 Native D0 Rules (`66` Rust / BeautifulRust) & Allocator Hot Paths
+  - Added 12 BeautifulRust AST and rustdoc rules (`RUST_DERIVABLE_STRUCT_BOUNDS`, `RUST_CUSTOM_ORD_DERIVED_EQ`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_ERROR_ENUM_NO_ERROR_IMPL`, `RUST_DOC_EXAMPLE_UNWRAP`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, `RUST_DROP_BLOCKING`, `RUST_SENSITIVE_FIELD_DEBUG`, `RUST_ENV_MUTATION_IN_PROD`, `RUST_PUB_REF_OPTION_PARAM`, and `RUST_MISMATCHED_SMART_PTR`), bringing selftest verification to `136/136`.
+  - Added thread-local `bumpalo` scanner arenas (`SCAN_ARENA`) with Rust 1.101 `std::alloc::Allocator` generics, `memchr` newline indexing, `aho-corasick` secret prefiltering, and `globset` path matching.
+
+  ### Agent-First Output, Multi-Agent Shards & Toolchain Upgrades
+  - Added `--format agent` (`--agent`) emitting zero-ANSI `UNSLOPPY_REPORT v1` briefs with `HOTSPOTS:`, priority-first ordering, per-rule caps with runnable `--rule` recall hints, disjoint `--shard N/M` waves, and snippet-verified atomic batch-fix scripts; upgraded `--verbose` to deduplicated box-framed rule cards.
+  - Wired `cargo-audit`, `cargo-outdated`, and `cargo-nextest` into `doctor`, `check`, and `gate`, fixed `cargo-careful` probing (PATH binary + nightly `rust-src`), added `color-eyre` CLI reporting in `crates/cli`, and added async `tokio::fs` handlers in `unsloppy-mcp`.
+  - Removed pre-release legacy `deslop` self-aliases (`deslop.toml`, `.deslop/`, `DESLOP_*`, `deslop:allow`, `deslop-guard`) while preserving external companion integrations (`deslop-please`, `cargo-deslopfy`).
+</Update>
+
+<Update label="2026-12-26" description="v0.8.0" tags={["v0.8.0", "Twelve-Factor", "UI / WCAG", "Docs7"]}>
+  ### Twelve-Factor, Native UI/WCAG Rules & Rich Terminal Cards
+  - Added 23 native D0 rules (`CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, 5 Twelve-Factor rules `CORE_12F_*`, and 16 `UI_*` rules backed by `cssparser`, `csscolorparser`, and `scraper`), bringing native rules to 121.
+  - Added `usage-ide-completions` targets (`warp`, `inshellisense`, `inshellisense-json`, `carapace`, `nushell`, `warp-workflows`) and launched the Docs7 documentation site.
+  - Added resilient uncompilable-code gate short-circuiting, process-wide `PATH`-keyed tool probing, and parallelized `check` and `gate` execution tracks.
+</Update>
+
+<Update label="2026-12-26" description="v0.7.0" tags={["v0.7.0", "Batch Scripts", "MCP"]}>
+  ### Wave-Ordered Batch Scripts & 15th MCP Tool
+  - Added `unsloppy plan --script python|node|shell|prompt`, programmatic `generate_batch_script`, and the `unsloppy_batch_script` MCP tool (bringing the stdio server to 15 tools and 6 guided prompts).
+  - Upgraded to `mcp-dock-lib-rs 0.4.3` (46 AI clients) and `usage-rs 7.7`.
+</Update>
+
+<Update label="2026-12-23" description="v0.6.0" tags={["v0.6.0", "Initial Release"]}>
+  ### Initial Unified Release
+  - Shipped initial `unsloppy` CLI, programmatic Rust library, `rmcp` stdio MCP server, 98 deterministic D0 rules, lower-triangular workspace DSM, and optional companion orchestration (`deslop-please`, `cargo-deslopfy`, `tokensave`, `anti-slop`).
+</Update>

@@ -28,5 +28,8 @@ unsloppy-lang-ts.workspace = true
 unsloppy-lang-wire.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
