@@ -87,7 +87,7 @@ dirs = "7"
 globset = "0.4"
 ignore = "0.4"
 jiff = "1"
-mcp-dock-lib-rs = "0.4.3"
+mcp-dock-lib-rs = { version = "0.5", git = "https://github.com/MustCodeAl/mcp-dock-lib-rs", rev = "3c4ea6816cb66cb400b365c3cbad3b2e7bb76c58" }
 memchr = "2"
 mimalloc = { version = "0.1", default-features = false }
 oxc_allocator = "0.75"
@@ -112,6 +112,7 @@ tree-sitter = "0.26"
 tree-sitter-go = "0.25"
 turso = { version = "0.8", default-features = false }
 usage-ide-completions = "0.1"
+usage-mcp-bridge = "0.1"
 usage-rs = { version = "7.7", features = ["completions", "config"] }
 wait-timeout = "0.2"
 which = "8"

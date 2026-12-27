@@ -5,10 +5,11 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
 
 <Badge color="blue">v0.9.0</Badge>{" "}
 <Badge color="teal">usage-ide-completions</Badge>{" "}
+<Badge color="purple">usage-mcp-bridge</Badge>{" "}
 <Badge color="green">mise + Cargo</Badge>
 
 <Note>
-`unsloppy completions` uses `usage-ide-completions` to generate native completions for `bash`, `zsh`, `fish`, `pwsh`, `elvish`, `warp`, `inshellisense`, `inshellisense-json`, `carapace`, `nushell`, and `warp-workflows`.
+`unsloppy completions` uses `usage-ide-completions` and `usage-mcp-bridge` to generate native completions for `bash`, `zsh`, `fish`, `pwsh`, `elvish`, `warp`, `inshellisense`, `inshellisense-json`, `carapace`, `nushell`, and `warp-workflows`, plus MCP exports (`mcp-schema`, `mcp-rmcp`, and `mcp-rust-sdk`).
 </Note>
 
 <GitHub.Repo repo="MustCodeAl/unsloppy" variant="flat" />
@@ -208,6 +209,12 @@ unsloppy completions warp-workflows > unsloppy-workflows.yaml
 unsloppy completions carapace > unsloppy.yaml
 unsloppy completions nushell > unsloppy.nu
 unsloppy completions inshellisense > unsloppy-inshellisense.ts
+```
+
+```bash MCP Schema & Server Codegen (usage-mcp-bridge)
+unsloppy completions mcp-schema > unsloppy-mcp-tools.json
+unsloppy completions mcp-rmcp > unsloppy_rmcp_server.rs
+unsloppy completions mcp-rust-sdk > unsloppy_rust_mcp_sdk.rs
 ```
 
 </CodeGroup>

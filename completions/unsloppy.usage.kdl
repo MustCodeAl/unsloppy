@@ -903,6 +903,9 @@ cmd completions help_heading="Agent & CLI" help="Generate shell completion scrip
             }
             choice warp-workflows help="Warp Terminal Workflows YAML (`~/.warp/workflows/unsloppy.yaml`)."
             choice fig help="Generic open-source `withfig/autocomplete` (`Fig.Spec`) TypeScript spec."
+            choice mcp-schema help="JSON MCP tool descriptor catalog generated via `usage-mcp-bridge`."
+            choice mcp-rmcp help="Generated `rmcp` MCP server Rust module via `usage-mcp-bridge`."
+            choice mcp-rust-sdk help="Generated `rust-mcp-sdk` MCP server Rust module via `usage-mcp-bridge`."
         }
     }
 }

@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mcp_dock_lib_rs::{Client, Entry, Env, Job, LaunchSpec, Scope, Status as DockStatus, Task};
+use mcp_dock_lib_rs::{
+    Client, DockAction, Env, InstallPlan, Scope, ServerEntry, Status as DockStatus, StdioSpec,
+};
 use serde_json::{Value, json};
 use unsloppy_engine::pack::LanguagePack;
 use unsloppy_sys::{Style, Tone, probe_tool};
@@ -62,22 +64,22 @@ pub(crate) fn handle_mcp_mutate_quiet(provider: McpProvider, scope: McpScope, op
     };
     let entries = unsloppy_entries(McpTokensaveMode::UnsloppyOnly);
     let targets = resolve_targets(provider, &env);
-    let job = Job {
+    let plan = InstallPlan {
         env: &env,
         scope: to_dock_scope(scope),
         dry_run: false,
     };
     let names = vec!["unsloppy".to_owned()];
-    let task = match op {
-        McpOp::Uninstall => Task::Uninstall { names: &names },
-        McpOp::Install => Task::Install {
+    let action = match op {
+        McpOp::Uninstall => DockAction::Uninstall { names: &names },
+        McpOp::Install => DockAction::Install {
             entries: &entries,
             force: true,
         },
     };
     let reports: Vec<_> = targets
         .into_iter()
-        .map(|client| mcp_dock_lib_rs::perform(&job, client, &task))
+        .map(|client| mcp_dock_lib_rs::execute(&plan, client, &action))
         .collect();
     mcp_dock_lib_rs::exit_code(&reports)
 }
@@ -89,19 +91,19 @@ fn resolved_exe_path() -> String {
         .unwrap_or_else(|| "unsloppy".to_string())
 }
 
-fn unsloppy_entries(tokensave: McpTokensaveMode) -> Vec<Entry> {
-    let mut entries = vec![Entry {
+fn unsloppy_entries(tokensave: McpTokensaveMode) -> Vec<ServerEntry> {
+    let mut entries = vec![ServerEntry {
         name: "unsloppy".to_owned(),
-        spec: LaunchSpec {
+        spec: StdioSpec {
             command: resolved_exe_path(),
             args: vec!["mcp".to_owned()],
             env: BTreeMap::new(),
         },
     }];
     if tokensave == McpTokensaveMode::WithTokensave {
-        entries.push(Entry {
+        entries.push(ServerEntry {
             name: "tokensave".to_owned(),
-            spec: LaunchSpec {
+            spec: StdioSpec {
                 command: "tokensave".to_owned(),
                 args: vec!["serve".to_owned()],
                 env: BTreeMap::new(),
@@ -200,7 +202,7 @@ fn handle_mcp_status(output: CliOutput) -> i32 {
 
     match Env::detect() {
         Ok(env) => {
-            let job = Job {
+            let plan = InstallPlan {
                 env: &env,
                 scope: Scope::User,
                 dry_run: true,
@@ -209,7 +211,7 @@ fn handle_mcp_status(output: CliOutput) -> i32 {
                 .into_iter()
                 .filter(|c| c.detected(&env))
                 .collect();
-            for status in mcp_dock_lib_rs::inspect_all(&job, &detected, &entries) {
+            for status in mcp_dock_lib_rs::inspect_all(&plan, &detected, &entries) {
                 let (state, detail) = if let Some(err) = status.error {
                     ("error", err)
                 } else if let Some(entry) = status.entries.first() {
@@ -334,15 +336,15 @@ fn handle_mcp_mutate(
     };
     let entries = unsloppy_entries(McpTokensaveMode::UnsloppyOnly);
     let targets = resolve_targets(provider, &env);
-    let job = Job {
+    let plan = InstallPlan {
         env: &env,
         scope: to_dock_scope(scope),
         dry_run: dry_run == McpDryRun::DryRun,
     };
     let names = vec!["unsloppy".to_owned()];
-    let task = match op {
-        McpOp::Uninstall => Task::Uninstall { names: &names },
-        McpOp::Install => Task::Install {
+    let action = match op {
+        McpOp::Uninstall => DockAction::Uninstall { names: &names },
+        McpOp::Install => DockAction::Install {
             entries: &entries,
             force: true,
         },
@@ -353,7 +355,7 @@ fn handle_mcp_mutate(
     let mut reports = Vec::with_capacity(targets.len());
 
     for client in targets {
-        let report = mcp_dock_lib_rs::perform(&job, client, &task);
+        let report = mcp_dock_lib_rs::execute(&plan, client, &action);
         let (status_label, detail) = if let Some(problem) = &report.problem {
             match problem {
                 mcp_dock_lib_rs::Problem::Refused { reason, .. } => ("skipped", reason.clone()),
