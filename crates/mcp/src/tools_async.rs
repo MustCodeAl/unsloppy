@@ -6,15 +6,19 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use pack_rust::deps::parse_cargo_lock_text;
-use pack_rust::timings::analyze_build_timings;
 use serde::Deserialize;
+use serde_json::{Value, json};
+use unsloppy_lang_rust::deps::parse_cargo_lock_text;
+use unsloppy_lang_rust::timings::analyze_build_timings;
+use unsloppy_store::{StoredRun, UnsloppyStore, repo_db_path};
 
 use crate::params::{InspectParams, TimingsParams};
 use crate::tools_extra::{
     ToolCallResult, parse_and_render_inspect_diff, parse_and_render_inspect_single,
     parse_and_render_timings, render_deps_report, render_timings_report,
 };
+
+const RECENT_RUNS_LIMIT: usize = 10;
 
 #[derive(Deserialize)]
 struct RootWorkspaceDoc {
@@ -72,30 +76,99 @@ pub(crate) async fn run_inspect_tool_async(root: &Path, params: InspectParams) -
             "Both `base` and `head` receipt paths are required to diff receipts; omit both to inspect a single `receipt`."
                 .to_string(),
         ),
-        (None, None) => {
-            let resolved_rel = match params.receipt.filter(|s| !s.trim().is_empty()) {
-                Some(explicit) => explicit,
-                None => {
-                    let primary = root.join(".unsloppy/receipt.json");
-                    let legacy = root.join(".deslop/receipt.json");
-                    let (has_primary, has_legacy) =
-                        tokio::join!(is_file_async(&primary), is_file_async(&legacy));
-                    if has_primary || !has_legacy {
-                        ".unsloppy/receipt.json".to_string()
-                    } else {
-                        ".deslop/receipt.json".to_string()
-                    }
-                }
-            };
-            let rel = resolved_rel.as_str();
-            match tokio::fs::read_to_string(root.join(rel)).await {
-                Ok(raw) => parse_and_render_inspect_single(rel, &raw),
-                Err(err) => err_out(format!(
-                    "Could not inspect receipt '{rel}': {err}. Generate a receipt first with `unsloppy_gate` (`receipt` parameter)."
-                )),
+        (None, None) => inspect_single_async(root, params.receipt).await,
+    }
+}
+
+async fn inspect_single_async(root: &Path, explicit_receipt: Option<String>) -> ToolCallResult {
+    if let Some(rel) = explicit_receipt.filter(|s| !s.trim().is_empty()) {
+        return inspect_receipt_file_async(root, &rel).await;
+    }
+
+    let primary = root.join(".unsloppy/receipt.json");
+    let legacy = root.join(".deslop/receipt.json");
+    let (has_primary, has_legacy) = tokio::join!(is_file_async(&primary), is_file_async(&legacy));
+
+    if has_primary {
+        return inspect_receipt_file_async(root, ".unsloppy/receipt.json").await;
+    }
+    if has_legacy {
+        return inspect_receipt_file_async(root, ".deslop/receipt.json").await;
+    }
+
+    if let Some(store) = open_existing_store(root).await
+        && let Ok(Some(raw)) = store.latest_gate_receipt_json().await
+    {
+        let mut out = parse_and_render_inspect_single("unsloppy-store:latest", &raw);
+        if !out.is_error {
+            if let Some(Value::Object(map)) = out.structured.as_mut() {
+                map.insert("source".to_string(), json!("store"));
+            }
+            if let Ok(runs) = store.recent_runs(RECENT_RUNS_LIMIT).await {
+                attach_recent_runs(&mut out, &runs);
             }
         }
+        return out;
     }
+
+    err_out(
+        "Could not inspect receipt '.unsloppy/receipt.json': No receipt file exists and no gate receipt was found in the Turso store. Generate a receipt first with `unsloppy_gate` (`receipt` parameter)."
+            .to_string(),
+    )
+}
+
+async fn inspect_receipt_file_async(root: &Path, rel: &str) -> ToolCallResult {
+    let mut out = match tokio::fs::read_to_string(root.join(rel)).await {
+        Ok(raw) => parse_and_render_inspect_single(rel, &raw),
+        Err(err) => err_out(format!(
+            "Could not inspect receipt '{rel}': {err}. Generate a receipt first with `unsloppy_gate` (`receipt` parameter)."
+        )),
+    };
+    if !out.is_error
+        && let Some(store) = open_existing_store(root).await
+        && let Ok(runs) = store.recent_runs(RECENT_RUNS_LIMIT).await
+    {
+        attach_recent_runs(&mut out, &runs);
+    }
+    out
+}
+
+async fn open_existing_store(root: &Path) -> Option<UnsloppyStore> {
+    let db_path = repo_db_path(root);
+    if !is_file_async(&db_path).await {
+        return None;
+    }
+    UnsloppyStore::open_for_repo(root).await.ok()
+}
+
+fn attach_recent_runs(out: &mut ToolCallResult, runs: &[StoredRun]) {
+    if runs.is_empty() {
+        return;
+    }
+    let Some(Value::Object(map)) = out.structured.as_mut() else {
+        return;
+    };
+    let history: Vec<Value> = runs
+        .iter()
+        .map(|run| {
+            json!({
+                "id": run.id,
+                "created_at": run.created_at,
+                "scope": run.scope,
+                "verdict": run.verdict,
+                "score": run.score,
+                "errors": run.errors,
+                "warnings": run.warnings,
+                "waived": run.waived,
+                "files_scanned": run.files_scanned,
+                "duration_ms": run.duration_ms,
+                "git_sha": run.git_sha,
+                "tainted": run.tainted,
+                "has_receipt": run.receipt_json.is_some(),
+            })
+        })
+        .collect();
+    map.insert("recent_runs".to_string(), Value::Array(history));
 }
 
 /// Async `tokio::fs` handler for `unsloppy_deps`.

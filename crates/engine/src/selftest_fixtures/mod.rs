@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use core_contract::types::{
+use unsloppy_report::diff::diff_receipts;
+use unsloppy_schema::types::{
     AuditSummary, CodeAssumptions, Lang, Status, TestCounts, VerificationReceipt,
 };
-use core_receipt::diff::diff_receipts;
 
 use serde::Serialize;
 
@@ -83,7 +83,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
         expected_rule: "CORE_LARGE_FILE",
         bad_files: &[
             ("Cargo.toml", DEMO_CARGO),
-            ("deslop.toml", "max_prod_file_lines = 4\n"),
+            ("unsloppy.toml", "max_prod_file_lines = 4\n"),
             (
                 "src/lib.rs",
                 "pub fn f1() {}\npub fn f2() {}\npub fn f3() {}\npub fn f4() {}\npub fn f5() {}\npub fn f6() {}\n",
@@ -91,7 +91,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
         ],
         good_files: &[
             ("Cargo.toml", DEMO_CARGO),
-            ("deslop.toml", "max_prod_file_lines = 4\n"),
+            ("unsloppy.toml", "max_prod_file_lines = 4\n"),
             ("src/lib.rs", "pub fn f1() {}\npub fn f2() {}\n"),
         ],
     },
@@ -103,14 +103,14 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
             ("Cargo.toml", DEMO_CARGO),
             (
                 "src/main.rs",
-                "// deslop:allow RUST_PROD_UNWRAP reason=\"fix\"\nfn main() {}\n",
+                "// unsloppy:allow RUST_PROD_UNWRAP reason=\"fix\"\nfn main() {}\n",
             ),
         ],
         good_files: &[
             ("Cargo.toml", DEMO_CARGO),
             (
                 "src/main.rs",
-                "// deslop:allow RUST_CLONE_DENSITY reason=\"Immutable config strings shared across CLI help builders\"\nfn main() {}\n",
+                "// unsloppy:allow RUST_CLONE_DENSITY reason=\"Immutable config strings shared across CLI help builders\"\nfn main() {}\n",
             ),
         ],
     },
@@ -158,7 +158,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
                 "Cargo.toml",
                 "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"3\"\n",
             ),
-            ("deslop.toml", "layer_order = [\"core\", \"pack\"]\n"),
+            ("unsloppy.toml", "layer_order = [\"core\", \"pack\"]\n"),
             (
                 "crates/core-a/Cargo.toml",
                 "[package]\nname = \"core-a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\npack-b = { path = \"../pack-b\" }\n",
@@ -175,7 +175,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
                 "Cargo.toml",
                 "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"3\"\n",
             ),
-            ("deslop.toml", "layer_order = [\"core\", \"pack\"]\n"),
+            ("unsloppy.toml", "layer_order = [\"core\", \"pack\"]\n"),
             (
                 "crates/core-a/Cargo.toml",
                 "[package]\nname = \"core-a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
@@ -196,7 +196,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
             ("Cargo.toml", DEMO_CARGO),
             ("src/lib.rs", "pub fn ok() -> i32 { 1 }\n"),
             (
-                ".deslop/waivers.json",
+                ".unsloppy/waivers.json",
                 "{\n  \"schema_version\": 1,\n  \"waivers\": [\n    {\n      \"rule\": \"RUST_PROD_UNWRAP\",\n      \"reason\": \"Temporary CLI arg migration exception waiting removal\",\n      \"file\": \"src/lib.rs\",\n      \"added_at\": \"2020-01-01T00:00:00Z\",\n      \"expires_on\": \"2020-01-02\"\n    }\n  ]\n}\n",
             ),
         ],
@@ -204,7 +204,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
             ("Cargo.toml", DEMO_CARGO),
             ("src/lib.rs", "pub fn ok() -> i32 { 1 }\n"),
             (
-                ".deslop/waivers.json",
+                ".unsloppy/waivers.json",
                 "{\"schema_version\": 1, \"waivers\": []}\n",
             ),
         ],
@@ -217,7 +217,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
             ("Cargo.toml", DEMO_CARGO),
             ("src/lib.rs", "pub fn ok() -> i32 { 1 }\n"),
             (
-                ".deslop/waivers.json",
+                ".unsloppy/waivers.json",
                 "{\n  \"schema_version\": 1,\n  \"waivers\": [\n    {\n      \"rule\": \"RUST_PROD_UNWRAP\",\n      \"reason\": \"Legacy parser migration completed and unwrap removed\",\n      \"file\": \"src/lib.rs\",\n      \"added_at\": \"2026-01-01T00:00:00Z\",\n      \"expires_on\": null\n    }\n  ]\n}\n",
             ),
         ],
@@ -225,7 +225,7 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
             ("Cargo.toml", DEMO_CARGO),
             ("src/lib.rs", "pub fn ok() -> i32 { 1 }\n"),
             (
-                ".deslop/waivers.json",
+                ".unsloppy/waivers.json",
                 "{\"schema_version\": 1, \"waivers\": []}\n",
             ),
         ],
@@ -643,8 +643,8 @@ pub(crate) fn run_capability_creep_probe() -> SelftestRow {
 
 pub(crate) fn probe_diff_pair(
     id: &'static str,
-    bad: &core_receipt::diff::ReceiptDiff,
-    good: &core_receipt::diff::ReceiptDiff,
+    bad: &unsloppy_report::diff::ReceiptDiff,
+    good: &unsloppy_report::diff::ReceiptDiff,
     ok_msg: &str,
     miss_msg: &str,
 ) -> SelftestRow {

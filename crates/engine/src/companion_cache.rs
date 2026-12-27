@@ -1,11 +1,13 @@
-//! Content-addressed companion result cache stored in the user's OS cache directory
-//! (`$XDG_CACHE_HOME/unsloppy/companions/<repo-hash>-v1.json`, falling back to `dirs::cache_dir()`).
+//! Content-addressed companion result cache and run-history bridge backed by `unsloppy-store`
+//! (embedded Turso SQL at `$XDG_CACHE_HOME/unsloppy/store/<repo-hash>.db`, falling back to
+//! `dirs::cache_dir()`).
 //!
 //! External companions (`cargo-deslopfy`, `deslop-please`, `tokensave`, Rust ecosystem tools,
 //! and `anti-slop`) can take 5–10s per run on large workspaces while native D0 checks finish in
 //! ~300ms. Keying each companion's parsed findings by a fast metadata fingerprint (`path + len +
-//! mtime` per relevant language/config surface) turns repeat runs, `--verbose` re-checks, doc-only
-//! edits, and `gate` after `check` into <1ms cache hits without ever masking real code changes.
+//! mtime` per relevant language/config surface) and storing each tool in an atomic SQL row turns
+//! repeat runs, `--verbose` re-checks, doc-only edits, and `gate` after `check` into <1ms cache
+//! hits without ever masking real code changes or clobbering parallel agents.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -13,17 +15,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use core_contract::config::env_flag_with_legacy;
-use core_contract::hash::fnv1a_64_hex;
-use core_contract::types::{Finding, Lang, RepoConfig};
-use core_io::atomic_write;
-use core_scanner::walker::ScannedFile;
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
+use unsloppy_scan::walker::ScannedFile;
+use unsloppy_schema::config::env_flag_with_legacy;
+use unsloppy_schema::hash::fnv1a_64_hex;
+use unsloppy_schema::types::{AuditSummary, Finding, Lang, RepoConfig, VerificationReceipt};
+use unsloppy_store::SyncStore;
 
-use crate::runner::ScanScope;
-
-const CACHE_SCHEMA_VERSION: u32 = 1;
+use crate::pack::ScanScope;
 
 const RUST_ECO_ROOT_FILES: &[&str] = &[
     "Cargo.toml",
@@ -62,31 +61,6 @@ const ANTISLOP_UI_MARKERS: &[&str] = &[
     "tailwind.config.js",
     "tailwind.config.ts",
 ];
-
-fn cache_file_path(root: &Path) -> PathBuf {
-    let canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let repo_key = fnv1a_64_hex(canonical.to_string_lossy().as_bytes());
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(dirs::cache_dir)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("unsloppy")
-        .join("companions")
-        .join(format!("{repo_key}-v{CACHE_SCHEMA_VERSION}.json"))
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct CompanionCacheFile {
-    schema_version: u32,
-    entries: BTreeMap<String, CachedToolEntry>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CachedToolEntry {
-    fingerprint: String,
-    findings: Vec<Finding>,
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum CacheMode {
@@ -365,47 +339,118 @@ fn stamp_antislop_audit_dir(root: &Path, buf: &mut String) {
     }
 }
 
-/// Loads cached companion entries from the user's OS cache directory (never modifying the repo tree).
+/// Loads cached companion entries from the per-repository Turso SQL store (gracefully returning an
+/// empty map if the store is unavailable in read-only sandboxes).
 #[must_use]
 pub(crate) fn load_companion_cache(root: &Path) -> BTreeMap<String, (String, Vec<Finding>)> {
-    let path = cache_file_path(root);
-    let Ok(raw) = fs::read_to_string(path) else {
+    let Ok(store) = SyncStore::open_for_repo(root) else {
         return BTreeMap::new();
     };
-    let Ok(parsed) = serde_json::from_str::<CompanionCacheFile>(&raw) else {
-        return BTreeMap::new();
-    };
-    if parsed.schema_version != CACHE_SCHEMA_VERSION {
-        return BTreeMap::new();
-    }
-    parsed
-        .entries
-        .into_iter()
-        .map(|(k, v)| (k, (v.fingerprint, v.findings)))
-        .collect()
+    store.load_companion_cache().unwrap_or_default()
 }
 
-/// Persists updated companion cache entries atomically outside the git working tree.
-pub(crate) fn save_companion_cache(root: &Path, entries: BTreeMap<String, (String, Vec<Finding>)>) {
-    let payload = CompanionCacheFile {
-        schema_version: CACHE_SCHEMA_VERSION,
-        entries: entries
-            .into_iter()
-            .map(|(k, (fingerprint, findings))| {
-                (
-                    k,
-                    CachedToolEntry {
-                        fingerprint,
-                        findings,
-                    },
-                )
-            })
-            .collect(),
-    };
-    let Ok(json) = serde_json::to_string(&payload) else {
+/// Atomically persists a single companion tool's findings in the per-repository Turso SQL store.
+///
+/// Failures (for example read-only cache directories) are silently ignored so checks stay resilient.
+pub(crate) fn save_companion_entry(
+    root: &Path,
+    tool: &str,
+    fingerprint: &str,
+    findings: &[Finding],
+) {
+    let Ok(store) = SyncStore::open_for_repo(root) else {
         return;
     };
-    let _ = atomic_write(&cache_file_path(root), json.as_bytes());
+    let _ = store.upsert_companion_entry(tool, fingerprint, findings);
+}
+
+/// Best-effort persistence of a completed `check` run and its findings into the Turso SQL store.
+pub(crate) fn persist_check_run(
+    root: &Path,
+    scope: ScanScope,
+    summary: &AuditSummary,
+    findings: &[Finding],
+) {
+    let Ok(store) = SyncStore::open_for_repo(root) else {
+        return;
+    };
+    let scope_label = match scope {
+        ScanScope::FullRepo => "full",
+        ScanScope::ChangedOnly => "changed",
+    };
+    let git_sha = read_git_head_fast(root);
+    let _ = store.record_check_run(scope_label, summary, findings, git_sha.as_deref());
+}
+
+/// Best-effort persistence of a completed `gate` receipt into the Turso SQL store.
+pub(crate) fn persist_gate_receipt(root: &Path, receipt: &VerificationReceipt) {
+    let Ok(store) = SyncStore::open_for_repo(root) else {
+        return;
+    };
+    let _ = store.record_gate_receipt(receipt);
+}
+
+fn read_git_head_fast(root: &Path) -> Option<String> {
+    let dot_git = root.join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else if dot_git.is_file() {
+        let raw = fs::read_to_string(&dot_git).ok()?;
+        let target = raw.trim().strip_prefix("gitdir:")?.trim();
+        let path = PathBuf::from(target);
+        if path.is_absolute() {
+            path
+        } else {
+            root.join(path)
+        }
+    } else {
+        return None;
+    };
+
+    let head_raw = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let head = head_raw.trim();
+    if let Some(rel_ref) = head.strip_prefix("ref:") {
+        let rel_ref = rel_ref.trim();
+        if let Ok(sha) = fs::read_to_string(git_dir.join(rel_ref)) {
+            let trimmed = sha.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+        let common_dir = fs::read_to_string(git_dir.join("commondir"))
+            .ok()
+            .map(|c| {
+                let rel = PathBuf::from(c.trim());
+                if rel.is_absolute() {
+                    rel
+                } else {
+                    git_dir.join(rel)
+                }
+            })
+            .unwrap_or(git_dir);
+        if let Ok(sha) = fs::read_to_string(common_dir.join(rel_ref)) {
+            let trimmed = sha.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+        if let Ok(packed) = fs::read_to_string(common_dir.join("packed-refs")) {
+            for line in packed.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+                    continue;
+                }
+                if let Some((sha, name)) = line.split_once(' ')
+                    && name.trim() == rel_ref
+                    && !sha.is_empty()
+                {
+                    return Some(sha.to_owned());
+                }
+            }
+        }
+        return None;
+    }
+    (!head.is_empty()).then(|| head.to_owned())
 }
 
 fn file_metadata_stamp(path: &Path) -> String {
@@ -428,12 +473,12 @@ mod tests {
     #[test]
     fn rust_eco_input_classifier_targets_manifests_and_policy_files() {
         assert!(is_rust_eco_input_path("Cargo.toml"));
-        assert!(is_rust_eco_input_path("crates/core-io/Cargo.toml"));
+        assert!(is_rust_eco_input_path("crates/sys/Cargo.toml"));
         assert!(is_rust_eco_input_path("Cargo.lock"));
         assert!(is_rust_eco_input_path("deny.toml"));
         assert!(is_rust_eco_input_path("supply-chain/audits.toml"));
         assert!(is_rust_eco_input_path(".config/hakari.toml"));
-        assert!(!is_rust_eco_input_path("crates/core-io/src/lib.rs"));
+        assert!(!is_rust_eco_input_path("crates/sys/src/lib.rs"));
         assert!(!is_rust_eco_input_path("README.md"));
     }
 
@@ -445,7 +490,7 @@ mod tests {
         assert!(is_antislop_input_path("docs/guide.mdx"));
         assert!(is_antislop_input_path("DESIGN.md"));
         assert!(is_antislop_input_path("anti-slop/audit-001-2026-01-01.md"));
-        assert!(!is_antislop_input_path("crates/core-io/src/exec.rs"));
+        assert!(!is_antislop_input_path("crates/sys/src/exec.rs"));
         assert!(!is_antislop_input_path("Cargo.lock"));
     }
 }

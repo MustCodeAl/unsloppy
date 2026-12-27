@@ -1,9 +1,9 @@
 //! Guided MCP prompts routed declaratively via `rmcp` `#[prompt_router]` and `#[prompt]`.
 
-use ai_harness::catalog::SKILLS;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{ContentBlock, GetPromptResult, PromptMessage, Role};
 use rmcp::{ErrorData, prompt, prompt_router};
+use unsloppy_harnesses::catalog::SKILLS;
 
 use crate::UnsloppyMcpServer;
 use crate::params::PromptTargetParams;

@@ -5,36 +5,28 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use core_contract::config::load_repo_config;
-use core_contract::time::{now_utc_iso8601, today_ymd};
-use core_contract::types::{
+use unsloppy_policy::reason::validate_reason;
+use unsloppy_policy::waiver::{apply_waivers, load_project_waivers};
+use unsloppy_report::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
+use unsloppy_scan::rules::scan_core_filtered;
+use unsloppy_scan::walker::{ScannedFile, discover_files, git_changed_files, git_head_and_dirty};
+use unsloppy_schema::config::{env_flag_with_legacy, load_repo_config};
+use unsloppy_schema::time::{now_utc_iso8601, today_ymd};
+use unsloppy_schema::types::{
     AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Severity, Status,
     StepResult, VerificationReceipt, Waiver,
 };
-use core_io::atomic_write;
-use core_ratchet::reason::validate_reason;
-use core_ratchet::waiver::{apply_waivers, load_project_waivers};
-use core_receipt::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
-use core_scanner::rules::scan_core_filtered;
-use core_scanner::walker::{ScannedFile, discover_files, git_changed_files, git_head_and_dirty};
+use unsloppy_sys::atomic_write;
 
-use crate::companion_cache::CompanionFingerprints;
+use crate::companion_cache::{CompanionFingerprints, persist_check_run, persist_gate_receipt};
 use crate::companion_findings::collect_companion_findings;
 use crate::companion_util::WorkspaceFiles;
 use crate::doctor_companions::{merge_with_steps, run_companion_gate_steps};
+pub use crate::pack::ScanScope;
 use crate::pack::{
     DoctorCheck, FailFastMode, GateContext, InitAction, InitExecutable, LanguagePack, ScanContext,
 };
 use crate::step_exec::{evaluate_optional_baseline, repo_has_gha_workflows, run_gha_zizmor_step};
-
-/// Scope filter controlling whether all workspace files or only uncommitted changes are scanned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScanScope {
-    /// Scan all tracked/unignored files in the repository.
-    FullRepo,
-    /// Scan only modified and untracked files from `git status --porcelain`.
-    ChangedOnly,
-}
 
 /// Apply mode for `unsloppy init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,6 +307,10 @@ pub fn run_check(
         duration_ms,
     };
 
+    if companion_fps.is_enabled() && root.join(".git").exists() {
+        persist_check_run(root, opts.scope, &summary, &findings);
+    }
+
     Ok(CheckReport {
         findings,
         summary,
@@ -467,6 +463,10 @@ pub fn run_gate(
                 target.display()
             )
         })?;
+    }
+
+    if !env_flag_with_legacy("NO_CACHE") && root.join(".git").exists() {
+        persist_gate_receipt(root, &receipt);
     }
 
     Ok(GateReport {

@@ -5,10 +5,10 @@
 use std::fs;
 use std::path::Path;
 
-use core_contract::config::{env_flag_with_legacy, resolve_state_file};
-use core_contract::types::{Finding, Lang, Layer, Severity};
-use core_io::{probe_tool, run_command_bounded};
 use serde_json::Value;
+use unsloppy_schema::config::{env_flag_with_legacy, resolve_state_file};
+use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
+use unsloppy_sys::{probe_tool, run_command_bounded};
 
 use crate::companion_util::{normalize_path, normalize_rule_id};
 

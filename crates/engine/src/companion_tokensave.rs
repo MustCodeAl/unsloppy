@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use core_contract::types::{Finding, Lang, Layer, Severity};
-use core_io::{binary_exists_on_path, run_command_bounded};
 use serde_json::Value;
+use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
+use unsloppy_sys::{binary_exists_on_path, run_command_bounded};
 
 use crate::companion_util::{
     WorkspaceFiles, extract_items_array, first_str, first_usize, infer_lang_from_path, nested_str,
@@ -430,14 +430,14 @@ mod tests {
                     "identity": "crate::parse::run",
                     "base_value": 8,
                     "target_value": 14,
-                    "location": { "file": "crates/core-runner/src/runner.rs", "line": 120 }
+                    "location": { "file": "crates/engine/src/runner.rs", "line": 120 }
                 },
                 {
                     "code": "Q_FUNCTION_LINES",
                     "classification": "resolved",
                     "severity": "warning",
                     "identity": "crate::old::fn_x",
-                    "location": { "file": "crates/core-runner/src/old.rs", "line": 10 }
+                    "location": { "file": "crates/engine/src/old.rs", "line": 10 }
                 }
             ]
         }"#;

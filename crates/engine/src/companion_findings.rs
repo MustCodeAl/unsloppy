@@ -4,14 +4,14 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use core_contract::config::env_flag_with_legacy;
-use core_contract::types::{Finding, Lang, Layer, RepoConfig, Severity};
-use core_io::{binary_exists_on_path, run_command_bounded};
 use serde_json::Value;
+use unsloppy_schema::config::env_flag_with_legacy;
+use unsloppy_schema::types::{Finding, Lang, Layer, RepoConfig, Severity};
+use unsloppy_sys::{binary_exists_on_path, run_command_bounded};
 
 use crate::companion_antislop::collect_antislop_findings;
 use crate::companion_cache::{
-    CompanionFingerprints, is_rust_eco_input_path, load_companion_cache, save_companion_cache,
+    CompanionFingerprints, is_rust_eco_input_path, load_companion_cache, save_companion_entry,
 };
 use crate::companion_deep_tools::collect_deep_companion_findings;
 use crate::companion_deslop_please::collect_deslop_please_findings;
@@ -71,8 +71,6 @@ pub(crate) fn collect_companion_findings(
         && changed_files.is_none_or(has_rust_manifest_changes);
     let run_please = changed_files.is_none_or(has_code_changes);
     let mut findings = Vec::new();
-    let mut updated_cache = cached.clone();
-    let mut cache_dirty = false;
 
     let (deslopfy_res, rust_eco_res, please_res, ts_res, antislop_res, deep_res) =
         std::thread::scope(|scope| {
@@ -155,16 +153,14 @@ pub(crate) fn collect_companion_findings(
         ("tokensave", ts_res),
         ("antislop", antislop_res),
     ] {
-        if let Some(fp) = fresh_fp {
-            updated_cache.insert(key.to_string(), (fp, batch.clone()));
-            cache_dirty = true;
+        if let Some(fp) = fresh_fp
+            && fingerprints.is_enabled()
+        {
+            save_companion_entry(root, key, &fp, &batch);
         }
         findings.extend(batch);
     }
     findings.extend(deep_res);
-    if fingerprints.is_enabled() && cache_dirty {
-        save_companion_cache(root, updated_cache);
-    }
 
     let mut seen: BTreeSet<(String, String, usize)> = BTreeSet::new();
     findings
@@ -488,12 +484,12 @@ mod tests {
 
     #[test]
     fn rust_manifest_change_filter_skips_source_only_edits() {
-        let src_only: BTreeSet<&str> = ["crates/core-io/src/exec.rs", "README.md"]
+        let src_only: BTreeSet<&str> = ["crates/sys/src/exec.rs", "README.md"]
             .into_iter()
             .collect();
         assert!(!has_rust_manifest_changes(&src_only));
 
-        let with_deny: BTreeSet<&str> = ["crates/core-io/src/exec.rs", "deny.toml"]
+        let with_deny: BTreeSet<&str> = ["crates/sys/src/exec.rs", "deny.toml"]
             .into_iter()
             .collect();
         assert!(has_rust_manifest_changes(&with_deny));

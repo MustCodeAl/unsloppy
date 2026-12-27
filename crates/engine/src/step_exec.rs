@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_contract::config::{env_var_with_legacy, resolve_state_file};
-use core_contract::types::{Lang, Layer, Status, StepResult};
-use core_io::{CommandOutput, probe_tool, run_command_bounded_env};
-use core_ratchet::ratchet::{evaluate_ratchet, parse_baseline_json};
+use unsloppy_policy::ratchet::{evaluate_ratchet, parse_baseline_json};
+use unsloppy_schema::config::{env_var_with_legacy, resolve_state_file};
+use unsloppy_schema::types::{Lang, Layer, Status, StepResult};
+use unsloppy_sys::{CommandOutput, probe_tool, run_command_bounded_env};
 
 use crate::pack::InitAction;
 
@@ -412,7 +412,7 @@ pub fn run_gha_zizmor_step(root: &Path) -> StepResult {
 /// Returns an error if reading or parsing the baseline file fails.
 pub fn evaluate_optional_baseline(
     root: &Path,
-    findings: &[core_contract::types::Finding],
+    findings: &[unsloppy_schema::types::Finding],
     existing_files: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
     let Some((_, baseline_path)) = resolve_state_file(root, "baseline.json") else {

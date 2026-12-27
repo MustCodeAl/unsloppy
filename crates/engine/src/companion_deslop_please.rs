@@ -6,12 +6,12 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use core_contract::types::{
+use serde_json::Value;
+use unsloppy_schema::types::{
     DefaultFeaturesMode, Finding, Lang, Layer, RepoConfig, RustFeatureSelection, Severity, Status,
     StepResult,
 };
-use core_io::{binary_exists_on_path, probe_tool, run_command_bounded};
-use serde_json::Value;
+use unsloppy_sys::{binary_exists_on_path, probe_tool, run_command_bounded};
 
 use crate::companion_util::{
     extract_items_array, first_str, first_usize, infer_lang_from_path, normalize_path,

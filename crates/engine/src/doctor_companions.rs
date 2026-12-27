@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use core_contract::types::{Layer, Phase, RepoConfig, Status, StepResult};
+use unsloppy_schema::types::{Layer, Phase, RepoConfig, Status, StepResult};
 
 use crate::companion_antislop::detect_antislop_install;
 use crate::pack::{DoctorCheck, FailFastMode, ProbeLevel, missing_tool_step};
@@ -27,7 +27,7 @@ pub(crate) fn probe_companions(root: &Path) -> Vec<DoctorCheck> {
         probe_fast_anything(root),
     ];
     if crate::step_exec::repo_has_gha_workflows(root) {
-        out.push(match core_io::probe_tool("zizmor", "--version", root) {
+        out.push(match unsloppy_sys::probe_tool("zizmor", "--version", root) {
             Some(ver) => DoctorCheck {
                 name: "zizmor".to_string(),
                 level: ProbeLevel::Healthy,
@@ -46,7 +46,7 @@ pub(crate) fn probe_companions(root: &Path) -> Vec<DoctorCheck> {
 }
 
 fn probe_mise(root: &Path) -> DoctorCheck {
-    match core_io::probe_tool("mise", "--version", root) {
+    match unsloppy_sys::probe_tool("mise", "--version", root) {
         Some(ver) => {
             let project_cfg = ["mise.toml", ".mise.toml"]
                 .iter()
@@ -91,7 +91,7 @@ fn mise_has_mr_boxington(root: &Path) -> bool {
 }
 
 fn probe_tokensave(root: &Path) -> DoctorCheck {
-    match core_io::probe_tool("tokensave", "--version", root) {
+    match unsloppy_sys::probe_tool("tokensave", "--version", root) {
         Some(ver) if root.join(".tokensave").is_dir() => DoctorCheck {
             name: "tokensave".to_string(),
             level: ProbeLevel::Healthy,
@@ -158,7 +158,7 @@ fn home_dir() -> Option<PathBuf> {
 }
 
 fn probe_rust_anything(root: &Path) -> DoctorCheck {
-    match core_io::probe_tool("rust-anything", "--version", root) {
+    match unsloppy_sys::probe_tool("rust-anything", "--version", root) {
         Some(ver) => DoctorCheck {
             name: "rust-anything".to_string(),
             level: ProbeLevel::Healthy,
@@ -175,7 +175,7 @@ fn probe_rust_anything(root: &Path) -> DoctorCheck {
 }
 
 fn probe_fast_anything(root: &Path) -> DoctorCheck {
-    match core_io::probe_tool("fast-anything", "--version", root) {
+    match unsloppy_sys::probe_tool("fast-anything", "--version", root) {
         Some(ver) => DoctorCheck {
             name: "fast-anything".to_string(),
             level: ProbeLevel::Healthy,
@@ -192,7 +192,7 @@ fn probe_fast_anything(root: &Path) -> DoctorCheck {
 }
 
 pub(crate) fn merge_with_steps(target: &mut Vec<String>, extra: &[String]) -> Result<(), String> {
-    let all = core_contract::tools::all_deep_check_keys();
+    let all = unsloppy_schema::tools::all_deep_check_keys();
     for raw in extra {
         let norm = raw.trim().to_ascii_lowercase();
         if norm.is_empty() {
@@ -206,7 +206,7 @@ pub(crate) fn merge_with_steps(target: &mut Vec<String>, extra: &[String]) -> Re
             }
             continue;
         }
-        let Some(canonical) = core_contract::tools::resolve_deep_check_key(&norm) else {
+        let Some(canonical) = unsloppy_schema::tools::resolve_deep_check_key(&norm) else {
             return Err(format!(
                 "Unknown `--with` tool '{raw}'. Supported: {}, all.",
                 all.join(", ")
@@ -258,7 +258,7 @@ pub(crate) fn run_companion_gate_steps(
 }
 
 fn run_rust_anything_step(root: &Path) -> StepResult {
-    if core_io::probe_tool("rust-anything", "--version", root).is_none() {
+    if unsloppy_sys::probe_tool("rust-anything", "--version", root).is_none() {
         let mut step = missing_tool_step(
             "rust_anything",
             "cargo install rust-anything (or npm install -g rust-anything)",
@@ -279,7 +279,7 @@ fn run_rust_anything_step(root: &Path) -> StepResult {
 }
 
 fn run_fast_anything_step(root: &Path) -> StepResult {
-    if core_io::probe_tool("fast-anything", "--version", root).is_none() {
+    if unsloppy_sys::probe_tool("fast-anything", "--version", root).is_none() {
         let mut step = missing_tool_step("fast_anything", "npm i -g @el4cteo/fast-anything");
         step.layer = Layer::RuntimeD2;
         return step;

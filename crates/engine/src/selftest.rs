@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_contract::types::{Lang, RuleProbe};
 use serde::Serialize;
 use serde_json::Value;
+use unsloppy_schema::types::{Lang, RuleProbe};
 
 use crate::pack::LanguagePack;
 use crate::runner::{CheckOptions, run_check};
@@ -289,7 +289,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use core_scanner::rules::CORE_RULES;
+    use unsloppy_scan::rules::CORE_RULES;
 
     #[test]
     fn selftest_catches_core_and_receipt_defects() {

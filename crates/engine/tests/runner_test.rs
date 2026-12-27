@@ -4,11 +4,11 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_contract::types::{Lang, Layer, Phase, RuleProbe, RuleSpec, Status, StepResult};
-use core_runner::pack::{
+use unsloppy_engine::pack::{
     DoctorCheck, FailFastMode, GateContext, InitAction, LanguagePack, PackScan, ScanContext,
 };
-use core_runner::runner::{GateOptions, run_gate};
+use unsloppy_engine::runner::{GateOptions, run_gate};
+use unsloppy_schema::types::{Lang, Layer, Phase, RuleProbe, RuleSpec, Status, StepResult};
 
 static RUNNER_SEQ: AtomicU64 = AtomicU64::new(0);
 

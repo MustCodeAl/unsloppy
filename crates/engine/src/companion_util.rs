@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use core_contract::types::{Lang, Severity};
 use serde_json::Value;
+use unsloppy_schema::types::{Lang, Severity};
 
 /// Whether the workspace contains discovered source files (prevents empty-index false positives).
 #[derive(Clone, Copy, PartialEq, Eq)]

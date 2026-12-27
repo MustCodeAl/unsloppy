@@ -3,26 +3,30 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ai_harness::review_packet::build_copy_review_packet;
-use ai_harness::sync::{SyncMode, sync_harnesses};
-use core_contract::types::{Lang, OutputFormat, Phase, Severity, Status};
-use core_receipt::batch_hints::check_triage_json;
-use core_receipt::builder::receipt_to_json;
-use core_receipt::concurrency::build_concurrency_plan_json;
-use core_receipt::organize::{
-    FalsePositiveFilter, FindingFilter, GroupBy, build_facets_summary_json, build_organized_json,
-};
-use core_receipt::render::{render_check_with_options, render_gate_human};
-use core_receipt::render_opts::{
-    RenderOptions, Verbosity, finding_to_json, parse_output_format, shape_top_level_json,
-};
-use core_runner::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
-use core_runner::runner::{CheckOptions, GateOptions, ScanScope, run_check, run_doctor, run_gate};
-use core_runner::selftest::{SelftestKeepMode, run_selftest};
-use pack_rust::crate_context::{build_crate_context, inspect_crate_surface, write_crate_context};
-use pack_rust::deps::analyze_cargo_lock;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use unsloppy_engine::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
+use unsloppy_engine::runner::{
+    CheckOptions, GateOptions, ScanScope, run_check, run_doctor, run_gate,
+};
+use unsloppy_engine::selftest::{SelftestKeepMode, run_selftest};
+use unsloppy_harnesses::review_packet::build_copy_review_packet;
+use unsloppy_harnesses::sync::{SyncMode, sync_harnesses};
+use unsloppy_lang_rust::crate_context::{
+    build_crate_context, inspect_crate_surface, write_crate_context,
+};
+use unsloppy_lang_rust::deps::analyze_cargo_lock;
+use unsloppy_report::batch_hints::check_triage_json;
+use unsloppy_report::builder::receipt_to_json;
+use unsloppy_report::concurrency::build_concurrency_plan_json;
+use unsloppy_report::organize::{
+    FalsePositiveFilter, FindingFilter, GroupBy, build_facets_summary_json, build_organized_json,
+};
+use unsloppy_report::render::{render_check_with_options, render_gate_human};
+use unsloppy_report::render_opts::{
+    RenderOptions, Verbosity, finding_to_json, parse_output_format, shape_top_level_json,
+};
+use unsloppy_schema::types::{Lang, OutputFormat, Phase, Severity, Status};
 
 use crate::params::{
     AiSyncParams, BatchScriptParams, CheckParams, CrateContextParams, CwdParams, GateParams,
@@ -481,7 +485,7 @@ pub(crate) fn run_review_copy_tool(
     cli_helps: &[(String, String)],
 ) -> ToolCallResult {
     let mut rule_sets = Vec::with_capacity(1 + packs.len());
-    rule_sets.push(core_scanner::rules::CORE_RULES);
+    rule_sets.push(unsloppy_scan::rules::CORE_RULES);
     for pack in packs {
         rule_sets.push(pack.rules());
     }

@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mcp_server::tools::execute_tool;
-use pack_rust::RustPack;
 use serde_json::{Map, Value, json};
+use unsloppy_lang_rust::RustPack;
+use unsloppy_mcp::tools::execute_tool;
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -57,7 +57,7 @@ fn deslop_check_returns_by_file_batch_hints_and_why() {
     );
 
     let rust = RustPack;
-    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+    let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
     let args = cwd_args(&root, &[("strict", json!(true))]);
     let res = execute_tool("unsloppy_check", Some(&args), &packs, &[]);
 
@@ -96,7 +96,7 @@ fn deslop_check_returns_by_file_batch_hints_and_why() {
 #[test]
 fn deslop_waive_is_blocked_via_mcp_governance() {
     let rust = RustPack;
-    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+    let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
     let res = execute_tool("unsloppy_waive", None, &packs, &[]);
     assert!(res.is_error);
     assert!(res.text.contains("human-only governance"));
@@ -106,7 +106,7 @@ fn deslop_waive_is_blocked_via_mcp_governance() {
 #[test]
 fn unknown_mcp_tool_returns_clear_error() {
     let rust = RustPack;
-    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+    let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
     let res = execute_tool("unsloppy_nonexistent", None, &packs, &[]);
     assert!(res.is_error);
     assert!(res.text.contains("Unknown MCP tool"));
@@ -131,7 +131,7 @@ fn deslop_rules_and_summary_only_check_succeed() {
     );
 
     let rust = RustPack;
-    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+    let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
 
     let rules_res = execute_tool("unsloppy_rules", None, &packs, &[]);
     assert!(!rules_res.is_error);
@@ -163,7 +163,7 @@ fn deslop_check_supports_rule_and_file_filters() {
         .is_ok()
     );
     let rust = RustPack;
-    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+    let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
 
     let no_match = cwd_args(
         &root,
@@ -212,7 +212,7 @@ fn unsloppy_batch_script_generates_wave_ordered_scripts_and_validates_args() {
     );
 
     let rust = RustPack;
-    let packs: [&dyn core_runner::pack::LanguagePack; 1] = [&rust];
+    let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
 
     let py_args = cwd_args(&root, &[("format", json!("python"))]);
     let py = execute_tool("unsloppy_batch_script", Some(&py_args), &packs, &[]);

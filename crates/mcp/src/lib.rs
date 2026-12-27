@@ -8,7 +8,6 @@ mod tools_extra;
 
 use std::sync::Arc;
 
-use core_runner::pack::LanguagePack;
 use rmcp::handler::server::ServerHandler;
 use rmcp::handler::server::router::prompt::PromptRouter;
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -23,6 +22,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::IntoTransport;
 use rmcp::transport::io::stdio;
 use rmcp::{serve_server, tool, tool_router};
+use unsloppy_engine::pack::LanguagePack;
 
 use crate::params::{
     AiSyncOutputSchema, AiSyncParams, BatchScriptOutputSchema, BatchScriptParams,

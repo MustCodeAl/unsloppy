@@ -4,24 +4,26 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ai_harness::hooks::{HookMode, HookProvider, install_hooks};
-use core_contract::config::load_repo_config;
-use core_contract::types::{Lang, RuleSpec};
-use core_receipt::batch_script::{
+use rmcp::model::{CallToolResult, ContentBlock};
+use serde_json::{Map, Value, json};
+use unsloppy_engine::pack::LanguagePack;
+use unsloppy_engine::runner::{ApplyMode, CheckOptions, ScanScope, run_check, run_init};
+use unsloppy_harnesses::hooks::{HookMode, HookProvider, install_hooks};
+use unsloppy_lang_rust::deps::{CargoDepsReport, parse_cargo_lock_text};
+use unsloppy_lang_rust::timings::{
+    TimingsReport, analyze_build_timings, parse_unit_data_from_html,
+};
+use unsloppy_report::batch_script::{
     BatchScriptFalsePositives, BatchScriptFormat, BatchScriptOptions, BatchScriptScope,
     generate_batch_script,
 };
-use core_receipt::builder::receipt_from_json;
-use core_receipt::diff::{diff_receipts, diff_to_json};
-use core_receipt::render::{render_diff_human, render_receipt_human};
-use core_runner::pack::LanguagePack;
-use core_runner::runner::{ApplyMode, CheckOptions, ScanScope, run_check, run_init};
-use core_scanner::dsm::{build_dsm, load_workspace_graph};
-use core_scanner::rules::CORE_RULES;
-use pack_rust::deps::{CargoDepsReport, parse_cargo_lock_text};
-use pack_rust::timings::{TimingsReport, analyze_build_timings, parse_unit_data_from_html};
-use rmcp::model::{CallToolResult, ContentBlock};
-use serde_json::{Map, Value, json};
+use unsloppy_report::builder::receipt_from_json;
+use unsloppy_report::diff::{diff_receipts, diff_to_json};
+use unsloppy_report::render::{render_diff_human, render_receipt_human};
+use unsloppy_scan::dsm::{build_dsm, load_workspace_graph};
+use unsloppy_scan::rules::CORE_RULES;
+use unsloppy_schema::config::load_repo_config;
+use unsloppy_schema::types::{Lang, RuleSpec};
 
 use crate::params::{
     BatchScriptParams, HooksInstallParams, InitParams, RulesParams, TimingsParams,

@@ -1,5 +1,5 @@
 [package]
-name = "unsloppy-core-runner"
+name = "unsloppy-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,19 +13,18 @@ keywords.workspace = true
 categories.workspace = true
 
 [lib]
-name = "core_runner"
 path = "src/lib.rs"
 
 [package.metadata.docs.rs]
 all-features = true
 
 [dependencies]
-core-contract.workspace = true
-core-io.workspace = true
-core-ratchet.workspace = true
-core-receipt.workspace = true
-core-scanner.workspace = true
-dirs.workspace = true
+unsloppy-schema.workspace = true
+unsloppy-sys.workspace = true
+unsloppy-policy.workspace = true
+unsloppy-report.workspace = true
+unsloppy-scan.workspace = true
+unsloppy-store.workspace = true
 rayon.workspace = true
 semver.workspace = true
 serde.workspace = true

@@ -8,14 +8,14 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_contract::types::{DefaultFeaturesMode, Lang, RepoConfig, RustFeatureSelection, Status};
-use core_io::probe_tool;
-use core_runner::companion_deslop_please::{
+use unsloppy_engine::companion_deslop_please::{
     deslop_please_ignore_lints, parse_deslop_please_json, parse_semver_triple, probe_deslop_please,
     run_deslop_please_gate_step, rust_deslop_please_cfg_args,
 };
-use core_runner::pack::ProbeLevel;
-use core_runner::runner::{CheckOptions, run_check};
+use unsloppy_engine::pack::ProbeLevel;
+use unsloppy_engine::runner::{CheckOptions, run_check};
+use unsloppy_schema::types::{DefaultFeaturesMode, Lang, RepoConfig, RustFeatureSelection, Status};
+use unsloppy_sys::probe_tool;
 
 static DP_TEST_SEQ: AtomicU64 = AtomicU64::new(0);
 

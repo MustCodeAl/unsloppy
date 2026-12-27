@@ -13,7 +13,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use core_contract::types::{Finding, Layer, Severity};
+use unsloppy_schema::types::{Finding, Layer, Severity};
 
 use crate::companion_util::{infer_lang_from_path, normalize_path, normalize_rule_id};
 
@@ -236,7 +236,7 @@ pub(crate) fn collect_antislop_findings(root: &Path) -> Vec<Finding> {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => findings.push(Finding {
                 rule_id: "ANTISLOP_AUDIT_READ_ERROR".to_string(),
-                lang: core_contract::types::Lang::Agnostic,
+                lang: unsloppy_schema::types::Lang::Agnostic,
                 layer: Layer::AiAuditA1,
                 severity: Severity::Warning,
                 file: rel_report,
@@ -252,7 +252,7 @@ pub(crate) fn collect_antislop_findings(root: &Path) -> Vec<Finding> {
         Ok(None) => {}
         Err(err) => findings.push(Finding {
             rule_id: "ANTISLOP_AUDIT_READ_ERROR".to_string(),
-            lang: core_contract::types::Lang::Agnostic,
+            lang: unsloppy_schema::types::Lang::Agnostic,
             layer: Layer::AiAuditA1,
             severity: Severity::Warning,
             file: "anti-slop".to_string(),
@@ -273,7 +273,7 @@ pub(crate) fn collect_antislop_findings(root: &Path) -> Vec<Finding> {
     {
         findings.push(Finding {
             rule_id: "ANTISLOP_R_37".to_string(),
-            lang: core_contract::types::Lang::TypeScript,
+            lang: unsloppy_schema::types::Lang::TypeScript,
             layer: Layer::AiAuditA1,
             severity: Severity::Warning,
             file: "package.json".to_string(),
@@ -468,7 +468,7 @@ fn extract_file_and_line(root: &Path, line: &str) -> Option<(String, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use core_contract::types::Lang;
+    use unsloppy_schema::types::Lang;
 
     use super::*;
 

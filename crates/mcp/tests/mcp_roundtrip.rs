@@ -3,15 +3,15 @@
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_runner::pack::LanguagePack;
-use mcp_server::{UnsloppyMcpServer, serve_on};
-use pack_go::GoPack;
-use pack_rust::RustPack;
-use pack_ts::TypeScriptPack;
-use pack_wire::WirePack;
 use rmcp::handler::server::ServerHandler;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use unsloppy_engine::pack::LanguagePack;
+use unsloppy_lang_go::GoPack;
+use unsloppy_lang_rust::RustPack;
+use unsloppy_lang_ts::TypeScriptPack;
+use unsloppy_lang_wire::WirePack;
+use unsloppy_mcp::{UnsloppyMcpServer, serve_on};
 
 static MCP_SEQ: AtomicU64 = AtomicU64::new(0);
 static RUST_PACK: RustPack = RustPack;
@@ -246,18 +246,19 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
     )
     .unwrap();
 
-    let base_receipt = core_receipt::builder::build_receipt(core_receipt::builder::ReceiptInput {
-        generated_at: "2026-01-01T00:00:00Z".to_string(),
-        git_head: None,
-        git_dirty: core_receipt::builder::GitDirtyState::Clean,
-        toolchain_versions: std::collections::BTreeMap::new(),
-        lockfile_hashes: std::collections::BTreeMap::new(),
-        steps: Vec::new(),
-        skipped_steps: Vec::new(),
-        assumptions: core_contract::types::CodeAssumptions::default(),
-        audit: core_contract::types::AuditSummary::default(),
-    });
-    let receipt_json = core_receipt::builder::receipt_to_json(&base_receipt).unwrap();
+    let base_receipt =
+        unsloppy_report::builder::build_receipt(unsloppy_report::builder::ReceiptInput {
+            generated_at: "2026-01-01T00:00:00Z".to_string(),
+            git_head: None,
+            git_dirty: unsloppy_report::builder::GitDirtyState::Clean,
+            toolchain_versions: std::collections::BTreeMap::new(),
+            lockfile_hashes: std::collections::BTreeMap::new(),
+            steps: Vec::new(),
+            skipped_steps: Vec::new(),
+            assumptions: unsloppy_schema::types::CodeAssumptions::default(),
+            audit: unsloppy_schema::types::AuditSummary::default(),
+        });
+    let receipt_json = unsloppy_report::builder::receipt_to_json(&base_receipt).unwrap();
     fs::write(dir.join(".unsloppy/receipt.json"), &receipt_json).unwrap();
     fs::write(dir.join(".unsloppy/base.json"), &receipt_json).unwrap();
 

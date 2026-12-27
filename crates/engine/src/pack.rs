@@ -1,15 +1,24 @@
-//! Trait interface implemented by every `pack-*` language or cross-wire pack.
+//! Trait interface implemented by every `lang-*` language or cross-wire pack.
 
-use core_io::Tone;
+use unsloppy_sys::Tone;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use core_contract::types::{
+use serde_json::{Value, json};
+use unsloppy_scan::walker::ScannedFile;
+use unsloppy_schema::types::{
     CodeAssumptions, Finding, Lang, Phase, RepoConfig, RuleProbe, RuleSpec, Status, StepResult,
 };
-use core_scanner::walker::ScannedFile;
-use serde_json::{Value, json};
+
+/// Scope filter controlling whether all workspace files or only uncommitted changes are scanned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanScope {
+    /// Scan all tracked/unignored files in the repository.
+    FullRepo,
+    /// Scan only modified and untracked files from `git status --porcelain`.
+    ChangedOnly,
+}
 
 /// Context passed into static D0 scanning hooks.
 #[derive(Debug, Clone)]
@@ -18,7 +27,7 @@ pub struct ScanContext<'a> {
     pub root: &'a Path,
     /// Discovered files (already filtered when `--changed` is used).
     pub files: &'a [ScannedFile],
-    /// Loaded `deslop.toml` settings.
+    /// Loaded `unsloppy.toml` settings.
     pub config: &'a RepoConfig,
 }
 
@@ -31,7 +40,7 @@ pub struct PackScan {
     pub assumptions: CodeAssumptions,
 }
 
-/// Execution mode for `deslop gate --fail-fast`.
+/// Execution mode for `unsloppy gate --fail-fast`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailFastMode {
     /// Run all non-skipped steps to collect a complete picture.
@@ -143,7 +152,7 @@ pub trait LanguagePack: Send + Sync {
 pub fn missing_tool_step(name: &str, install_hint: &str) -> StepResult {
     StepResult {
         name: name.to_string(),
-        layer: core_contract::types::Layer::BuildD1,
+        layer: unsloppy_schema::types::Layer::BuildD1,
         status: Status::Degraded,
         duration_ms: 0,
         summary: format!("Optional tool unavailable; step marked degraded ({install_hint})."),
@@ -155,7 +164,7 @@ pub fn missing_tool_step(name: &str, install_hint: &str) -> StepResult {
 /// Renders `deslop doctor` diagnostic probes into human-readable terminal text.
 #[must_use]
 pub fn render_doctor_human(checks: &[DoctorCheck]) -> String {
-    let style = core_io::Style::stdout();
+    let style = unsloppy_sys::Style::stdout();
     let mut out = style.section("Environment Doctor");
     let mut ok_count = 0usize;
     let mut opt_count = 0usize;
