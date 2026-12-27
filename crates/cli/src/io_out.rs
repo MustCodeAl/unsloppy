@@ -2,15 +2,22 @@
 
 use color_eyre::Section as _;
 use color_eyre::eyre::{Report, eyre};
+use unsloppy_sys::{OutputStream, write_stream};
 
 pub(crate) fn write_out(text: &str) {
-    if let Err(err) = unsloppy_sys::write_stdout(text) {
-        let _ = unsloppy_sys::write_stderr(&format!("unsloppy: stdout write failed: {err}\n"));
+    if let Err(err) = write_stream(OutputStream::Stdout, text)
+        && write_stream(
+            OutputStream::Stderr,
+            &format!("unsloppy: stdout write failed: {err}\n"),
+        )
+        .is_err()
+    {
+        // Stderr is unavailable while reporting a stdout write failure.
     }
 }
 
 pub(crate) fn write_err(text: &str) {
-    if unsloppy_sys::write_stderr(text).is_err() {
+    if write_stream(OutputStream::Stderr, text).is_err() {
         std::process::exit(1);
     }
 }

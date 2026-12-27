@@ -8,8 +8,10 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt as _;
 use unsloppy_lang_rust::deps::parse_cargo_lock_text;
 use unsloppy_lang_rust::timings::analyze_build_timings;
+use unsloppy_schema::config::env_flag;
 use unsloppy_store::{StoredRun, UnsloppyStore, repo_db_path};
 
 use crate::params::{InspectParams, TimingsParams};
@@ -254,8 +256,13 @@ async fn find_latest_timing_html_async(root: &Path) -> Option<PathBuf> {
 
     let mut newest: Option<(SystemTime, PathBuf)> = None;
     for dir in dirs {
-        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
-            continue;
+        let mut entries = match tokio::fs::read_dir(&dir).await {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == ErrorKind::NotFound => continue,
+            Err(err) => {
+                debug_mcp_io(&format!("read timing dir '{}'", dir.display()), &err).await;
+                continue;
+            }
         };
         while let Ok(Some(entry)) = entries.next_entry().await {
             let p = entry.path();
@@ -282,7 +289,7 @@ async fn find_latest_timing_html_async(root: &Path) -> Option<PathBuf> {
 async fn collect_workspace_features_async(root: &Path) -> BTreeMap<String, Vec<String>> {
     let mut out = BTreeMap::new();
     let root_manifest = root.join("Cargo.toml");
-    let root_raw = tokio::fs::read_to_string(&root_manifest).await.ok();
+    let root_raw = read_optional_manifest_async(&root_manifest).await;
     if let Some(ref raw) = root_raw
         && let Some((name, feats)) = parse_manifest_features(raw)
         && !feats.is_empty()
@@ -293,7 +300,7 @@ async fn collect_workspace_features_async(root: &Path) -> BTreeMap<String, Vec<S
     let member_dirs = workspace_member_dirs_async(root, root_raw.as_deref()).await;
     for dir in member_dirs {
         let manifest = dir.join("Cargo.toml");
-        let Ok(raw) = tokio::fs::read_to_string(&manifest).await else {
+        let Some(raw) = read_optional_manifest_async(&manifest).await else {
             continue;
         };
         if let Some((name, feats)) = parse_manifest_features(&raw)
@@ -387,6 +394,30 @@ fn parse_manifest_features(raw: &str) -> Option<(String, Vec<String>)> {
     let name = parsed.package?.name?;
     let feats: Vec<String> = parsed.features.unwrap_or_default().into_keys().collect();
     Some((name, feats))
+}
+
+async fn read_optional_manifest_async(path: &Path) -> Option<String> {
+    match tokio::fs::read_to_string(path).await {
+        Ok(raw) => Some(raw),
+        Err(err) if err.kind() == ErrorKind::NotFound => None,
+        Err(err) => {
+            debug_mcp_io(&format!("read manifest '{}'", path.display()), &err).await;
+            None
+        }
+    }
+}
+
+async fn debug_mcp_io(context: &str, err: &std::io::Error) {
+    if env_flag("DEBUG_STORE") {
+        let mut stderr = tokio::io::stderr();
+        if stderr
+            .write_all(format!("unsloppy-mcp: {context}: {err}\n").as_bytes())
+            .await
+            .is_err()
+        {
+            // Ignore secondary stderr write failures while logging optional debug context.
+        }
+    }
 }
 
 fn err_out(msg: String) -> ToolCallResult {

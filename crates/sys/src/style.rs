@@ -7,7 +7,7 @@
 //! `--color auto|always|never`, `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE`, `TERM=dumb`, and TTYs.
 
 use std::fmt::Write as _;
-use std::io::{self, Write as _};
+use std::io;
 
 use anstyle::{AnsiColor, Color as AnstyleColor, Style as AnstyleStyle};
 
@@ -24,46 +24,22 @@ pub enum ColorChoice {
 }
 
 impl ColorChoice {
-    /// Parses a CLI `--color` option (`auto`, `always`, `never`).
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "auto" => Some(Self::Auto),
-            "always" => Some(Self::Always),
-            "never" => Some(Self::Never),
-            _ => None,
-        }
-    }
-
-    /// Canonical lowercase label.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Always => "always",
-            Self::Never => "never",
-        }
-    }
-
-    /// Converts this policy into an `anstream::ColorChoice`.
-    #[must_use]
-    pub const fn to_anstream(self) -> anstream::ColorChoice {
+    const fn to_anstream(self) -> anstream::ColorChoice {
         match self {
             Self::Auto => anstream::ColorChoice::Auto,
             Self::Always => anstream::ColorChoice::Always,
             Self::Never => anstream::ColorChoice::Never,
         }
     }
+}
 
-    /// Converts an `anstream::ColorChoice` into [`ColorChoice`].
-    #[must_use]
-    pub const fn from_anstream(choice: anstream::ColorChoice) -> Self {
-        match choice {
-            anstream::ColorChoice::Auto => Self::Auto,
-            anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi => Self::Always,
-            anstream::ColorChoice::Never => Self::Never,
-        }
-    }
+/// Target terminal output stream for broken-pipe-safe `anstream` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputStream {
+    /// Process standard output (`anstream::stdout()`).
+    Stdout,
+    /// Process standard error (`anstream::stderr()`).
+    Stderr,
 }
 
 /// Sets the process-wide terminal color policy managed by `anstream`.
@@ -71,37 +47,22 @@ pub fn set_color_choice(choice: ColorChoice) {
     choice.to_anstream().write_global();
 }
 
-/// Returns the active process-wide terminal color policy managed by `anstream`.
-#[must_use]
-pub fn active_color_choice() -> ColorChoice {
-    ColorChoice::from_anstream(anstream::ColorChoice::global())
-}
-
-/// Writes `text` to standard output through `anstream::stdout()`, automatically stripping ANSI
-/// escape codes when piped, when `NO_COLOR` is set, or when `--color never` is active.
+/// Writes `text` to the selected `anstream` stream, automatically stripping ANSI escape codes when
+/// piped, when `NO_COLOR` is set, or when `--color never` is active.
 ///
 /// Broken-pipe (`EPIPE`) errors are treated as clean termination (`Ok(())`).
 ///
 /// # Errors
-/// Returns any non-`BrokenPipe` I/O error raised while writing to standard output.
-pub fn write_stdout(text: &str) -> io::Result<()> {
-    let mut stream = anstream::stdout().lock();
-    match stream.write_all(text.as_bytes()) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(err) => Err(err),
+/// Returns any non-`BrokenPipe` I/O error raised while writing to the stream.
+pub fn write_stream(stream: OutputStream, text: &str) -> io::Result<()> {
+    match stream {
+        OutputStream::Stdout => write_ignoring_broken_pipe(anstream::stdout().lock(), text),
+        OutputStream::Stderr => write_ignoring_broken_pipe(anstream::stderr().lock(), text),
     }
 }
 
-/// Writes `text` to standard error through `anstream::stderr()`, honoring the active global color choice.
-///
-/// Broken-pipe (`EPIPE`) errors are treated as clean termination (`Ok(())`).
-///
-/// # Errors
-/// Returns any non-`BrokenPipe` I/O error raised while writing to standard error.
-pub fn write_stderr(text: &str) -> io::Result<()> {
-    let mut stream = anstream::stderr().lock();
-    match stream.write_all(text.as_bytes()) {
+fn write_ignoring_broken_pipe(mut writer: impl io::Write, text: &str) -> io::Result<()> {
+    match writer.write_all(text.as_bytes()) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         Err(err) => Err(err),
@@ -141,86 +102,51 @@ pub enum Tone {
     AccentPill,
 }
 
+const fn fg(color: AnsiColor) -> AnstyleStyle {
+    AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(color)))
+}
+
+const fn fg_bold(color: AnsiColor) -> AnstyleStyle {
+    fg(color).bold()
+}
+
+const fn pill_style(foreground: AnsiColor, background: AnsiColor) -> AnstyleStyle {
+    fg(foreground)
+        .bg_color(Some(AnstyleColor::Ansi(background)))
+        .bold()
+}
+
 impl Tone {
     const fn anstyle(self) -> AnstyleStyle {
         match self {
             Self::Bold => AnstyleStyle::new().bold(),
             Self::Dim => AnstyleStyle::new().dimmed(),
-            Self::Red => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Red))),
-            Self::RedBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Red)))
-                .bold(),
-            Self::BrightRedBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightRed)))
-                .bold(),
-            Self::Green => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Green))),
-            Self::GreenBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Green)))
-                .bold(),
-            Self::BrightGreenBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightGreen)))
-                .bold(),
-            Self::Yellow => {
-                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
-            }
-            Self::YellowBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
-                .bold(),
-            Self::BrightYellowBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightYellow)))
-                .bold(),
-            Self::Blue => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Blue))),
-            Self::BlueBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Blue)))
-                .bold(),
-            Self::BrightBlueBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightBlue)))
-                .bold(),
-            Self::Magenta => {
-                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
-            }
-            Self::MagentaBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
-                .bold(),
-            Self::BrightMagenta => {
-                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightMagenta)))
-            }
-            Self::BrightMagentaBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightMagenta)))
-                .bold(),
-            Self::Cyan => AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan))),
-            Self::CyanBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan)))
-                .bold(),
-            Self::BrightCyan => {
-                AnstyleStyle::new().fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightCyan)))
-            }
-            Self::BrightCyanBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightCyan)))
-                .bold(),
-            Self::WhiteBold => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightWhite)))
-                .bold(),
-            Self::ErrorPill => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightWhite)))
-                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Red)))
-                .bold(),
-            Self::WarnPill => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Black)))
-                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Yellow)))
-                .bold(),
-            Self::PassPill => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Black)))
-                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Green)))
-                .bold(),
-            Self::InfoPill => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::Black)))
-                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Cyan)))
-                .bold(),
-            Self::AccentPill => AnstyleStyle::new()
-                .fg_color(Some(AnstyleColor::Ansi(AnsiColor::BrightWhite)))
-                .bg_color(Some(AnstyleColor::Ansi(AnsiColor::Magenta)))
-                .bold(),
+            Self::Red => fg(AnsiColor::Red),
+            Self::RedBold => fg_bold(AnsiColor::Red),
+            Self::BrightRedBold => fg_bold(AnsiColor::BrightRed),
+            Self::Green => fg(AnsiColor::Green),
+            Self::GreenBold => fg_bold(AnsiColor::Green),
+            Self::BrightGreenBold => fg_bold(AnsiColor::BrightGreen),
+            Self::Yellow => fg(AnsiColor::Yellow),
+            Self::YellowBold => fg_bold(AnsiColor::Yellow),
+            Self::BrightYellowBold => fg_bold(AnsiColor::BrightYellow),
+            Self::Blue => fg(AnsiColor::Blue),
+            Self::BlueBold => fg_bold(AnsiColor::Blue),
+            Self::BrightBlueBold => fg_bold(AnsiColor::BrightBlue),
+            Self::Magenta => fg(AnsiColor::Magenta),
+            Self::MagentaBold => fg_bold(AnsiColor::Magenta),
+            Self::BrightMagenta => fg(AnsiColor::BrightMagenta),
+            Self::BrightMagentaBold => fg_bold(AnsiColor::BrightMagenta),
+            Self::Cyan => fg(AnsiColor::Cyan),
+            Self::CyanBold => fg_bold(AnsiColor::Cyan),
+            Self::BrightCyan => fg(AnsiColor::BrightCyan),
+            Self::BrightCyanBold => fg_bold(AnsiColor::BrightCyan),
+            Self::WhiteBold => fg_bold(AnsiColor::BrightWhite),
+            Self::ErrorPill => pill_style(AnsiColor::BrightWhite, AnsiColor::Red),
+            Self::WarnPill => pill_style(AnsiColor::Black, AnsiColor::Yellow),
+            Self::PassPill => pill_style(AnsiColor::Black, AnsiColor::Green),
+            Self::InfoPill => pill_style(AnsiColor::Black, AnsiColor::Cyan),
+            Self::AccentPill => pill_style(AnsiColor::BrightWhite, AnsiColor::Magenta),
         }
     }
 }
@@ -242,24 +168,6 @@ impl Style {
                 anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi
             ),
         }
-    }
-
-    /// Always disables ANSI styling (for non-interactive or machine-parsed output).
-    #[must_use]
-    pub const fn plain() -> Self {
-        Self { enabled: false }
-    }
-
-    /// Always enables ANSI styling (useful for tests).
-    #[must_use]
-    pub const fn colored() -> Self {
-        Self { enabled: true }
-    }
-
-    /// Returns `true` when ANSI color emission is enabled on this `Style`.
-    #[must_use]
-    pub const fn is_colored(self) -> bool {
-        self.enabled
     }
 
     /// Wraps `text` with a standard 16-color `anstyle` tone when styling is enabled.
@@ -304,14 +212,9 @@ impl Style {
         let prose_style = prose_tone.map(Tone::anstyle);
         for chunk in text.split('`') {
             if in_code {
-                let _ = write!(out, "{code_style}`{chunk}`{code_style:#}");
+                write_code_span(&mut out, code_style, chunk);
             } else if !chunk.is_empty() {
-                match prose_style {
-                    Some(s) => {
-                        let _ = write!(out, "{s}{chunk}{s:#}");
-                    }
-                    None => out.push_str(chunk),
-                }
+                write_prose_span(&mut out, prose_style, chunk);
             }
             in_code = !in_code;
         }
@@ -322,14 +225,12 @@ impl Style {
     #[must_use]
     pub fn section(self, title: &str) -> String {
         if self.enabled {
+            let rule = section_rule(title);
             format!(
                 "{} {}\n{}\n",
                 self.paint(Tone::BrightCyanBold, "◆"),
                 self.paint(Tone::Bold, title),
-                self.paint(
-                    Tone::Blue,
-                    &"━".repeat(title.len().saturating_add(2).max(28))
-                )
+                self.paint(Tone::Blue, &rule)
             )
         } else {
             format!("=== {title} ===\n")
@@ -337,11 +238,52 @@ impl Style {
     }
 }
 
+fn write_code_span(out: &mut String, style: AnstyleStyle, chunk: &str) {
+    let _ = write!(out, "{style}`{chunk}`{style:#}");
+}
+
+fn write_prose_span(out: &mut String, style: Option<AnstyleStyle>, chunk: &str) {
+    match style {
+        Some(s) => {
+            let _ = write!(out, "{s}{chunk}{s:#}");
+        }
+        None => out.push_str(chunk),
+    }
+}
+
+fn section_rule(title: &str) -> String {
+    "━".repeat(title.len().saturating_add(2).max(28))
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write as _;
 
-    use super::{ColorChoice, Style, Tone, active_color_choice, set_color_choice};
+    use super::{ColorChoice, Style, Tone, set_color_choice};
+
+    impl ColorChoice {
+        const fn from_anstream(choice: anstream::ColorChoice) -> Self {
+            match choice {
+                anstream::ColorChoice::Auto => Self::Auto,
+                anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi => Self::Always,
+                anstream::ColorChoice::Never => Self::Never,
+            }
+        }
+    }
+
+    impl Style {
+        const fn plain() -> Self {
+            Self { enabled: false }
+        }
+
+        const fn colored() -> Self {
+            Self { enabled: true }
+        }
+    }
+
+    fn active_color_choice() -> ColorChoice {
+        ColorChoice::from_anstream(anstream::ColorChoice::global())
+    }
 
     #[test]
     fn plain_style_never_emits_escape_codes() {
@@ -367,11 +309,6 @@ mod tests {
             stripped.write_all(red.as_bytes()).unwrap();
         }
         assert_eq!(String::from_utf8(buf).unwrap(), "FAIL");
-
-        assert_eq!(ColorChoice::parse("auto"), Some(ColorChoice::Auto));
-        assert_eq!(ColorChoice::parse("always"), Some(ColorChoice::Always));
-        assert_eq!(ColorChoice::parse("never"), Some(ColorChoice::Never));
-        assert_eq!(ColorChoice::parse("bogus"), None);
 
         set_color_choice(ColorChoice::Never);
         assert_eq!(active_color_choice(), ColorChoice::Never);

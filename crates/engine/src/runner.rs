@@ -130,7 +130,7 @@ pub fn run_check(
     packs: &[&dyn LanguagePack],
 ) -> Result<CheckReport, String> {
     let start = Instant::now();
-    let config = load_repo_config(root)?;
+    let config = load_engine_config(root)?;
     let all_files = discover_files(root, &config);
     let existing_files: BTreeSet<String> = all_files.iter().map(|f| f.rel_path.clone()).collect();
     let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
@@ -327,7 +327,7 @@ pub fn run_gate(
     opts: GateOptions,
     packs: &[&dyn LanguagePack],
 ) -> Result<GateReport, String> {
-    let mut config = load_repo_config(root)?;
+    let mut config = load_engine_config(root)?;
     merge_with_steps(&mut config.rust_deep_checks, &opts.with_steps)?;
     let check_opts = CheckOptions {
         scope: ScanScope::FullRepo,
@@ -507,7 +507,7 @@ pub fn run_init(
     mode: ApplyMode,
     packs: &[&dyn LanguagePack],
 ) -> Result<Vec<InitAction>, String> {
-    let config = load_repo_config(root)?;
+    let config = load_engine_config(root)?;
     let enabled = select_packs(root, &config, None, packs);
     let enabled_langs: Vec<Lang> = enabled.iter().map(|p| p.lang()).collect();
     let mut raw_actions = Vec::new();
@@ -543,6 +543,13 @@ pub fn run_init(
     }
 
     Ok(actions)
+}
+
+fn load_engine_config(root: &Path) -> Result<RepoConfig, String> {
+    match load_repo_config(root) {
+        Ok(cfg) => Ok(cfg),
+        Err(err) => Err(err.to_string()),
+    }
 }
 
 fn select_files(root: &Path, scope: ScanScope, all: Vec<ScannedFile>) -> Vec<ScannedFile> {

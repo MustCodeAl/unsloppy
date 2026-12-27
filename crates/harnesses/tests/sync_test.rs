@@ -131,7 +131,7 @@ fn antigravity_ui_matches_mcp_catalog_and_hook_modes() {
 }
 
 #[test]
-fn bundled_ai_assets_match_workspace_root_ai_directory() -> Result<(), String> {
+fn bundled_ai_assets_match_workspace_root_ai_directory() -> Result<(), Box<dyn std::error::Error>> {
     let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let workspace_ai = crate_dir.join("../../ai");
     let bundled_ai = crate_dir.join("assets/ai");
@@ -152,18 +152,17 @@ fn bundled_ai_assets_match_workspace_root_ai_directory() -> Result<(), String> {
         "skills/rust-review/SKILL.md",
         "skills/rust-port/SKILL.md",
     ] {
-        let copy_text = fs::read_to_string(bundled_ai.join(rel))
-            .map_err(|err| format!("missing bundled assets/ai/{rel}: {err}"))?;
+        let copy_text = fs::read_to_string(bundled_ai.join(rel))?;
         if copy_text.is_empty() {
-            return Err(format!("bundled assets/ai/{rel} must not be empty"));
+            return Err(format!("bundled assets/ai/{rel} must not be empty").into());
         }
         if workspace_ai.is_dir() {
-            let src_text = fs::read_to_string(workspace_ai.join(rel))
-                .map_err(|err| format!("missing workspace ai/{rel}: {err}"))?;
+            let src_text = fs::read_to_string(workspace_ai.join(rel))?;
             if copy_text != src_text {
                 return Err(format!(
                     "crates/harnesses/assets/ai/{rel} drifted from repo-root ai/{rel}; sync with `cp -R ai crates/harnesses/assets/`"
-                ));
+                )
+                .into());
             }
         }
     }

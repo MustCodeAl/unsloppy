@@ -6,20 +6,14 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+pub use crate::config_error::ConfigError;
+use crate::config_validate::{
+    RawRuleException, build_feature_selection, parse_languages, parse_max_lines_by_lang,
+    parse_rule_exceptions, parse_rust_deep_checks, validate_max_lines, validate_min_coverage_lines,
+    validate_rust_target,
+};
 use crate::custom_rule::{RawCustomRule, parse_custom_rules};
-use crate::time::{ExpiryCheck, check_expiry};
-use crate::types::{DefaultFeaturesMode, Lang, RepoConfig, RuleException, RustFeatureSelection};
-
-const ALLOWED_KEYS: &str = "languages, max_prod_file_lines, max_prod_file_lines_by_lang, layer_order, crate_order, ts_layer_order, ts_tla_specs, exclude_dirs, disabled_rules, exceptions, wire_dto_types, wire_client_dirs, rust_features, rust_all_features, rust_no_default_features, rust_target, rust_deep_checks, rust_min_coverage_lines, custom_rules";
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-struct RawRuleException {
-    rule: String,
-    paths: Vec<String>,
-    reason: String,
-    expires_on: Option<String>,
-}
+use crate::types::RepoConfig;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -93,8 +87,8 @@ pub fn env_flag(suffix: &str) -> bool {
 /// local overrides, and `UNSLOPPY_*` environment variables.
 ///
 /// # Errors
-/// Returns a self-explanatory message if any discovered config file has invalid syntax or unknown keys.
-pub fn load_repo_config(root: &Path) -> Result<RepoConfig, String> {
+/// Returns [`ConfigError`] if any discovered config file has invalid syntax or unknown keys.
+pub fn load_repo_config(root: &Path) -> Result<RepoConfig, ConfigError> {
     load_repo_config_with_sources(root).map(|(cfg, _)| cfg)
 }
 
@@ -110,8 +104,10 @@ pub fn load_repo_config(root: &Path) -> Result<RepoConfig, String> {
 /// 6. Process environment variables (`UNSLOPPY_*`)
 ///
 /// # Errors
-/// Returns a self-explanatory message if any discovered config file has invalid syntax or invalid values.
-pub fn load_repo_config_with_sources(root: &Path) -> Result<(RepoConfig, Vec<String>), String> {
+/// Returns [`ConfigError`] if any discovered config file has invalid syntax or invalid values.
+pub fn load_repo_config_with_sources(
+    root: &Path,
+) -> Result<(RepoConfig, Vec<String>), ConfigError> {
     let mut cfg = RepoConfig::default();
     let mut sources = Vec::new();
     let mut has_explicit_feature_flags = (false, false, Vec::<String>::new());
@@ -180,24 +176,22 @@ fn resolve_global_config_path() -> Option<PathBuf> {
     None
 }
 
-fn read_config_file(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|err| {
-        format!(
-            "Could not read '{}': {err}. Fix file permissions or check the path.",
-            path.display()
-        )
+fn read_config_file(path: &Path) -> Result<String, ConfigError> {
+    fs::read_to_string(path).map_err(|source| ConfigError::ReadFile {
+        path: path.to_path_buf(),
+        source,
     })
 }
 
 /// Parses `unsloppy.toml` source text into `RepoConfig`.
 ///
 /// # Errors
-/// Reports the syntax or field error alongside the allowed configuration keys.
+/// Returns [`ConfigError`] describing the syntax or validation failure.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "used by unit tests and crate callers")
 )]
-pub(crate) fn parse_repo_config(raw: &str) -> Result<RepoConfig, String> {
+pub(crate) fn parse_repo_config(raw: &str) -> Result<RepoConfig, ConfigError> {
     let mut cfg = RepoConfig::default();
     let mut features_state = (false, false, Vec::new());
     let parsed = parse_raw_repo_config(raw, CONFIG_FILE_PRIMARY)?;
@@ -206,16 +200,18 @@ pub(crate) fn parse_repo_config(raw: &str) -> Result<RepoConfig, String> {
     Ok(cfg)
 }
 
-fn parse_raw_repo_config(raw: &str, source_label: &str) -> Result<RawRepoConfig, String> {
-    toml::from_str(raw)
-        .map_err(|err| format!("Invalid {source_label}: {err}. Allowed keys: {ALLOWED_KEYS}."))
+fn parse_raw_repo_config(raw: &str, source_label: &str) -> Result<RawRepoConfig, ConfigError> {
+    toml::from_str(raw).map_err(|source| ConfigError::ParseConfigToml {
+        source_label: source_label.to_owned(),
+        source,
+    })
 }
 
 fn apply_raw_config(
     cfg: &mut RepoConfig,
     feat_state: &mut (bool, bool, Vec<String>),
     mut parsed: RawRepoConfig,
-) -> Result<(), String> {
+) -> Result<(), ConfigError> {
     if let Some(langs) = parsed.languages.take() {
         cfg.languages = parse_languages(&langs)?;
     }
@@ -283,9 +279,11 @@ fn apply_mise_config(
     feat_state: &mut (bool, bool, Vec<String>),
     raw: &str,
     label: &str,
-) -> Result<bool, String> {
-    let table: toml::Value =
-        toml::from_str(raw).map_err(|err| format!("Invalid {label}: {err}."))?;
+) -> Result<bool, ConfigError> {
+    let table: toml::Value = toml::from_str(raw).map_err(|source| ConfigError::ParseMiseToml {
+        source_label: label.to_owned(),
+        source,
+    })?;
     let mut touched = false;
 
     let settings_tbl = table
@@ -323,7 +321,7 @@ fn apply_mise_config(
 fn apply_env_overrides(
     cfg: &mut RepoConfig,
     feat_state: &mut (bool, bool, Vec<String>),
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, ConfigError> {
     let mut sources = Vec::new();
     let applied = apply_kv_overrides(cfg, feat_state, env_var, "env")?;
     if applied {
@@ -339,13 +337,13 @@ fn split_csv(raw: &str) -> Vec<String> {
         .collect()
 }
 
-fn parse_env_bool(raw: &str, key: &str, source: &str) -> Result<bool, String> {
+fn parse_env_bool(raw: &str, key: &str, source: &str) -> Result<bool, ConfigError> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "true" | "1" | "yes" | "on" => Ok(true),
         "false" | "0" | "no" | "off" => Ok(false),
-        other => Err(format!(
+        other => Err(ConfigError::Validation(format!(
             "Invalid {source} value '{other}' for UNSLOPPY_{key}: expected true/false or 1/0."
-        )),
+        ))),
     }
 }
 
@@ -354,7 +352,7 @@ fn apply_kv_overrides<F>(
     feat_state: &mut (bool, bool, Vec<String>),
     get: F,
     source: &str,
-) -> Result<bool, String>
+) -> Result<bool, ConfigError>
 where
     F: Fn(&str) -> Option<String>,
 {
@@ -364,9 +362,16 @@ where
         touched = true;
     }
     if let Some(raw) = get("MAX_PROD_FILE_LINES") {
-        let parsed: usize = raw.trim().parse().map_err(|err| {
-            format!("Invalid {source} value '{raw}' for UNSLOPPY_MAX_PROD_FILE_LINES ({err}): expected positive integer.")
-        })?;
+        let parsed: usize =
+            raw.trim()
+                .parse()
+                .map_err(|parse_err| ConfigError::InvalidIntOverride {
+                    source_label: source.to_owned(),
+                    key: "MAX_PROD_FILE_LINES",
+                    raw: raw.clone(),
+                    expected: "positive integer",
+                    source: parse_err,
+                })?;
         cfg.max_prod_file_lines = validate_max_lines(Some(parsed), cfg.max_prod_file_lines)?;
         touched = true;
     }
@@ -399,195 +404,26 @@ where
         touched = true;
     }
     if let Some(raw) = get("RUST_MIN_COVERAGE_LINES") {
-        let parsed: u8 = raw.trim().parse().map_err(|err| {
-            format!("Invalid {source} value '{raw}' for UNSLOPPY_RUST_MIN_COVERAGE_LINES ({err}): expected 1..=100.")
-        })?;
+        let parsed: u8 =
+            raw.trim()
+                .parse()
+                .map_err(|parse_err| ConfigError::InvalidIntOverride {
+                    source_label: source.to_owned(),
+                    key: "RUST_MIN_COVERAGE_LINES",
+                    raw: raw.clone(),
+                    expected: "1..=100",
+                    source: parse_err,
+                })?;
         cfg.rust_min_coverage_lines = validate_min_coverage_lines(Some(parsed))?;
         touched = true;
     }
     Ok(touched)
 }
 
-fn parse_languages(items: &[String]) -> Result<Vec<Lang>, String> {
-    let mut out = Vec::new();
-    for item in items {
-        let lang = Lang::parse(item).ok_or_else(|| {
-            format!(
-                "Invalid unsloppy config: unknown language '{item}'. Supported values are rust, go, typescript."
-            )
-        })?;
-        if !out.contains(&lang) {
-            out.push(lang);
-        }
-    }
-    Ok(out)
-}
-
-fn parse_rule_exceptions(raw: Vec<RawRuleException>) -> Result<Vec<RuleException>, String> {
-    let mut out = Vec::with_capacity(raw.len());
-    for item in raw {
-        let rule = item.rule.trim().to_string();
-        if rule.len() < 4
-            || !rule
-                .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-        {
-            return Err(format!(
-                "Invalid unsloppy.toml exceptions.rule '{rule}': expected an uppercase rule ID (for example, `RUST_RAW_BOOL_PARAM` or `DESLOPFY_BLANKET_EXPECT`)."
-            ));
-        }
-        let paths: Vec<String> = item
-            .paths
-            .into_iter()
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .collect();
-        if paths.is_empty() {
-            return Err(format!(
-                "Invalid unsloppy.toml exceptions entry for '{rule}': `paths` must list at least one relative file path, directory prefix, or glob (use `disabled_rules` only for intentional repo-wide disables)."
-            ));
-        }
-        let reason = item.reason.trim().to_string();
-        if reason.chars().count() < 12 {
-            return Err(format!(
-                "Invalid unsloppy.toml exceptions entry for '{rule}': `reason` must be >= 12 characters explaining the concrete technical invariant."
-            ));
-        }
-        let expires_on = item
-            .expires_on
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        if let Some(ref exp) = expires_on
-            && check_expiry(exp, exp) == ExpiryCheck::InvalidDate
-        {
-            return Err(format!(
-                "Invalid unsloppy.toml exceptions entry for '{rule}': `expires_on` '{exp}' must use YYYY-MM-DD format."
-            ));
-        }
-        out.push(RuleException {
-            rule,
-            paths,
-            reason,
-            expires_on,
-        });
-    }
-    Ok(out)
-}
-
-fn validate_max_lines(explicit: Option<usize>, default_val: usize) -> Result<usize, String> {
-    let Some(limit) = explicit else {
-        return Ok(default_val);
-    };
-    if limit == 0 {
-        return Err(
-            "Invalid unsloppy config: `max_prod_file_lines` must be at least 1.".to_string(),
-        );
-    }
-    Ok(limit)
-}
-
-fn parse_max_lines_by_lang(raw: &BTreeMap<String, usize>) -> Result<BTreeMap<Lang, usize>, String> {
-    let mut out = BTreeMap::new();
-    for (lang_key, &limit) in raw {
-        let lang = Lang::parse(lang_key).ok_or_else(|| {
-            format!(
-                "Invalid unsloppy config: unknown language '{lang_key}' in `max_prod_file_lines_by_lang`. Supported values are rust, go, typescript."
-            )
-        })?;
-        if limit == 0 {
-            return Err(format!(
-                "Invalid unsloppy config: `max_prod_file_lines_by_lang.{lang_key}` must be at least 1."
-            ));
-        }
-        out.insert(lang, limit);
-    }
-    Ok(out)
-}
-
-fn build_feature_selection(
-    feat_state: (bool, bool, Vec<String>),
-) -> Result<RustFeatureSelection, String> {
-    let (all_features, no_default_features, features) = feat_state;
-    if all_features && (!features.is_empty() || no_default_features) {
-        return Err(
-            "Invalid unsloppy config: `rust_all_features = true` cannot be combined with `rust_features` or `rust_no_default_features = true`."
-                .to_string(),
-        );
-    }
-    if all_features {
-        Ok(RustFeatureSelection::AllFeatures)
-    } else if no_default_features || !features.is_empty() {
-        let default_features = if no_default_features {
-            DefaultFeaturesMode::DisableDefault
-        } else {
-            DefaultFeaturesMode::IncludeDefault
-        };
-        Ok(RustFeatureSelection::Selected {
-            default_features,
-            features,
-        })
-    } else {
-        Ok(RustFeatureSelection::Default)
-    }
-}
-
-fn parse_rust_deep_checks(items: &[String]) -> Result<Vec<String>, String> {
-    let all = crate::tools::all_deep_check_keys();
-    let mut out = Vec::new();
-    for raw in items {
-        let norm = raw.trim().to_ascii_lowercase();
-        if norm == "all" {
-            for &name in &all {
-                if !out.iter().any(|existing| existing == name) {
-                    out.push(name.to_string());
-                }
-            }
-            continue;
-        }
-        let Some(canonical) = crate::tools::resolve_deep_check_key(&norm) else {
-            return Err(format!(
-                "Invalid unsloppy config: unknown entry '{raw}' in `rust_deep_checks`. Supported values: {}, all.",
-                all.join(", ")
-            ));
-        };
-        if !out.iter().any(|existing| existing == canonical) {
-            out.push(canonical.to_string());
-        }
-    }
-    Ok(out)
-}
-
-fn validate_rust_target(val: Option<String>) -> Result<Option<String>, String> {
-    let Some(raw) = val else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("Invalid unsloppy config: `rust_target` must not be empty.".to_string());
-    }
-    if trimmed.starts_with('-') || trimmed.chars().any(char::is_whitespace) {
-        return Err(format!(
-            "Invalid unsloppy config: `rust_target` ('{trimmed}') must be a target triple like `x86_64-unknown-linux-gnu`."
-        ));
-    }
-    Ok(Some(trimmed.to_string()))
-}
-
-fn validate_min_coverage_lines(val: Option<u8>) -> Result<Option<u8>, String> {
-    let Some(pct) = val else {
-        return Ok(None);
-    };
-    if !(1..=100).contains(&pct) {
-        return Err(format!(
-            "Invalid unsloppy config: `rust_min_coverage_lines` must be between 1 and 100 (got {pct})."
-        ));
-    }
-    Ok(Some(pct))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{DefaultFeaturesMode, Lang, RustFeatureSelection};
 
     #[test]
     fn parses_full_unsloppy_toml() {
@@ -621,7 +457,7 @@ disabled_rules = []
     #[test]
     fn rejects_unknown_key_with_helpful_hint() {
         let err = parse_repo_config("bogus = 1").unwrap_err();
-        assert!(err.contains("Allowed keys"), "got: {err}");
+        assert!(err.to_string().contains("Allowed keys"), "got: {err}");
     }
 
     #[test]
@@ -644,9 +480,8 @@ disabled_rules = []
 
     #[test]
     fn layered_config_reads_mise_project_and_local_overrides() {
-        let dir = std::env::temp_dir().join(format!("unsloppy-layered-cfg-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let dir = temp_dir.path();
         fs::write(
             dir.join("mise.toml"),
             "[env]\nUNSLOPPY_MAX_PROD_FILE_LINES = \"700\"\nUNSLOPPY_EXCLUDE_DIRS = \"gen,vendor\"\n",
@@ -659,14 +494,12 @@ disabled_rules = []
         )
         .unwrap();
 
-        let (cfg, sources) = load_repo_config_with_sources(&dir).unwrap();
+        let (cfg, sources) = load_repo_config_with_sources(dir).unwrap();
         assert_eq!(cfg.max_prod_file_lines, 600);
         assert_eq!(cfg.exclude_dirs, vec!["gen", "vendor"]);
         assert_eq!(cfg.disabled_rules, vec!["RUST_CLONE_DENSITY"]);
         assert!(sources.iter().any(|s| s.contains("mise.toml")));
         assert!(sources.iter().any(|s| s.contains("unsloppy.toml")));
         assert!(sources.iter().any(|s| s.contains("unsloppy.local.toml")));
-
-        let _ = fs::remove_dir_all(&dir);
     }
 }

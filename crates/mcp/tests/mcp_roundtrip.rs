@@ -1,7 +1,6 @@
 //! Full `rmcp` `3.14` stdio/duplex protocol round-trip tests for `UnsloppyMcpServer`.
 
 use std::fs;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rmcp::handler::server::ServerHandler;
 use serde_json::Value;
@@ -13,7 +12,6 @@ use unsloppy_lang_ts::TypeScriptPack;
 use unsloppy_lang_wire::WirePack;
 use unsloppy_mcp::{UnsloppyMcpServer, serve_on};
 
-static MCP_SEQ: AtomicU64 = AtomicU64::new(0);
 static RUST_PACK: RustPack = RustPack;
 static GO_PACK: GoPack = GoPack;
 static TS_PACK: TypeScriptPack = TypeScriptPack;
@@ -159,9 +157,8 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     assert!(prompt_text.contains("E0382"));
 
     // 4. tools/call on a real temp repo (bad -> error, fixed -> ok)
-    let seq = MCP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("unsloppy-rmcp-{}-{seq}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let temp_dir = tempfile::tempdir().unwrap();
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
     fs::write(
@@ -218,15 +215,12 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     drop(client_write);
     drop(reader);
     let _ = server_task.await;
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
-    let seq = MCP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("unsloppy-rmcp-async-{}-{seq}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let temp_dir = tempfile::tempdir().unwrap();
+    let dir = temp_dir.path();
     fs::create_dir_all(dir.join(".unsloppy")).unwrap();
 
     fs::write(
@@ -374,5 +368,4 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
     drop(client_write);
     drop(reader);
     let _ = server_task.await;
-    let _ = fs::remove_dir_all(&dir);
 }

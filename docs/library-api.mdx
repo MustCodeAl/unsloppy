@@ -216,7 +216,7 @@ async fn query_latest_run(root: &Path) -> Result<(), StoreError> {
 
     | Variant | Returned By | Cause |
     | --- | --- | --- |
-    | `Config(String)` | `config()`, `dsm()` | Malformed TOML config or invalid env override |
+    | `Config(ConfigError)` | `config()`, `dsm()` | Structured config read, TOML parse, int override, or validation error preserving source |
     | `Check(String)` | `check()` | Config loading or static scanning failure |
     | `Gate(String)` | `gate()` | Config loading, step execution, or receipt persistence failure |
     | `Init(String)` | `init()` | Creating starter guardrails or hooks failed |

@@ -23,7 +23,11 @@ dirs.workspace = true
 globset.workspace = true
 jiff.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

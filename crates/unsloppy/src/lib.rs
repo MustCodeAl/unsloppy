@@ -41,7 +41,7 @@ pub use unsloppy_report::organize::{FalsePositiveFilter, FindingFilter, GroupBy}
 pub use unsloppy_report::render::render_check_with_options;
 pub use unsloppy_report::render_opts::{RenderOptions, Verbosity};
 pub use unsloppy_scan::dsm::{DsmReport, build_dsm, load_workspace_graph};
-pub use unsloppy_schema::config::{load_repo_config, load_repo_config_with_sources};
+pub use unsloppy_schema::config::{ConfigError, load_repo_config, load_repo_config_with_sources};
 pub use unsloppy_schema::tools::{TOOL_SPECS, ToolSpec, tool_by_key, tool_for_finding_id};
 pub use unsloppy_schema::types::{
     AuditSummary, CodeAssumptions, Finding, Lang, Layer, OutputFormat, Phase, RepoConfig,
@@ -112,7 +112,7 @@ impl Unsloppy {
     /// # Errors
     /// Returns [`UnsloppyError::Config`] if any discovered config file is malformed.
     pub fn config(&self) -> Result<(RepoConfig, Vec<String>), UnsloppyError> {
-        load_repo_config_with_sources(&self.root).map_err(UnsloppyError::Config)
+        Ok(load_repo_config_with_sources(&self.root)?)
     }
 
     /// Probes the local system toolchain, companion integrations, and build-cache conflicts.
@@ -194,7 +194,7 @@ impl Unsloppy {
     /// # Errors
     /// Returns [`UnsloppyError::Config`] if configuration loading fails.
     pub fn dsm(&self) -> Result<DsmReport, UnsloppyError> {
-        let cfg = load_repo_config(&self.root).map_err(UnsloppyError::Config)?;
+        let cfg = load_repo_config(&self.root)?;
         let graph = load_workspace_graph(&self.root);
         Ok(build_dsm(&graph, &cfg.crate_order, &cfg.layer_order))
     }
@@ -261,8 +261,8 @@ mod tests {
 
     #[test]
     fn programmatic_check_catches_unwrap_and_passes_clean_code() {
-        let dir = std::env::temp_dir().join(format!("unsloppy-lib-api-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let temp_dir = tempfile::tempdir().unwrap();
+        let dir = temp_dir.path();
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
             dir.join("Cargo.toml"),
@@ -275,7 +275,7 @@ mod tests {
         )
         .unwrap();
 
-        let client = Unsloppy::new(&dir);
+        let client = Unsloppy::new(dir);
         assert_eq!(CheckRequest::new(), CheckRequest::default());
         let bad = client.check(CheckRequest::new().strict()).unwrap();
         assert!(!bad.is_clean());
@@ -319,7 +319,5 @@ mod tests {
         );
         assert!(io_err.source().is_some());
         assert!(io_err.to_string().contains("missing.toml"));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

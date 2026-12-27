@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -319,8 +320,13 @@ impl CompanionFingerprints {
 
 fn stamp_antislop_audit_dir(root: &Path, buf: &mut String) {
     let audit_dir = root.join("anti-slop");
-    let Ok(entries) = fs::read_dir(&audit_dir) else {
-        return;
+    let entries = match fs::read_dir(&audit_dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == ErrorKind::NotFound => return,
+        Err(err) => {
+            debug_store_log(&format!("read_dir '{}'", audit_dir.display()), &err);
+            return;
+        }
     };
     let mut reports: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
@@ -343,25 +349,42 @@ fn stamp_antislop_audit_dir(root: &Path, buf: &mut String) {
 /// empty map if the store is unavailable in read-only sandboxes).
 #[must_use]
 pub(crate) fn load_companion_cache(root: &Path) -> BTreeMap<String, (String, Vec<Finding>)> {
-    let Ok(store) = SyncStore::open_for_repo(root) else {
-        return BTreeMap::new();
+    let store = match SyncStore::open_for_repo(root) {
+        Ok(store) => store,
+        Err(err) => {
+            debug_store_log("open store for companion cache load", &err);
+            return BTreeMap::new();
+        }
     };
-    store.load_companion_cache().unwrap_or_default()
+    match store.load_companion_cache() {
+        Ok(entries) => entries,
+        Err(err) => {
+            debug_store_log("load companion cache", &err);
+            BTreeMap::new()
+        }
+    }
 }
 
 /// Atomically persists a single companion tool's findings in the per-repository Turso SQL store.
 ///
-/// Failures (for example read-only cache directories) are silently ignored so checks stay resilient.
+/// Failures (for example read-only cache directories) are logged when `UNSLOPPY_DEBUG_STORE` is set
+/// so checks stay resilient.
 pub(crate) fn save_companion_entry(
     root: &Path,
     tool: &str,
     fingerprint: &str,
     findings: &[Finding],
 ) {
-    let Ok(store) = SyncStore::open_for_repo(root) else {
-        return;
+    let store = match SyncStore::open_for_repo(root) {
+        Ok(store) => store,
+        Err(err) => {
+            debug_store_log("open store for companion save", &err);
+            return;
+        }
     };
-    let _ = store.upsert_companion_entry(tool, fingerprint, findings);
+    if let Err(err) = store.upsert_companion_entry(tool, fingerprint, findings) {
+        debug_store_log("upsert companion entry", &err);
+    }
 }
 
 /// Best-effort persistence of a completed `check` run and its findings into the Turso SQL store.
@@ -371,23 +394,58 @@ pub(crate) fn persist_check_run(
     summary: &AuditSummary,
     findings: &[Finding],
 ) {
-    let Ok(store) = SyncStore::open_for_repo(root) else {
-        return;
+    let store = match SyncStore::open_for_repo(root) {
+        Ok(store) => store,
+        Err(err) => {
+            debug_store_log("open store for check run", &err);
+            return;
+        }
     };
     let scope_label = match scope {
         ScanScope::FullRepo => "full",
         ScanScope::ChangedOnly => "changed",
     };
     let git_sha = read_git_head_fast(root);
-    let _ = store.record_check_run(scope_label, summary, findings, git_sha.as_deref());
+    if let Err(err) = store.record_check_run(scope_label, summary, findings, git_sha.as_deref()) {
+        debug_store_log("record check run", &err);
+    }
 }
 
 /// Best-effort persistence of a completed `gate` receipt into the Turso SQL store.
 pub(crate) fn persist_gate_receipt(root: &Path, receipt: &VerificationReceipt) {
-    let Ok(store) = SyncStore::open_for_repo(root) else {
-        return;
+    let store = match SyncStore::open_for_repo(root) {
+        Ok(store) => store,
+        Err(err) => {
+            debug_store_log("open store for gate receipt", &err);
+            return;
+        }
     };
-    let _ = store.record_gate_receipt(receipt);
+    if let Err(err) = store.record_gate_receipt(receipt) {
+        debug_store_log("record gate receipt", &err);
+    }
+}
+
+fn read_optional_git_file(path: &Path) -> Option<String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == ErrorKind::NotFound => None,
+        Err(err) => {
+            debug_store_log(&format!("read '{}'", path.display()), &err);
+            None
+        }
+    }
+}
+
+fn debug_store_log(context: &str, err: &dyn std::fmt::Display) {
+    if env_flag("DEBUG_STORE")
+        && unsloppy_sys::write_stream(
+            unsloppy_sys::OutputStream::Stderr,
+            &format!("unsloppy-store: {context}: {err}\n"),
+        )
+        .is_err()
+    {
+        // Ignore secondary stderr write failures while logging optional store diagnostics.
+    }
 }
 
 fn read_git_head_fast(root: &Path) -> Option<String> {
@@ -395,7 +453,7 @@ fn read_git_head_fast(root: &Path) -> Option<String> {
     let git_dir = if dot_git.is_dir() {
         dot_git
     } else if dot_git.is_file() {
-        let raw = fs::read_to_string(&dot_git).ok()?;
+        let raw = read_optional_git_file(&dot_git)?;
         let target = raw.trim().strip_prefix("gitdir:")?.trim();
         let path = PathBuf::from(target);
         if path.is_absolute() {
@@ -407,34 +465,34 @@ fn read_git_head_fast(root: &Path) -> Option<String> {
         return None;
     };
 
-    let head_raw = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let head_raw = read_optional_git_file(&git_dir.join("HEAD"))?;
     let head = head_raw.trim();
     if let Some(rel_ref) = head.strip_prefix("ref:") {
         let rel_ref = rel_ref.trim();
-        if let Ok(sha) = fs::read_to_string(git_dir.join(rel_ref)) {
+        if let Some(sha) = read_optional_git_file(&git_dir.join(rel_ref)) {
             let trimmed = sha.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_owned());
             }
         }
-        let common_dir = fs::read_to_string(git_dir.join("commondir"))
-            .ok()
-            .map(|c| {
+        let common_dir = match read_optional_git_file(&git_dir.join("commondir")) {
+            Some(c) => {
                 let rel = PathBuf::from(c.trim());
                 if rel.is_absolute() {
                     rel
                 } else {
                     git_dir.join(rel)
                 }
-            })
-            .unwrap_or(git_dir);
-        if let Ok(sha) = fs::read_to_string(common_dir.join(rel_ref)) {
+            }
+            None => git_dir,
+        };
+        if let Some(sha) = read_optional_git_file(&common_dir.join(rel_ref)) {
             let trimmed = sha.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_owned());
             }
         }
-        if let Ok(packed) = fs::read_to_string(common_dir.join("packed-refs")) {
+        if let Some(packed) = read_optional_git_file(&common_dir.join("packed-refs")) {
             for line in packed.lines() {
                 let line = line.trim();
                 if line.is_empty() || line.starts_with('#') || line.starts_with('^') {

@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::organize::{GroupBy, classify_finding, finding_priority};
-use crate::render_batch::render_batch_plan;
-use crate::render_human_helpers::{
+use super::batch::render_batch_plan;
+use super::human_helpers::{
     LocMode, clean_finding_what, format_counts, group_findings_sorted, render_check_quiet,
     render_compact_file_locations, render_pass_line, strip_redundant_file_prefix,
 };
+use super::verbose::{VerboseOverflow, render_verbose_group};
+use crate::organize::{GroupBy, classify_finding, finding_priority};
 use crate::render_opts::{RenderOptions, Verbosity, priority_tone, score_colored, score_meter_bar};
-use crate::render_verbose::{VerboseOverflow, render_verbose_group};
 use unsloppy_schema::types::{AuditSummary, Finding, Severity};
 use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
 

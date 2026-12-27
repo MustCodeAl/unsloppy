@@ -14,18 +14,18 @@ use unsloppy_schema::types::Finding;
 
 static WIRE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn scan_wire_fixture(files: &[(&str, &str)]) -> Result<Vec<Finding>, String> {
+fn scan_wire_fixture(files: &[(&str, &str)]) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
     let seq = WIRE_SEQ.fetch_add(1, Ordering::Relaxed);
     let root: PathBuf =
         std::env::temp_dir().join(format!("deslop-wire-atf-{}-{seq}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&root)?;
     for (rel, body) in files {
         let full = root.join(rel);
         if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            fs::create_dir_all(parent)?;
         }
-        fs::write(&full, body).map_err(|e| e.to_string())?;
+        fs::write(&full, body)?;
     }
     let cfg = load_repo_config(&root)?;
     let discovered = discover_files(&root, &cfg);

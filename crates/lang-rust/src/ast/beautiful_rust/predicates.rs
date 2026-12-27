@@ -145,7 +145,7 @@ pub(super) fn collect_derives(attrs: &[Attribute]) -> BTreeSet<String> {
         if !attr.path().is_ident("derive") {
             continue;
         }
-        let Ok(list) = attr.meta.require_list() else {
+        let syn::Meta::List(list) = &attr.meta else {
             continue;
         };
         let tokens = list.tokens.to_string();

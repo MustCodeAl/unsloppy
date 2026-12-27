@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use serde_json::Value;
+use unsloppy_scan::walker::git_head_and_dirty;
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
 use unsloppy_sys::{binary_exists_on_path, run_command_bounded};
 
@@ -30,8 +31,15 @@ pub(crate) fn collect_tokensave_findings(
     }
 
     let mut out = Vec::new();
+    let (_, is_dirty) = git_head_and_dirty(root);
     std::thread::scope(|scope| {
         let h_diff = scope.spawn(|| {
+            // `tokensave quality-diff` compares committed branch tips (`base..HEAD`). When the
+            // working tree has uncommitted edits or renames and `tokensave sync` has indexed them,
+            // comparing the working-tree index against `HEAD` always yields a false incomplete diff.
+            if is_dirty {
+                return None;
+            }
             let base = resolve_tokensave_base_branch(root)?;
             let diff = run_command_bounded(
                 "tokensave",

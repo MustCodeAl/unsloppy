@@ -13,19 +13,11 @@ drop-call-result = 2
 ["crates/cli/src/cmd_receipt.rs"]
 flattened-error = 2
 
-["crates/cli/tests/cli_e2e.rs"]
-drop-call-result = 8
-
-["crates/schema/src/config.rs"]
-fixed-temp-path = 1
-flattened-error = 2
-
 ["crates/sys/src/exec.rs"]
-drop-call-result = 4
+drop-call-result = 2
 flattened-error = 1
 
 ["crates/sys/src/fs.rs"]
-drop-call-result = 2
 fixed-temp-path = 1
 
 ["crates/policy/src/ratchet.rs"]
@@ -76,16 +68,12 @@ swallowed-error = 1
 drop-call-result = 6
 flattened-error = 2
 
-["crates/mcp/tests/mcp_roundtrip.rs"]
-drop-call-result = 2
-
 ["crates/lang-go/src/arch_boundary/tests.rs"]
 drop-call-result = 2
 fixed-temp-path = 1
 
 ["crates/lang-go/tests/able_to_fail.rs"]
 drop-call-result = 2
-flattened-error = 3
 
 ["crates/lang-rust/src/ast/utf8_slice.rs"]
 duplicate-fn-body = 1
@@ -93,7 +81,6 @@ duplicate-fn-body = 1
 ["crates/lang-rust/src/crate_context.rs"]
 flattened-error = 1
 swallowed-error = 1
-write-only-field = 1
 
 ["crates/lang-rust/src/deps.rs"]
 fixed-temp-path = 1
@@ -111,9 +98,6 @@ swallowed-error = 3
 flattened-error = 3
 swallowed-error = 1
 
-["crates/lang-rust/src/scan/manifest.rs"]
-unused-underscore-param = 1
-
 ["crates/lang-rust/src/timings.rs"]
 flattened-error = 2
 result-to-default = 1
@@ -122,7 +106,6 @@ swallowed-error = 1
 ["crates/lang-rust/tests/able_to_fail.rs"]
 drop-call-result = 4
 fixed-temp-path = 1
-flattened-error = 3
 
 ["crates/lang-rust/tests/build_gate_kani.rs"]
 drop-call-result = 2
@@ -133,11 +116,9 @@ fixed-temp-path = 1
 
 ["crates/lang-ts/tests/able_to_fail.rs"]
 drop-call-result = 2
-flattened-error = 3
 
 ["crates/lang-ts/tests/build_gate_tla.rs"]
 drop-call-result = 17
 
 ["crates/lang-wire/tests/able_to_fail.rs"]
 drop-call-result = 2
-flattened-error = 3

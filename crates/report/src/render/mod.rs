@@ -1,5 +1,13 @@
 //! Self-explanatory renderers for audit findings, gate summaries, and verification receipts.
 
+mod agent;
+mod batch;
+mod formats;
+mod human;
+mod human_helpers;
+mod sarif;
+mod verbose;
+
 use serde_json::{Value, json};
 use unsloppy_schema::types::{
     AuditSummary, Finding, OutputFormat, Severity, Status, StepResult, VerificationReceipt,
@@ -31,16 +39,14 @@ pub fn render_check_with_options(
     opts: &RenderOptions,
 ) -> String {
     match format {
-        OutputFormat::Human => crate::render_human::render_check_human(findings, summary, opts),
-        OutputFormat::Agent => crate::render_agent::render_check_agent(findings, summary, opts),
+        OutputFormat::Human => human::render_check_human(findings, summary, opts),
+        OutputFormat::Agent => agent::render_check_agent(findings, summary, opts),
         OutputFormat::Json => render_check_json(findings, summary, opts),
-        OutputFormat::Jsonl => crate::render_formats::render_check_jsonl(findings, summary, opts),
-        OutputFormat::Markdown => {
-            crate::render_formats::render_check_markdown(findings, summary, opts)
-        }
-        OutputFormat::Tsv => crate::render_formats::render_check_tsv(findings, opts),
-        OutputFormat::Compact => crate::render_formats::render_check_compact(findings, summary),
-        OutputFormat::Sarif => crate::sarif::render_check_sarif(findings),
+        OutputFormat::Jsonl => formats::render_check_jsonl(findings, summary, opts),
+        OutputFormat::Markdown => formats::render_check_markdown(findings, summary, opts),
+        OutputFormat::Tsv => formats::render_check_tsv(findings, opts),
+        OutputFormat::Compact => formats::render_check_compact(findings, summary),
+        OutputFormat::Sarif => sarif::render_check_sarif(findings),
         OutputFormat::Github => render_check_github(findings),
     }
 }
