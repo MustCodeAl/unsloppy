@@ -10,24 +10,7 @@ use scraper::{Html, Selector};
 use crate::walker::ScannedFile;
 
 use super::css::{scan_css_stylesheet, scan_inline_style};
-use super::ui_finding;
-
-const AI_COPY_PHRASES: &[&str] = &[
-    "unlock the power",
-    "elevate your",
-    "revolutionizing",
-    "game-changer",
-    "next-generation",
-    "in today's fast-paced",
-    "marking a pivotal moment",
-    "seamless experience",
-    "i hope this helps",
-    "let me know if you have any questions",
-    "without further ado",
-    "great question!",
-];
-
-const DECORATIVE_AI_EMOJIS: &[char] = &['🚀', '✨', '🔥', '💡', '⚡', '🎯', '🤖'];
+use super::shared::{find_ai_copy_phrase, find_decorative_emoji, ui_finding};
 
 fn cached_selector<'a>(slot: &'a OnceLock<Option<Selector>>, css: &str) -> Option<&'a Selector> {
     slot.get_or_init(|| Selector::parse(css).ok()).as_ref()
@@ -356,18 +339,6 @@ pub(crate) fn scan_html_document(
             }
         }
     }
-}
-
-pub(super) fn find_ai_copy_phrase(text: &str) -> Option<&'static str> {
-    let lower = text.to_ascii_lowercase();
-    AI_COPY_PHRASES
-        .iter()
-        .copied()
-        .find(|phrase| lower.contains(phrase))
-}
-
-pub(super) fn find_decorative_emoji(text: &str) -> Option<char> {
-    text.chars().find(|ch| DECORATIVE_AI_EMOJIS.contains(ch))
 }
 
 fn find_line_containing(content: &str, needle: &str) -> Option<usize> {

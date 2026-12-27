@@ -52,6 +52,14 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
                 "cargo install cargo-audit --locked",
             )
         });
+        let h_outdated = scope.spawn(|| {
+            probe_optional(
+                "cargo-outdated",
+                "--version",
+                root,
+                "cargo install cargo-outdated --locked",
+            )
+        });
         let h_geiger = scope.spawn(|| {
             probe_optional(
                 "cargo-geiger",
@@ -155,6 +163,7 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
             h_clippy,
             h_deny,
             h_audit,
+            h_outdated,
             h_geiger,
             h_llvm_cov,
             h_careful,

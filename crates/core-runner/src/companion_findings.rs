@@ -10,6 +10,9 @@ use core_io::{binary_exists_on_path, run_command_bounded};
 use serde_json::Value;
 
 use crate::companion_antislop::collect_antislop_findings;
+use crate::companion_cache::{
+    CompanionFingerprints, is_rust_eco_input_path, load_companion_cache, save_companion_cache,
+};
 use crate::companion_deep_tools::collect_deep_companion_findings;
 use crate::companion_deslop_please::collect_deslop_please_findings;
 use crate::companion_rust_ecosystem::collect_rust_ecosystem_findings;
@@ -41,48 +44,127 @@ pub(crate) fn collect_companion_findings(
     config: &RepoConfig,
     lang_filter: Option<Lang>,
     disabled_rules: &BTreeSet<&str>,
+    fingerprints: &CompanionFingerprints,
 ) -> Vec<Finding> {
     if env_flag_with_legacy("SKIP_EXTERNAL_FINDINGS") {
         return Vec::new();
     }
 
-    let run_rust = lang_filter.is_none() || lang_filter == Some(Lang::Rust);
-    let mut findings = Vec::new();
-    std::thread::scope(|scope| {
-        let h_deslopfy = scope.spawn(|| {
-            if run_rust {
-                collect_deslopfy_findings(root, changed_files)
-            } else {
-                Vec::new()
-            }
-        });
-        let h_rust_eco = scope.spawn(|| {
-            if run_rust {
-                collect_rust_ecosystem_findings(root)
-            } else {
-                Vec::new()
-            }
-        });
-        let h_deep =
-            scope.spawn(|| collect_deep_companion_findings(root, config.rust_min_coverage_lines));
-        let h_please = scope
-            .spawn(|| collect_deslop_please_findings(root, lang_filter, config, disabled_rules));
-        let h_tokensave = scope.spawn(|| collect_tokensave_findings(root, workspace_files));
-        let h_antislop = scope.spawn(|| collect_antislop_findings(root));
-
-        for handle in [
-            h_deslopfy,
-            h_rust_eco,
-            h_deep,
-            h_please,
-            h_tokensave,
-            h_antislop,
-        ] {
-            if let Ok(batch) = handle.join() {
-                findings.extend(batch);
-            }
+    let cached = if fingerprints.is_enabled() {
+        load_companion_cache(root)
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    let lookup_cached = |tool: &str, fp: &str| -> Option<Vec<Finding>> {
+        if !fingerprints.is_enabled() || fp.is_empty() {
+            return None;
         }
-    });
+        cached
+            .get(tool)
+            .filter(|(saved_fp, _)| saved_fp == fp)
+            .map(|(_, items)| items.clone())
+    };
+
+    let run_rust = (lang_filter.is_none() || lang_filter == Some(Lang::Rust))
+        && changed_files.is_none_or(has_rust_changes);
+    let run_rust_eco = (lang_filter.is_none() || lang_filter == Some(Lang::Rust))
+        && changed_files.is_none_or(has_rust_manifest_changes);
+    let run_please = changed_files.is_none_or(has_code_changes);
+    let mut findings = Vec::new();
+    let mut updated_cache = cached.clone();
+    let mut cache_dirty = false;
+
+    let (deslopfy_res, rust_eco_res, please_res, ts_res, antislop_res, deep_res) =
+        std::thread::scope(|scope| {
+            let h_deslopfy = scope.spawn(|| {
+                if !run_rust {
+                    return (None, Vec::new());
+                }
+                if let Some(hit) = lookup_cached("deslopfy", &fingerprints.deslopfy) {
+                    return (None, hit);
+                }
+                let fresh = collect_deslopfy_findings(root, changed_files);
+                let fp = fingerprints
+                    .is_enabled()
+                    .then(|| fingerprints.deslopfy.clone());
+                (fp, fresh)
+            });
+            let h_rust_eco = scope.spawn(|| {
+                if !run_rust_eco {
+                    return (None, Vec::new());
+                }
+                if let Some(hit) = lookup_cached("rust_eco", &fingerprints.rust_eco) {
+                    return (None, hit);
+                }
+                let fresh = collect_rust_ecosystem_findings(root);
+                let fp = fingerprints
+                    .is_enabled()
+                    .then(|| fingerprints.rust_eco.clone());
+                (fp, fresh)
+            });
+            let h_deep = scope
+                .spawn(|| collect_deep_companion_findings(root, config.rust_min_coverage_lines));
+            let h_please = scope.spawn(|| {
+                if !run_please {
+                    return (None, Vec::new());
+                }
+                if let Some(hit) = lookup_cached("deslop_please", &fingerprints.deslop_please) {
+                    return (None, hit);
+                }
+                let fresh =
+                    collect_deslop_please_findings(root, lang_filter, config, disabled_rules);
+                let fp = fingerprints
+                    .is_enabled()
+                    .then(|| fingerprints.deslop_please.clone());
+                (fp, fresh)
+            });
+            let h_tokensave = scope.spawn(|| {
+                if let Some(hit) = lookup_cached("tokensave", &fingerprints.tokensave) {
+                    return (None, hit);
+                }
+                let fresh = collect_tokensave_findings(root, workspace_files);
+                let fp = fingerprints
+                    .is_enabled()
+                    .then(|| fingerprints.tokensave.clone());
+                (fp, fresh)
+            });
+            let h_antislop = scope.spawn(|| {
+                if let Some(hit) = lookup_cached("antislop", &fingerprints.antislop) {
+                    return (None, hit);
+                }
+                let fresh = collect_antislop_findings(root);
+                let fp = fingerprints
+                    .is_enabled()
+                    .then(|| fingerprints.antislop.clone());
+                (fp, fresh)
+            });
+
+            let d = h_deslopfy.join().unwrap_or((None, Vec::new()));
+            let eco = h_rust_eco.join().unwrap_or((None, Vec::new()));
+            let p = h_please.join().unwrap_or((None, Vec::new()));
+            let t = h_tokensave.join().unwrap_or((None, Vec::new()));
+            let a = h_antislop.join().unwrap_or((None, Vec::new()));
+            let deep = h_deep.join().unwrap_or_default();
+            (d, eco, p, t, a, deep)
+        });
+
+    for (key, (fresh_fp, batch)) in [
+        ("deslopfy", deslopfy_res),
+        ("rust_eco", rust_eco_res),
+        ("deslop_please", please_res),
+        ("tokensave", ts_res),
+        ("antislop", antislop_res),
+    ] {
+        if let Some(fp) = fresh_fp {
+            updated_cache.insert(key.to_string(), (fp, batch.clone()));
+            cache_dirty = true;
+        }
+        findings.extend(batch);
+    }
+    findings.extend(deep_res);
+    if fingerprints.is_enabled() && cache_dirty {
+        save_companion_cache(root, updated_cache);
+    }
 
     let mut seen: BTreeSet<(String, String, usize)> = BTreeSet::new();
     findings
@@ -93,6 +175,43 @@ pub(crate) fn collect_companion_findings(
         .filter(|f| changed_files.is_none_or(|set| f.file == "." || set.contains(f.file.as_str())))
         .filter(|f| seen.insert((f.rule_id.clone(), f.file.clone(), f.line)))
         .collect()
+}
+
+fn has_rust_changes(changed: &BTreeSet<&str>) -> bool {
+    changed.iter().any(|p| {
+        p.ends_with(".rs")
+            || p.ends_with("Cargo.toml")
+            || p.ends_with("Cargo.lock")
+            || p.ends_with("deslopfy.toml")
+            || p.ends_with("deslopfy-baseline.toml")
+    })
+}
+
+fn has_rust_manifest_changes(changed: &BTreeSet<&str>) -> bool {
+    changed.iter().any(|p| is_rust_eco_input_path(p))
+}
+
+fn has_code_changes(changed: &BTreeSet<&str>) -> bool {
+    changed.iter().any(|p| {
+        p.ends_with(".rs")
+            || p.ends_with(".go")
+            || p.ends_with(".ts")
+            || p.ends_with(".tsx")
+            || p.ends_with(".js")
+            || p.ends_with(".jsx")
+            || p.ends_with(".py")
+            || p.ends_with(".swift")
+            || p.ends_with(".java")
+            || p.ends_with(".kt")
+            || p.ends_with(".c")
+            || p.ends_with(".cc")
+            || p.ends_with(".cpp")
+            || p.ends_with(".h")
+            || p.ends_with("Cargo.toml")
+            || p.ends_with("go.mod")
+            || p.ends_with("package.json")
+            || p.ends_with(".deslop-please.allow")
+    })
 }
 
 fn is_excluded_path(rel: &str, exclude_dirs: &[String]) -> bool {
@@ -365,5 +484,21 @@ mod tests {
         assert!(parsed[2].what.contains("generated prelude bindings"));
         assert_eq!(parsed[3].rule_id, "DESLOPFY_FILE_ERROR");
         assert_eq!(parsed[3].file, "src/broken.rs");
+    }
+
+    #[test]
+    fn rust_manifest_change_filter_skips_source_only_edits() {
+        let src_only: BTreeSet<&str> = ["crates/core-io/src/exec.rs", "README.md"]
+            .into_iter()
+            .collect();
+        assert!(!has_rust_manifest_changes(&src_only));
+
+        let with_deny: BTreeSet<&str> = ["crates/core-io/src/exec.rs", "deny.toml"]
+            .into_iter()
+            .collect();
+        assert!(has_rust_manifest_changes(&with_deny));
+
+        let with_lock: BTreeSet<&str> = ["Cargo.lock"].into_iter().collect();
+        assert!(has_rust_manifest_changes(&with_lock));
     }
 }

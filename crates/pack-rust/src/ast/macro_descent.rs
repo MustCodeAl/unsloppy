@@ -44,15 +44,15 @@ where
     V: for<'ast> Visit<'ast>,
 {
     match body {
-        ParsedMacroBody::File(file) => visitor.visit_file(file),
+        ParsedMacroBody::File(file) => syn::visit::Visit::visit_file(visitor, file),
         ParsedMacroBody::Stmts(stmts) => {
             for stmt in stmts {
-                visitor.visit_stmt(stmt);
+                syn::visit::Visit::visit_stmt(visitor, stmt);
             }
         }
         ParsedMacroBody::Exprs(exprs) => {
             for expr in exprs {
-                visitor.visit_expr(expr);
+                syn::visit::Visit::visit_expr(visitor, expr);
             }
         }
     }
@@ -288,7 +288,7 @@ mod tests {
         assert!(
             cfg_all_items
                 .iter()
-                .all(|it| !crate::ast::regions::item_attrs(it).is_empty())
+                .all(|it| !crate::ast::common::item_attrs(it).is_empty())
         );
 
         let select_mac = first_macro(
@@ -340,11 +340,11 @@ mod tests {
             macro_depth: 0,
             calls: 0,
         };
-        depth_vis.visit_file(&deep);
+        visit::visit_file(&mut depth_vis, &deep);
         assert_eq!(depth_vis.calls, 0);
 
         let within = syn::parse_file("m1!(m2!(leaf_ok()));\n").unwrap();
-        depth_vis.visit_file(&within);
+        visit::visit_file(&mut depth_vis, &within);
         assert_eq!(depth_vis.calls, 1);
     }
 }

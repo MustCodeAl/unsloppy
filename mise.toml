@@ -4,8 +4,8 @@
 [tools]
 # Uses the system-installed Rust toolchain (no pinned version download).
 mr-boxington = "latest"
-cargo-deny = "0.20"
-cargo-nextest = "0.9"
+cargo-deny = "latest"
+cargo-nextest = "latest"
 
 [env]
 CARGO_TERM_COLOR = "auto"
@@ -52,6 +52,10 @@ run = "cargo deny check"
 [tasks.audit]
 description = "Check Cargo.lock for RustSec security advisories via cargo-audit"
 run = "cargo audit"
+
+[tasks.outdated]
+description = "Check Cargo.toml dependencies for compatible and latest updates via cargo-outdated"
+run = "cargo outdated --workspace --root-deps-only"
 
 [tasks.geiger]
 description = "Audit unsafe Rust code usage across workspace and dependencies via cargo-geiger"
@@ -113,9 +117,9 @@ run = "sh scripts/publish-crates.sh --check"
 # --- Self-Hosted unsloppy Workflows ---
 
 [tasks."unsloppy:check"]
-description = "Dogfood unsloppy against this repository with strict mode"
+description = "Dogfood unsloppy against this repository with strict verbose mode"
 alias = "check"
-run = "cargo run --quiet --bin unsloppy -- check --strict"
+run = "cargo run --quiet --bin unsloppy -- check --strict --verbose"
 
 [tasks."unsloppy:doctor"]
 description = "Probe local toolchains and optional external companions"

@@ -3,13 +3,13 @@ title: "MCP Server (46 AI Clients)"
 description: "Stdio rmcp 3.17 MCP server reference: all 15 unsloppy_* tools, 6 guided prompts, human-only waiver enforcement, and 46-client registration via mcp-dock-lib-rs."
 ---
 
-<Badge color="purple">rmcp 3.17</Badge> <Badge color="blue">15 Tools · 6 Prompts</Badge> <Badge color="green">46 AI Clients</Badge>
+<Badge color="orange">v0.8.1</Badge> <Badge color="purple">rmcp 3.17</Badge> <Badge color="blue">15 Tools · 6 Prompts</Badge> <Badge color="green">46 AI Clients</Badge>
 
 <Warning>
 Waivers (`unsloppy waive`) are strictly human-only CLI governance and are intentionally unavailable over MCP so AI agents cannot waive their own findings.
 </Warning>
 
-`unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp` `3.14`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **15 `unsloppy_*` verification/architecture/setup tools**, and **6 guided prompts**.
+`unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp` `3.17`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **15 advertised `unsloppy_*` verification/architecture/setup tools** (plus `unsloppy_waive` intercepted and refused as human-only), and **6 guided prompts**. In `v0.8.1`, `unsloppy_check` defaults to `format: "agent"` and `verbosity: "verbose"` and includes `duration_ms` and `next_actions` in `structuredContent`.
 
 Client discovery, registration, drift detection, and snippet generation are powered by **[`mcp-dock-lib-rs`](https://crates.io/crates/mcp-dock-lib-rs) `0.4.3`** across **46 verified AI clients**.
 
@@ -113,8 +113,8 @@ Every tool runs on a blocking worker pool (`tokio::task::spawn_blocking`) and re
   - `changed: bool` — Scan only uncommitted/untracked git files (default: `false`).
   - `strict: bool` — Treat warnings as errors when setting `isError` (default: `false`).
   - `summary_only: bool` — Return counts and score only without per-finding details (default: `false`).
-  - `format: Option<String>` — Text format: `human` (default), `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, or `github`.
-  - `verbosity: Option<String>` — Detail level: `quiet`, `normal` (default), or `verbose`.
+  - `format: Option<String>`: Text format: `agent` (default in MCP, zero-ANSI `UNSLOPPY_REPORT v1` brief), `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, or `github`.
+  - `verbosity: Option<String>`: Detail level: `quiet`, `normal`, or `verbose` (default in MCP for full rule-deduplicated `What`/`Why`/`Fix`/`Meta` context).
   - `group_by: Option<String>` — Organize by: `type`, `file` (default), `directory`, `workspace`, `tool`, `severity`, `language`, `complexity`, `stage`, `certainty`, `false-positive`, `priority`, or `rule`.
   - `fields: Vec<String> | String` — Comma-separated string or JSON array of finding keys to retain (token-shaped output).
   - `sections: Vec<String> | String` — Comma-separated string or JSON array of top-level JSON sections to keep.
@@ -131,8 +131,8 @@ Every tool runs on a blocking worker pool (`tokio::task::spawn_blocking`) and re
   - `false_positives: Option<String>` — Policy: `include` (default), `only`, or `exclude`.
   - `max_findings: Option<usize>` — Maximum findings before truncating (default: `50`).
 - **Output (`CheckOutputSchema`, shaped by `sections` / `verbosity`)**:
-  - `errors: usize`, `warnings: usize`, `score: u32`, `truncated: bool`
-  - `facets: Map<String, Value>`, `organized: Map<String, Value>`, `findings: Vec<Value>`, `by_file: Vec<Value>`, `batch_hints: Vec<Value>`, `concurrency_plan: Map<String, Value>`
+  - `errors: usize`, `warnings: usize`, `score: u32`, `duration_ms: u64`, `truncated: bool`
+  - `facets: Map<String, Value>`, `organized: Map<String, Value>`, `findings: Vec<Value>`, `by_file: Vec<Value>`, `batch_hints: Vec<Value>`, `concurrency_plan: Map<String, Value>`, `next_actions: Vec<String>`
   - Also includes `files_scanned`, `waived_count`, `total_findings`, `shown_findings`, and `verbosity` when unshaped.
 
 #### 3.3 `unsloppy_gate`

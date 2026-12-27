@@ -7,9 +7,19 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::custom_rule::{RawCustomRule, parse_custom_rules};
-use crate::types::{DefaultFeaturesMode, Lang, RepoConfig, RustFeatureSelection};
+use crate::time::{ExpiryCheck, check_expiry};
+use crate::types::{DefaultFeaturesMode, Lang, RepoConfig, RuleException, RustFeatureSelection};
 
-const ALLOWED_KEYS: &str = "languages, max_prod_file_lines, max_prod_file_lines_by_lang, layer_order, crate_order, ts_layer_order, ts_tla_specs, exclude_dirs, disabled_rules, wire_dto_types, wire_client_dirs, rust_features, rust_all_features, rust_no_default_features, rust_target, rust_deep_checks, rust_min_coverage_lines, custom_rules";
+const ALLOWED_KEYS: &str = "languages, max_prod_file_lines, max_prod_file_lines_by_lang, layer_order, crate_order, ts_layer_order, ts_tla_specs, exclude_dirs, disabled_rules, exceptions, wire_dto_types, wire_client_dirs, rust_features, rust_all_features, rust_no_default_features, rust_target, rust_deep_checks, rust_min_coverage_lines, custom_rules";
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct RawRuleException {
+    rule: String,
+    paths: Vec<String>,
+    reason: String,
+    expires_on: Option<String>,
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -23,6 +33,7 @@ struct RawRepoConfig {
     ts_tla_specs: Option<Vec<String>>,
     exclude_dirs: Option<Vec<String>>,
     disabled_rules: Option<Vec<String>>,
+    exceptions: Vec<RawRuleException>,
     wire_dto_types: Option<Vec<String>>,
     wire_client_dirs: Option<Vec<String>>,
     rust_features: Option<Vec<String>>,
@@ -176,11 +187,7 @@ fn resolve_global_config_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(|h| PathBuf::from(h).join(".config"))
-        })?;
+        .or_else(dirs::config_dir)?;
     for rel in ["unsloppy/config.toml", "unsloppy/unsloppy.toml"] {
         let candidate = base.join(rel);
         if candidate.is_file() {
@@ -252,6 +259,10 @@ fn apply_raw_config(
     }
     if let Some(v) = parsed.disabled_rules.take() {
         cfg.disabled_rules = v;
+    }
+    if !parsed.exceptions.is_empty() {
+        let extra = parse_rule_exceptions(std::mem::take(&mut parsed.exceptions))?;
+        cfg.exceptions.extend(extra);
     }
     if let Some(v) = parsed.wire_dto_types.take() {
         cfg.wire_dto_types = v;
@@ -430,6 +441,57 @@ fn parse_languages(items: &[String]) -> Result<Vec<Lang>, String> {
     Ok(out)
 }
 
+fn parse_rule_exceptions(raw: Vec<RawRuleException>) -> Result<Vec<RuleException>, String> {
+    let mut out = Vec::with_capacity(raw.len());
+    for item in raw {
+        let rule = item.rule.trim().to_string();
+        if rule.len() < 4
+            || !rule
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(format!(
+                "Invalid unsloppy.toml exceptions.rule '{rule}': expected an uppercase rule ID (for example, `RUST_RAW_BOOL_PARAM` or `DESLOPFY_BLANKET_EXPECT`)."
+            ));
+        }
+        let paths: Vec<String> = item
+            .paths
+            .into_iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect();
+        if paths.is_empty() {
+            return Err(format!(
+                "Invalid unsloppy.toml exceptions entry for '{rule}': `paths` must list at least one relative file path, directory prefix, or glob (use `disabled_rules` only for intentional repo-wide disables)."
+            ));
+        }
+        let reason = item.reason.trim().to_string();
+        if reason.chars().count() < 12 {
+            return Err(format!(
+                "Invalid unsloppy.toml exceptions entry for '{rule}': `reason` must be >= 12 characters explaining the concrete technical invariant."
+            ));
+        }
+        let expires_on = item
+            .expires_on
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(ref exp) = expires_on
+            && check_expiry(exp, exp) == ExpiryCheck::InvalidDate
+        {
+            return Err(format!(
+                "Invalid unsloppy.toml exceptions entry for '{rule}': `expires_on` '{exp}' must use YYYY-MM-DD format."
+            ));
+        }
+        out.push(RuleException {
+            rule,
+            paths,
+            reason,
+            expires_on,
+        });
+    }
+    Ok(out)
+}
+
 fn validate_max_lines(explicit: Option<usize>, default_val: usize) -> Result<usize, String> {
     let Some(limit) = explicit else {
         return Ok(default_val);
@@ -488,47 +550,23 @@ fn build_feature_selection(
 }
 
 fn parse_rust_deep_checks(items: &[String]) -> Result<Vec<String>, String> {
-    const ALL: &[&str] = &[
-        "audit",
-        "geiger",
-        "llvm-cov",
-        "careful",
-        "mutants",
-        "anneal",
-        "hakari",
-        "vet",
-        "rust-anything",
-        "fast-anything",
-    ];
+    let all = crate::tools::all_deep_check_keys();
     let mut out = Vec::new();
     for raw in items {
         let norm = raw.trim().to_ascii_lowercase();
         if norm == "all" {
-            for &name in ALL {
+            for &name in &all {
                 if !out.iter().any(|existing| existing == name) {
                     out.push(name.to_string());
                 }
             }
             continue;
         }
-        let canonical = match norm.as_str() {
-            "audit" | "cargo-audit" | "rust_audit" => "audit",
-            "geiger" | "cargo-geiger" | "rust_geiger" => "geiger",
-            "llvm-cov" | "llvm_cov" | "cargo-llvm-cov" | "rust_llvm_cov" | "cov" | "coverage" => {
-                "llvm-cov"
-            }
-            "careful" | "cargo-careful" | "rust_careful" => "careful",
-            "mutants" | "cargo-mutants" | "rust_mutants" => "mutants",
-            "anneal" | "cargo-anneal" | "rust_anneal" => "anneal",
-            "hakari" | "cargo-hakari" | "cargo_hakari" | "rust_hakari" => "hakari",
-            "vet" | "cargo-vet" | "rust_vet" => "vet",
-            "rust-anything" | "rust_anything" => "rust-anything",
-            "fast-anything" | "fast_anything" => "fast-anything",
-            _ => {
-                return Err(format!(
-                    "Invalid unsloppy config: unknown entry '{raw}' in `rust_deep_checks`. Supported values: audit, geiger, llvm-cov, careful, mutants, anneal, hakari, vet, rust-anything, fast-anything, all."
-                ));
-            }
+        let Some(canonical) = crate::tools::resolve_deep_check_key(&norm) else {
+            return Err(format!(
+                "Invalid unsloppy config: unknown entry '{raw}' in `rust_deep_checks`. Supported values: {}, all.",
+                all.join(", ")
+            ));
         };
         if !out.iter().any(|existing| existing == canonical) {
             out.push(canonical.to_string());

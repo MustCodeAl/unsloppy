@@ -134,8 +134,8 @@ fn run_command_inner(
     Ok(CommandOutput {
         exit_code: status.and_then(|s| s.code()),
         timed_out,
-        stdout: snapshot_pipe_bytes(&stdout_buf),
-        stderr: snapshot_pipe_bytes(&stderr_buf),
+        stdout: take_pipe_string(&stdout_buf),
+        stderr: take_pipe_string(&stderr_buf),
         duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
     })
 }
@@ -168,9 +168,15 @@ fn read_pipe_bounded<R: Read>(pipe: Option<R>, out: &Arc<Mutex<Vec<u8>>>) {
     }
 }
 
-fn snapshot_pipe_bytes(out: &Arc<Mutex<Vec<u8>>>) -> String {
+fn take_pipe_string(out: &Arc<Mutex<Vec<u8>>>) -> String {
     match out.lock() {
-        Ok(guard) => String::from_utf8_lossy(&guard).into_owned(),
+        Ok(mut guard) => {
+            let bytes = std::mem::take(&mut *guard);
+            match String::from_utf8(bytes) {
+                Ok(s) => s,
+                Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+            }
+        }
         Err(_) => String::new(),
     }
 }
@@ -210,69 +216,22 @@ fn probe_cache() -> &'static Mutex<HashMap<ProbeCacheKey, Option<String>>> {
     PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn is_executable_file(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        path.metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
-
-/// Fast pure-Rust `PATH` (and `$CARGO_HOME/bin`) executable check that avoids spawning
-/// failing subprocesses (or slow `cargo` shims) for uninstalled optional tools.
+/// Fast pure-Rust `PATH` (and `$CARGO_HOME/bin`) executable check powered by `which`,
+/// avoiding failing subprocesses or slow `cargo` shims for uninstalled optional tools.
 #[must_use]
 pub fn binary_exists_on_path(program: &str) -> bool {
-    let candidate = Path::new(program);
-    if candidate.is_absolute() || program.contains(std::path::MAIN_SEPARATOR) {
-        return is_executable_file(candidate);
-    }
-    let exts: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat"]
-    } else {
-        &[""]
-    };
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            for ext in exts {
-                let p = if ext.is_empty() {
-                    dir.join(program)
-                } else {
-                    dir.join(format!("{program}{ext}"))
-                };
-                if is_executable_file(&p) {
-                    return true;
-                }
-            }
-        }
+    if which::which(program).is_ok() {
+        return true;
     }
     if program.starts_with("cargo-") {
         let cargo_bin = std::env::var_os("CARGO_HOME")
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .or_else(|| std::env::var_os("USERPROFILE"))
-                    .map(|h| PathBuf::from(h).join(".cargo"))
-            })
+            .or_else(|| dirs::home_dir().map(|h| h.join(".cargo")))
             .map(|home| home.join("bin"));
-        if let Some(bin_dir) = cargo_bin {
-            for ext in exts {
-                let p = if ext.is_empty() {
-                    bin_dir.join(program)
-                } else {
-                    bin_dir.join(format!("{program}{ext}"))
-                };
-                if is_executable_file(&p) {
-                    return true;
-                }
-            }
+        if let Some(bin_dir) = cargo_bin
+            && which::which_in(program, Some(bin_dir), ".").is_ok()
+        {
+            return true;
         }
     }
     false

@@ -11,15 +11,22 @@
 //!   `±2`-line context and guidance for contextual/structural refactors without mutating them.
 
 mod templates;
+mod templates_node;
+mod templates_py;
+mod templates_sh;
+mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use core_contract::types::{Finding, Lang, Severity};
+use core_contract::types::{Finding, Lang};
 use serde_json::{Value, json};
+use types::{ParallelSafety, ScriptGroup, ScriptSite, ScriptTarget};
 
-use crate::batch_hints::{BatchEditHint, build_batch_hints};
-use crate::concurrency::build_concurrency_plan_json;
+use crate::batch_hints::{BatchEditHint, build_batch_hints, rule_verify_cmd};
+use crate::concurrency::{
+    DisjointShardPlan, build_concurrency_plan_json, partition_disjoint_shards,
+};
 use crate::organize::classify_finding;
 
 /// Target format emitted by [`generate_batch_script`].
@@ -251,30 +258,6 @@ impl GeneratedBatchScript {
     }
 }
 
-/// Plan group serialized into generated scripts and prompts.
-#[derive(Debug, Clone)]
-pub(crate) struct ScriptGroup {
-    pub(crate) wave: &'static str,
-    pub(crate) rule_id: String,
-    pub(crate) lang: Lang,
-    pub(crate) severity: Severity,
-    pub(crate) priority: &'static str,
-    pub(crate) count: usize,
-    pub(crate) patch_kind: &'static str,
-    pub(crate) parallel_safe: bool,
-    pub(crate) fix: String,
-    pub(crate) targets: Vec<ScriptTarget>,
-}
-
-/// File target with ascending/descending lines and sampled `what` notes.
-#[derive(Debug, Clone)]
-pub(crate) struct ScriptTarget {
-    pub(crate) file: String,
-    pub(crate) lines: Vec<usize>,
-    pub(crate) lines_desc: Vec<usize>,
-    pub(crate) notes: Vec<String>,
-}
-
 /// Generates a runnable, wave-ordered, atomic batch-fix script or swarm prompt from `findings`.
 #[must_use]
 pub fn generate_batch_script(
@@ -304,7 +287,9 @@ pub fn generate_batch_script(
     }
 
     let raw_hints = build_batch_hints(&filtered);
-    let groups = build_script_groups(&raw_hints, &filtered, options.scope);
+    let shard_plan = partition_disjoint_shards(&filtered);
+    let total_parallel_shards = shard_plan.parallel_shards.len();
+    let groups = build_script_groups(&raw_hints, &filtered, &shard_plan, options.scope);
     let verify_cmd = resolve_verify_cmd(&groups, options.verify_cmd.as_deref());
     let concurrency = build_concurrency_plan_json(&filtered);
 
@@ -317,9 +302,15 @@ pub fn generate_batch_script(
     let contextual_groups = included_groups.saturating_sub(mechanical_groups);
 
     let content = match options.format {
-        BatchScriptFormat::Python => templates::render_python(&groups, &verify_cmd),
-        BatchScriptFormat::Node => templates::render_node(&groups, &verify_cmd),
-        BatchScriptFormat::Shell => templates::render_shell(&groups, &verify_cmd),
+        BatchScriptFormat::Python => {
+            templates_py::render_python(&groups, total_parallel_shards, &verify_cmd)
+        }
+        BatchScriptFormat::Node => {
+            templates_node::render_node(&groups, total_parallel_shards, &verify_cmd)
+        }
+        BatchScriptFormat::Shell => {
+            templates_sh::render_shell(&groups, total_parallel_shards, &verify_cmd)
+        }
         BatchScriptFormat::Prompt => {
             templates::render_prompt(&groups, &concurrency, options.max_file_lines, &verify_cmd)
         }
@@ -341,16 +332,35 @@ pub fn generate_batch_script(
 fn build_script_groups(
     hints: &[BatchEditHint],
     findings: &[Finding],
+    shard_plan: &DisjointShardPlan,
     scope: BatchScriptScope,
 ) -> Vec<ScriptGroup> {
+    let mut shard_by_file: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
+    for s in &shard_plan.serial_shards {
+        for f in &s.owned_files {
+            shard_by_file.insert(f.as_str(), (0, s.shard_id.as_str()));
+        }
+    }
+    for (idx, s) in shard_plan.parallel_shards.iter().enumerate() {
+        for f in &s.owned_files {
+            shard_by_file.insert(f.as_str(), (idx + 1, s.shard_id.as_str()));
+        }
+    }
+
     let mut notes_index: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
+    type SiteMap<'a> = BTreeMap<(&'a str, &'a str), BTreeMap<usize, (String, String)>>;
+    let mut sites_index: SiteMap<'_> = BTreeMap::new();
     for f in findings {
-        let entry = notes_index
-            .entry((f.rule_id.as_str(), f.file.as_str()))
-            .or_default();
+        let key = (f.rule_id.as_str(), f.file.as_str());
+        let entry = notes_index.entry(key).or_default();
         if entry.len() < 4 && !entry.iter().any(|existing| existing == &f.what) {
             entry.push(f.what.clone());
         }
+        sites_index
+            .entry(key)
+            .or_default()
+            .entry(f.line)
+            .or_insert_with(|| (f.snippet.trim().to_string(), f.what.trim().to_string()));
     }
 
     hints
@@ -370,14 +380,35 @@ fn build_script_groups(
                 .targets
                 .iter()
                 .map(|t| {
-                    let notes = notes_index
-                        .get(&(h.rule_id.as_str(), t.file.as_str()))
-                        .cloned()
-                        .unwrap_or_default();
+                    let key = (h.rule_id.as_str(), t.file.as_str());
+                    let notes = notes_index.get(&key).cloned().unwrap_or_default();
+                    let site_map = sites_index.get(&key);
+                    let sites: Vec<ScriptSite> = t
+                        .lines_desc
+                        .iter()
+                        .map(|&ln| {
+                            let (snippet, what) = site_map
+                                .and_then(|m| m.get(&ln))
+                                .cloned()
+                                .unwrap_or_default();
+                            ScriptSite {
+                                line: ln,
+                                snippet,
+                                what,
+                            }
+                        })
+                        .collect();
+                    let (shard, shard_id) = shard_by_file
+                        .get(t.file.as_str())
+                        .copied()
+                        .unwrap_or((0, "serial-1"));
                     ScriptTarget {
                         file: t.file.clone(),
+                        shard,
+                        shard_id: shard_id.to_string(),
                         lines: t.lines.clone(),
                         lines_desc: t.lines_desc.clone(),
+                        sites,
                         notes,
                     }
                 })
@@ -389,9 +420,15 @@ fn build_script_groups(
                 severity: h.severity,
                 priority: h.priority,
                 count: h.count,
+                action: h.action,
                 patch_kind: h.patch_kind,
-                parallel_safe: h.parallel_safe,
+                parallel_safety: if h.parallel_safe {
+                    ParallelSafety::ParallelSafe
+                } else {
+                    ParallelSafety::SerialBarrier
+                },
                 fix: h.fix.clone(),
+                rule_verify_cmd: rule_verify_cmd(&h.rule_id),
                 targets,
             }
         })
@@ -421,7 +458,7 @@ fn resolve_verify_cmd(groups: &[ScriptGroup], explicit: Option<&str>) -> String 
 
 #[cfg(test)]
 mod tests {
-    use core_contract::types::Layer;
+    use core_contract::types::{Layer, Severity};
 
     use super::*;
 

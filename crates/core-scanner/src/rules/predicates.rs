@@ -1,8 +1,11 @@
 //! Line-level language-agnostic D0 predicates and inline waiver parsers.
 
+use std::sync::OnceLock;
+
+use aho_corasick::AhoCorasick;
 use core_contract::types::{Finding, Lang, Layer, Severity};
 use core_ratchet::reason::validate_reason;
-use core_ratchet::waiver::InlineWaiver;
+use core_ratchet::waiver::{InlineWaiver, InlineWaiverScope};
 
 const SECRET_PREFIXES: &[&str] = &[
     "AKIA",
@@ -31,6 +34,15 @@ const CRYPTIC_MESSAGES: &[&str] = &[
 /// Parses `// unsloppy:allow <RULE_ID> reason="..."` (or legacy `// deslop:allow ...`) from a real line comment.
 #[must_use]
 pub fn parse_inline_waiver_comment(trimmed: &str) -> Option<(String, String)> {
+    let (rule, reason, _) = parse_inline_waiver_with_scope(trimmed)?;
+    Some((rule, reason))
+}
+
+/// Parses `// unsloppy:allow` or `// unsloppy:allow-file` (plus legacy `deslop:allow*`) with scope.
+#[must_use]
+pub(super) fn parse_inline_waiver_with_scope(
+    trimmed: &str,
+) -> Option<(String, String, InlineWaiverScope)> {
     if trimmed.starts_with("///") || trimmed.starts_with("//!") {
         return None;
     }
@@ -38,10 +50,17 @@ pub fn parse_inline_waiver_comment(trimmed: &str) -> Option<(String, String)> {
         .strip_prefix("//")
         .or_else(|| trimmed.strip_prefix('#'))?
         .trim_start();
-    let rest = comment_body
-        .strip_prefix("unsloppy:allow ")
-        .or_else(|| comment_body.strip_prefix("deslop:allow "))?
-        .trim();
+    let (scope, rest) = if let Some(rest) = comment_body
+        .strip_prefix("unsloppy:allow-file ")
+        .or_else(|| comment_body.strip_prefix("deslop:allow-file "))
+    {
+        (InlineWaiverScope::File, rest.trim())
+    } else {
+        let rest = comment_body
+            .strip_prefix("unsloppy:allow ")
+            .or_else(|| comment_body.strip_prefix("deslop:allow "))?;
+        (InlineWaiverScope::Line, rest.trim())
+    };
     let mut parts = rest.splitn(2, char::is_whitespace);
     let rule = parts.next()?.trim();
     if rule.is_empty() {
@@ -49,7 +68,7 @@ pub fn parse_inline_waiver_comment(trimmed: &str) -> Option<(String, String)> {
     }
     let after_rule = parts.next().unwrap_or("");
     let reason = extract_reason_attr(after_rule).unwrap_or_default();
-    Some((rule.to_string(), reason))
+    Some((rule.to_string(), reason, scope))
 }
 
 /// Extracts `reason = "..."` from attribute or comment text.
@@ -89,12 +108,13 @@ pub(super) fn eval_inline_waiver(
     line_no: usize,
     policy: TrivialWaiverPolicy,
 ) -> Option<Result<InlineWaiver, Finding>> {
-    let (rule, reason) = parse_inline_waiver_comment(trimmed)?;
+    let (rule, reason, scope) = parse_inline_waiver_with_scope(trimmed)?;
     match validate_reason(&reason) {
         Ok(()) => Some(Ok(InlineWaiver {
             rule,
             file: rel_path.to_string(),
             line: line_no,
+            scope,
             reason,
         })),
         Err(why) => {
@@ -121,8 +141,72 @@ pub(super) fn eval_inline_waiver(
     }
 }
 
+fn secret_prefilter() -> Option<&'static AhoCorasick> {
+    static AC: OnceLock<Option<AhoCorasick>> = OnceLock::new();
+    AC.get_or_init(|| {
+        let mut patterns: Vec<&str> = SECRET_PREFIXES.to_vec();
+        patterns.push("-----BEGIN ");
+        AhoCorasick::new(patterns).ok()
+    })
+    .as_ref()
+}
+
+pub(super) fn may_contain_secret(content: &str) -> bool {
+    secret_prefilter().is_none_or(|ac| ac.is_match(content))
+}
+
+fn local_path_prefilter() -> Option<&'static AhoCorasick> {
+    static AC: OnceLock<Option<AhoCorasick>> = OnceLock::new();
+    AC.get_or_init(|| {
+        AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build(["/users/", "/home/", "c:\\users\\", "c:/users/"])
+            .ok()
+    })
+    .as_ref()
+}
+
+pub(super) fn may_contain_local_path(content: &str) -> bool {
+    local_path_prefilter().is_none_or(|ac| ac.is_match(content))
+}
+
+fn direct_write_prefilter() -> Option<&'static AhoCorasick> {
+    static AC: OnceLock<Option<AhoCorasick>> = OnceLock::new();
+    AC.get_or_init(|| AhoCorasick::new(["fs::write(", "os.WriteFile(", "writeFileSync("]).ok())
+        .as_ref()
+}
+
+pub(super) fn may_contain_direct_write(content: &str) -> bool {
+    direct_write_prefilter().is_none_or(|ac| ac.is_match(content))
+}
+
+fn error_call_prefilter() -> Option<&'static AhoCorasick> {
+    static AC: OnceLock<Option<AhoCorasick>> = OnceLock::new();
+    AC.get_or_init(|| {
+        AhoCorasick::new([
+            "bail!(",
+            "anyhow!(",
+            "Err(\"",
+            "errors.New(\"",
+            "fmt.Errorf(\"",
+            "new Error(\"",
+        ])
+        .ok()
+    })
+    .as_ref()
+}
+
+pub(super) fn may_contain_error_call(content: &str) -> bool {
+    error_call_prefilter().is_none_or(|ac| ac.is_match(content))
+}
+
 pub(super) fn has_hardcoded_secret(line: &str) -> bool {
     if !line.contains('"') && !line.contains('\'') {
+        return false;
+    }
+    if let Some(ac) = secret_prefilter()
+        && !ac.is_match(line)
+    {
         return false;
     }
     let mut in_quote: Option<char> = None;
@@ -200,6 +284,11 @@ pub(super) fn has_cryptic_error_literal(line: &str) -> bool {
     if !line.contains('"') {
         return false;
     }
+    if let Some(ac) = error_call_prefilter()
+        && !ac.is_match(line)
+    {
+        return false;
+    }
     const CALLS: &[&str] = &[
         "bail!(",
         "anyhow!(",
@@ -268,6 +357,11 @@ const GENERIC_HOME_USERS: &[&str] = &[
 /// Returns the first machine-specific hardcoded user home path (`/Users/<user>/`, `/home/<user>/`,
 /// `C:\Users\<user>\`, or `C:/Users/<user>/`) on `line`, ignoring generic documentation placeholders.
 pub(super) fn find_hardcoded_local_path(line: &str) -> Option<String> {
+    if let Some(ac) = local_path_prefilter()
+        && !ac.is_match(line)
+    {
+        return None;
+    }
     let lower = line.to_ascii_lowercase();
     for (needle, sep) in [
         ("/users/", '/'),

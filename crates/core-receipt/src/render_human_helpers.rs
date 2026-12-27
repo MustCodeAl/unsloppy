@@ -2,8 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::batch_hints::finding_priority;
-use crate::organize::{GroupBy, classify_finding, group_key};
+use crate::organize::{GroupBy, classify_finding, finding_priority, group_key};
 use crate::render_opts::{Verbosity, priority_tone, score_colored, score_meter_bar};
 use core_contract::types::{AuditSummary, Finding, Severity};
 use core_io::{Style, Tone, sanitize_terminal_text};

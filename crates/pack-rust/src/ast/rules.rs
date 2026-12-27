@@ -7,33 +7,18 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
     File, FnArg, GenericArgument, ImplItemFn, ItemFn, ItemImpl, ItemMacro, ItemTrait, Macro,
-    PathArguments, ReturnType, Signature, TraitItemFn, Type, TypeParamBound, Visibility,
+    PathArguments, ReturnType, Signature, TraitItemFn, Type, TypeParamBound,
 };
 
-use crate::ast::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
+use super::common::{ApiVisibility, line_is_in_test};
+use super::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
 use crate::rules_catalog::make_finding;
 use crate::strip::StrippedLine;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ApiVisibility {
-    Public,
-    NonPublic,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ImplKind {
     NoneOrInherent,
     TraitImpl,
-}
-
-impl ApiVisibility {
-    fn from_syn(vis: &Visibility) -> Self {
-        if matches!(vis, Visibility::Public(_)) {
-            Self::Public
-        } else {
-            Self::NonPublic
-        }
-    }
 }
 
 /// Evaluates signature-level rules on a parsed `syn::File` AST for production code.
@@ -56,7 +41,7 @@ pub(crate) fn collect_ast_signature_findings(
         macro_depth: 0,
         findings,
     };
-    visitor.visit_file(ast_file);
+    visit::visit_file(&mut visitor, ast_file);
 }
 
 struct SignatureVisitor<'a> {
@@ -72,11 +57,7 @@ struct SignatureVisitor<'a> {
 impl SignatureVisitor<'_> {
     fn check_sig(&mut self, sig: &Signature, api_vis: ApiVisibility) {
         let line_no = sig.span().start().line;
-        if self
-            .stripped
-            .get(line_no.saturating_sub(1))
-            .is_some_and(|l| l.in_test)
-        {
+        if line_is_in_test(self.stripped, line_no) {
             return;
         }
         let raw_line = self
@@ -94,7 +75,7 @@ impl SignatureVisitor<'_> {
                 raw_line,
             ));
         }
-        if sig_has_raw_bool_param(sig) {
+        if self.impl_kind != ImplKind::TraitImpl && sig_has_raw_bool_param(sig) {
             self.findings.push(make_finding(
                 "RUST_RAW_BOOL_PARAM",
                 self.file,
@@ -197,12 +178,52 @@ fn is_borrowed_owned_type(ty: &Type) -> bool {
 }
 
 fn sig_has_raw_bool_param(sig: &Signature) -> bool {
-    sig.inputs.iter().any(|arg| match arg {
-        FnArg::Typed(pt) => {
-            matches!(unwrap_type_wrappers(&pt.ty), Type::Path(tp) if tp.qself.is_none() && tp.path.is_ident("bool"))
+    let mut has_receiver = false;
+    let mut typed_count = 0usize;
+    let mut bool_count = 0usize;
+    for arg in &sig.inputs {
+        match arg {
+            FnArg::Receiver(_) => has_receiver = true,
+            FnArg::Typed(pt) => {
+                typed_count += 1;
+                if matches!(
+                    unwrap_type_wrappers(&pt.ty),
+                    Type::Path(tp) if tp.qself.is_none() && tp.path.is_ident("bool")
+                ) {
+                    bool_count += 1;
+                }
+            }
         }
-        FnArg::Receiver(_) => false,
-    })
+    }
+    if bool_count == 0 {
+        return false;
+    }
+    if bool_count >= 2 || typed_count >= 2 {
+        return true;
+    }
+    // Single bool parameter: allow idiomatic fluent builder toggles (`opts.headless(true) -> Self`)
+    // and explicit boolean assertion helpers (`assert_true(val)` / `assert_false(val)`).
+    let name = sig.ident.to_string();
+    if matches!(name.as_str(), "assert_true" | "assert_false") {
+        return false;
+    }
+    if has_receiver && sig_returns_self(&sig.output) {
+        return false;
+    }
+    true
+}
+
+fn sig_returns_self(output: &ReturnType) -> bool {
+    let ReturnType::Type(_, ty) = output else {
+        return false;
+    };
+    match unwrap_type_wrappers(ty) {
+        Type::Path(tp) => tp.qself.is_none() && tp.path.is_ident("Self"),
+        Type::Reference(r) => {
+            matches!(unwrap_type_wrappers(&r.elem), Type::Path(tp) if tp.qself.is_none() && tp.path.is_ident("Self"))
+        }
+        _ => false,
+    }
 }
 
 fn sig_returns_box_dyn_error(sig: &Signature) -> bool {
@@ -364,7 +385,33 @@ impl From<&String> for () { fn from(_: &String) -> Self {} }
                 ("RUST_BOX_DYN_ERROR_API", 8),
                 ("RUST_RAW_BOOL_PARAM", 9),
                 ("RUST_BOX_DYN_ERROR_API", 9),
-                ("RUST_RAW_BOOL_PARAM", 11),
+            ]
+        );
+    }
+
+    #[test]
+    fn raw_bool_exempts_fluent_builder_toggles_and_assert_helpers_but_catches_multi_param_flags() {
+        let src = "\
+pub struct Opts;
+impl Opts {
+    pub fn headless(mut self, on: bool) -> Self { let _ = on; self }
+    pub fn set_pair(mut self, a: bool, b: bool) -> Self { let _ = (a, b); self }
+    pub fn assert_true(&self, value: bool) { let _ = value; }
+    pub fn render(&self, path: &str, color: bool) { let _ = (path, color); }
+}
+pub fn save(force: bool) { let _ = force; }
+";
+        let findings = test_file(src);
+        let summary: Vec<(&str, usize)> = findings
+            .iter()
+            .map(|f| (f.rule_id.as_str(), f.line))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("RUST_RAW_BOOL_PARAM", 4),
+                ("RUST_RAW_BOOL_PARAM", 6),
+                ("RUST_RAW_BOOL_PARAM", 8),
             ]
         );
     }

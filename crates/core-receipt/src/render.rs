@@ -32,6 +32,7 @@ pub fn render_check_with_options(
 ) -> String {
     match format {
         OutputFormat::Human => crate::render_human::render_check_human(findings, summary, opts),
+        OutputFormat::Agent => crate::render_agent::render_check_agent(findings, summary, opts),
         OutputFormat::Json => render_check_json(findings, summary, opts),
         OutputFormat::Jsonl => crate::render_formats::render_check_jsonl(findings, summary, opts),
         OutputFormat::Markdown => {

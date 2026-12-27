@@ -18,10 +18,12 @@ use std::path::{Path, PathBuf};
 pub use ai_harness::hooks::{HookInstallReport, HookMode, HookProvider};
 pub use ai_harness::sync::{SyncMode, SyncReport};
 pub use core_contract::config::{load_repo_config, load_repo_config_with_sources};
+pub use core_contract::tools::{TOOL_SPECS, ToolSpec, tool_by_key, tool_for_finding_id};
 pub use core_contract::types::{
-    Finding, Lang, Layer, OutputFormat, Phase, RepoConfig, RuleSpec, Severity, Status, StepResult,
-    StrictMode, VerificationReceipt,
+    Finding, Lang, Layer, OutputFormat, Phase, RepoConfig, RuleException, RuleSpec, Severity,
+    Status, StepResult, StrictMode, VerificationReceipt,
 };
+pub use core_ratchet::waiver::InlineWaiverScope;
 pub use core_receipt::batch_script::{
     BatchScriptFalsePositives, BatchScriptFormat, BatchScriptOptions, BatchScriptScope,
     GeneratedBatchScript, generate_batch_script,
@@ -53,6 +55,7 @@ static ALL_PACKS: &[&dyn LanguagePack] = &[&RUST_PACK, &GO_PACK, &TS_PACK, &WIRE
 
 /// Concrete error returned by programmatic `unsloppy` library calls.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum UnsloppyError {
     /// Loading or merging configuration (`unsloppy.toml`, `mise.toml`, local overrides, or env) failed.
     #[error("configuration error: {0}")]
@@ -182,6 +185,25 @@ impl CheckOutcome {
     #[must_use]
     pub fn render_human(&self) -> String {
         self.render(OutputFormat::Human)
+    }
+
+    /// Renders findings in the dedicated zero-ANSI rule-deduplicated agent format (`--agent`).
+    #[must_use]
+    pub fn render_agent(&self) -> String {
+        self.render(OutputFormat::Agent)
+    }
+
+    /// Renders findings with full deduplicated verbose diagnostics (`--verbose`).
+    #[must_use]
+    pub fn render_verbose(&self) -> String {
+        let mut opts = self.render.clone();
+        opts.verbosity = Verbosity::Verbose;
+        render_check_with_options(
+            &self.report.findings,
+            &self.report.summary,
+            OutputFormat::Human,
+            &opts,
+        )
     }
 
     /// Generates a runnable, wave-ordered, atomic batch-fix script or swarm prompt from these findings.

@@ -1,6 +1,6 @@
-//! Native Rust soundness, error-handling, and public API idiom D0 rules and probes.
+//! Native Rust soundness, error-handling, and public API idiom D0 rules.
 
-use core_contract::types::{Lang, Layer, RuleProbe, RuleSpec, Severity};
+use core_contract::types::{Lang, Layer, RuleSpec, Severity};
 
 /// Compile-time concatenation helper shared by `RUST_RULES` and `RUST_PROBES`.
 pub(super) const fn concat_arrays<T: Copy, const A: usize, const B: usize, const N: usize>(
@@ -21,8 +21,8 @@ pub(super) const fn concat_arrays<T: Copy, const A: usize, const B: usize, const
     out
 }
 
-/// The 15 native Rust idiom and API-design static D0 rules appended to `RUST_RULES`.
-pub(super) const IDIOM_RULES: [RuleSpec; 15] = [
+/// The 27 native Rust idiom and BeautifulRust static D0 rules appended to `RUST_RULES`.
+pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
     RuleSpec {
         id: "RUST_STATIC_MUT",
         lang: Lang::Rust,
@@ -158,218 +158,112 @@ pub(super) const IDIOM_RULES: [RuleSpec; 15] = [
         why: "Callers cannot reliably recover from failures unless the documentation states which conditions return `Err` (R19).",
         fix: "Add a `/// # Errors` section documenting the concrete error conditions.",
     },
-];
-
-/// Able-to-fail probes covering all 15 native Rust idiom and API-design D0 rules.
-pub(super) const IDIOM_PROBES: [RuleProbe; 15] = [
-    RuleProbe {
-        rule_id: "RUST_STATIC_MUT",
-        bad_files: &[("src/lib.rs", "static mut COUNT: usize = 0;\n")],
-        good_files: &[(
-            "src/lib.rs",
-            "use std::sync::atomic::AtomicUsize;\nstatic COUNT: AtomicUsize = AtomicUsize::new(0);\n",
-        )],
+    RuleSpec {
+        id: "RUST_DERIVABLE_STRUCT_BOUNDS",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Generic `struct` or `enum` places derivable trait bounds (`Clone`, `Debug`, `Default`, `Eq`, etc.) on the type definition.",
+        why: "Putting derivable bounds on type definitions forces every caller and container to satisfy bounds even when only specific methods need them (BeautifulRust).",
+        fix: "Remove derivable bounds from the `struct`/`enum` declaration and place them only on the `impl` blocks that require them.",
     },
-    RuleProbe {
-        rule_id: "RUST_UNSAFE_FN_NO_SAFETY_DOC",
-        bad_files: &[(
-            "src/lib.rs",
-            "// SAFETY: internal comment only, no rustdoc section\npub unsafe fn deref_raw(p: *const u8) -> u8 { unsafe { *p } }\n",
-        )],
-        good_files: &[(
-            "src/lib.rs",
-            "/// Reads the byte behind `p`.\n///\n/// # Safety\n/// Caller must guarantee `p` is valid, aligned, and initialized.\npub unsafe fn deref_raw(p: *const u8) -> u8 {\n    // SAFETY: Caller upholds the documented `# Safety` preconditions.\n    unsafe { *p }\n}\n",
-        )],
+    RuleSpec {
+        id: "RUST_CUSTOM_ORD_DERIVED_EQ",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Type derives `PartialEq` or `Hash` while hand-writing `impl Ord` or `impl PartialOrd`.",
+        why: "A derived `PartialEq`/`Hash` next to a custom `Ord` violates Rust's ordering/equality contract and silently corrupts `BTreeMap`, `HashMap`, `sort`, and `dedup` (BeautifulRust).",
+        fix: "Hand-write `PartialEq`, `PartialOrd`, `Ord`, and `Hash` together so they compare and ignore the exact same fields, or derive all of them.",
     },
-    RuleProbe {
-        rule_id: "RUST_PUBLIC_GET_PREFIX",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "pub struct Config { port: u16 }\nimpl Config { pub fn get_port(&self) -> u16 { self.port } }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "pub struct Config { port: u16 }\nimpl Config { pub fn port(&self) -> u16 { self.port } }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_PUBLIC_MISSING_DEBUG",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Public library `struct` or `enum` does not derive or implement `Debug`.",
+        why: "Downstream crates cannot add `Debug` due to the orphan rule, breaking `dbg!`, `assert_eq!`, and structured diagnostics (BeautifulRust / C-DEBUG).",
+        fix: "Add `#[derive(Debug)]` (or hand-write `impl fmt::Debug` to redact secrets) on the public type.",
     },
-    RuleProbe {
-        rule_id: "RUST_PUBLIC_WEAK_ERROR",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "pub fn parse_port(raw: &str) -> Result<u16, ()> { raw.parse().map_err(|_e| ()) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "pub struct BadPort(pub std::num::ParseIntError);\npub fn parse_port(raw: &str) -> Result<u16, BadPort> { raw.parse().map_err(BadPort) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_ERROR_ENUM_NO_ERROR_IMPL",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Public `*Error` enum in a library lacks `#[derive(thiserror::Error)]` and manual `Error`/`Display` impls.",
+        why: "Error enums without `Display` and `std::error::Error` cannot interoperate with `?`, `Box<dyn Error>`, or structured error chains (BeautifulRust).",
+        fix: "Derive `thiserror::Error` (with `#[error(...)]`) or implement both `fmt::Display` and `std::error::Error`.",
     },
-    RuleProbe {
-        rule_id: "RUST_RC_IN_PUBLIC_API",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "use std::rc::Rc;\npub fn share(v: Rc<String>) -> usize { v.len() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            ("src/lib.rs", "pub fn share(v: &str) -> usize { v.len() }\n"),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_DOC_EXAMPLE_UNWRAP",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Rustdoc fenced code example calls `.unwrap()` instead of propagating with `?`.",
+        why: "Users copy-paste doc examples straight into production code; teaching `.unwrap()` spreads avoidable panics (BeautifulRust).",
+        fix: "Replace `.unwrap()` with `?` inside the doc example (using a hidden `# fn main() -> Result<(), Box<dyn std::error::Error>> {` wrapper if needed).",
     },
-    RuleProbe {
-        rule_id: "RUST_BOX_DYN_ANY",
-        bad_files: &[(
-            "src/lib.rs",
-            "use std::any::Any;\npub fn store(item: Box<dyn Any>) { let _ = item; }\n",
-        )],
-        good_files: &[(
-            "src/lib.rs",
-            "pub enum Payload { Text(String), Count(u64) }\npub fn store(item: Payload) { let _ = item; }\n",
-        )],
+    RuleSpec {
+        id: "RUST_PUB_STD_INTO_IMPL",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Implements `Into<T>` or `TryInto<T>` directly instead of `From<U>` or `TryFrom<U>`.",
+        why: "Implementing `From`/`TryFrom` provides both `From` and `Into` via std blanket impls, whereas implementing `Into` directly omits `From` (BeautifulRust).",
+        fix: "Rewrite `impl Into<Target> for Source` as `impl From<Source> for Target` (or `TryFrom`).",
     },
-    RuleProbe {
-        rule_id: "RUST_CHECK_THEN_UNWRAP",
-        bad_files: &[(
-            "src/main.rs",
-            "fn show(name: Option<&str>) -> usize {\n    if name.is_some() { name.unwrap().len() } else { 0 }\n}\n",
-        )],
-        good_files: &[(
-            "src/main.rs",
-            "fn show(name: Option<&str>) -> usize {\n    if let Some(n) = name { n.len() } else { 0 }\n}\n",
-        )],
+    RuleSpec {
+        id: "RUST_AD_HOC_FROM_STR",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Public inherent `pub fn from_str(&str)` method shadows `std::str::FromStr`.",
+        why: "Implementing `std::str::FromStr` integrates automatically with `str::parse::<T>()` and generic parsers (BeautifulRust).",
+        fix: "Implement `std::str::FromStr` for the type instead of exposing an inherent `from_str(&str)` method.",
     },
-    RuleProbe {
-        rule_id: "RUST_LOSSY_MAP_ERR",
-        bad_files: &[(
-            "src/main.rs",
-            "fn parse_u16(s: &str) -> Result<u16, &'static str> { s.parse().map_err(|_| \"invalid port\") }\n",
-        )],
-        good_files: &[(
-            "src/main.rs",
-            "fn parse_u16(s: &str) -> Result<u16, String> { s.parse().map_err(|err| format!(\"invalid port '{s}': {err}\")) }\n",
-        )],
+    RuleSpec {
+        id: "RUST_DROP_BLOCKING",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "`impl Drop` performs blocking I/O, `thread::sleep`, or `block_on`.",
+        why: "Blocking inside `Drop` stalls async executors, causes deadlocks during unwinding, and hides cleanup failures (BeautifulRust).",
+        fix: "Move blocking teardown into an explicit fallible `close()` / `shutdown()` method and keep `Drop` fast and non-blocking.",
     },
-    RuleProbe {
-        rule_id: "RUST_PROCESS_EXIT_IN_LIB",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "pub fn abort_now() { std::process::exit(1); }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "/// Signals failure cleanly.\n///\n/// # Errors\n/// Returns `Err` on invalid input.\npub fn abort_now() -> Result<(), std::io::Error> { Err(std::io::Error::other(\"bad state\")) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_SENSITIVE_FIELD_DEBUG",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Struct deriving `Debug` contains a sensitive credential field (`password`, `secret`, `api_key`, `*_token`, `*_key`).",
+        why: "Derived `Debug` prints every field verbatim into logs, panic messages, and traces, leaking credentials (BeautifulRust / C-DEBUG).",
+        fix: "Implement a custom `fmt::Debug` that prints `\"[REDACTED]\"` for sensitive fields or wrap them in `secrecy::SecretString`.",
     },
-    RuleProbe {
-        rule_id: "RUST_PUB_REF_OWNED_PARAM",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "use std::path::PathBuf;\npub fn load(path: &PathBuf) -> usize { path.as_os_str().len() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "use std::path::Path;\npub fn load(path: &Path) -> usize { path.as_os_str().len() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_ENV_MUTATION_IN_PROD",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Production code mutates process-global environment variables via `std::env::set_var` or `remove_var`.",
+        why: "Mutating process environment variables while another thread calls `getenv` causes POSIX data races and undefined behavior (marked `unsafe` in Rust 2024).",
+        fix: "Pass configuration explicitly via parameters/structs, or set child process variables with `Command::env(k, v)`.",
     },
-    RuleProbe {
-        rule_id: "RUST_PUBLIC_STRING_ERROR",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "/// Parses input.\n///\n/// # Errors\n/// Returns `Err` on invalid input.\npub fn parse(s: &str) -> Result<u32, String> { s.parse().map_err(|e| e.to_string()) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "/// Parses input.\n///\n/// # Errors\n/// Returns `Err` on invalid integer.\npub fn parse(s: &str) -> Result<u32, std::num::ParseIntError> { s.parse() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_PUB_REF_OPTION_PARAM",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Public library function accepts `&Option<T>` instead of `Option<&T>`.",
+        why: "Requiring `&Option<T>` forces callers to materialize an owned `Option<T>` instead of passing `None` or borrowing an existing `&T` (BeautifulRust).",
+        fix: "Change `&Option<T>` to `Option<&T>` (or `Option<&str>` / `Option<&[T]>`) and have callers pass `opt.as_ref()` / `opt.as_deref()`.",
     },
-    RuleProbe {
-        rule_id: "RUST_BUILDER_WITH_PREFIX",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "pub struct ClientBuilder { retries: u8 }\nimpl ClientBuilder { pub fn with_retries(mut self, n: u8) -> Self { self.retries = n; self } }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "pub struct ClientBuilder { retries: u8 }\nimpl ClientBuilder { pub fn retries(mut self, n: u8) -> Self { self.retries = n; self } }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-    },
-    RuleProbe {
-        rule_id: "RUST_CATCH_UNWIND_IN_LIB",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "pub fn run() -> bool { std::panic::catch_unwind(|| 1).is_ok() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            ("src/lib.rs", "pub fn run() -> u32 { 1 }\n"),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-    },
-    RuleProbe {
-        rule_id: "RUST_SILENT_RESULT_OK",
-        bad_files: &[(
-            "src/main.rs",
-            "fn cleanup(p: &std::path::Path) { std::fs::remove_file(p).ok(); }\n",
-        )],
-        good_files: &[(
-            "src/main.rs",
-            "fn cleanup(p: &std::path::Path) -> std::io::Result<()> { std::fs::remove_file(p) }\n",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_PUBLIC_RESULT_NO_ERRORS_DOC",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "/// Parses an integer.\npub fn parse_num(s: &str) -> Result<u32, std::num::ParseIntError> { s.parse() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "/// Parses an integer.\n///\n/// # Errors\n/// Returns `ParseIntError` if `s` is not a valid base-10 `u32`.\npub fn parse_num(s: &str) -> Result<u32, std::num::ParseIntError> { s.parse() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
+    RuleSpec {
+        id: "RUST_MISMATCHED_SMART_PTR",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Combines incompatible thread-safety smart pointers (`Arc<RefCell<T>>`, `Arc<Cell<T>>`, `Rc<Mutex<T>>`, or `Rc<RwLock<T>>`).",
+        why: "`Arc<RefCell<T>>` pays atomic refcounting overhead while remaining `!Send`/`!Sync`, and `Rc<Mutex<T>>` pays OS lock overhead on a single-threaded handle (BeautifulRust).",
+        fix: "Pair thread-safe primitives (`Arc<Mutex<T>>`/`Arc<RwLock<T>>`) or single-thread primitives (`Rc<RefCell<T>>`/`Rc<Cell<T>>`).",
     },
 ];

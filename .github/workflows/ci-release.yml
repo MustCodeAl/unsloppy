@@ -31,19 +31,21 @@ jobs:
         with:
           cache-key-suffix: check
           save-on-pull-request: true
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
       - name: Check formatting
         run: mise run fmt:check
       - name: Run clippy
         run: mise run clippy
       - name: Run rustdoc check
         run: mise run doc
-      - name: Run workspace tests
-        run: cargo test --workspace
+      - name: Run workspace tests (nextest + doctests)
+        run: mise run test
       - name: Run self-check and selftest
         run: |
           cargo run --locked --bin unsloppy -- ai sync --check
           cargo run --locked --bin unsloppy -- selftest
-          cargo run --locked --bin unsloppy -- check --strict
+          cargo run --locked --bin unsloppy -- check --strict --verbose
 
   release-build:
     name: Build Release (${{ matrix.target }})

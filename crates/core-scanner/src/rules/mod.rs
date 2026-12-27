@@ -14,8 +14,10 @@ use rayon::prelude::*;
 
 use self::predicates::{
     TrivialWaiverPolicy, eval_inline_waiver, find_hardcoded_local_path, has_cryptic_error_literal,
-    has_hardcoded_secret, has_non_atomic_secret_write,
+    has_hardcoded_secret, has_non_atomic_secret_write, may_contain_direct_write,
+    may_contain_error_call, may_contain_local_path, may_contain_secret,
 };
+use crate::alloc_util::{BumpVec, collect_lines_in_bump, with_scan_arena};
 use crate::dag::check_workspace_dag;
 use crate::walker::{ScannedFile, read_file_text};
 use crate::workspace_roots::path_glob_matches;
@@ -176,26 +178,34 @@ fn scan_single_core_file(
         return out;
     };
 
-    let active_custom: Vec<&CustomRule> = config
-        .custom_rules
-        .iter()
-        .filter(|r| !disabled.contains(r.id.as_str()) && custom_rule_applies_to_file(r, file))
-        .collect();
+    let max_lines = config.max_lines_for(file.lang);
+    let check_large_file = !disabled.contains("CORE_LARGE_FILE")
+        && file.scope == FileScope::Production
+        && !file.is_manifest
+        && file.lang != Lang::Agnostic;
 
-    let line_count = scan_file_lines(file, content, disabled, &active_custom, &mut out);
+    let (line_count, is_generated) = with_scan_arena(|bump| {
+        let mut active_custom = BumpVec::new_in(bump);
+        for rule in &config.custom_rules {
+            if !disabled.contains(rule.id.as_str()) && custom_rule_applies_to_file(rule, file) {
+                active_custom.push(rule);
+            }
+        }
+        let lines = collect_lines_in_bump(content, bump);
+        let line_count = scan_file_lines(file, content, &lines, disabled, &active_custom, &mut out);
+        let is_generated = check_large_file
+            && line_count > max_lines
+            && is_generated_artifact(&file.rel_path, &lines);
+        (line_count, is_generated)
+    });
+
     if crate::gha::is_gha_workflow_path(&file.rel_path) {
         crate::gha::scan_gha_workflow(file, content, disabled, &mut out.findings);
     }
     crate::twelve_factor::scan_twelve_factor_file(file, content, disabled, &mut out.findings);
     crate::ui_rules::scan_ui_and_copy_file(file, content, disabled, &mut out.findings);
 
-    let max_lines = config.max_lines_for(file.lang);
-    if !disabled.contains("CORE_LARGE_FILE")
-        && file.scope == FileScope::Production
-        && !file.is_manifest
-        && file.lang != Lang::Agnostic
-        && line_count > max_lines
-    {
+    if check_large_file && !is_generated && line_count > max_lines {
         out.findings.push(core_finding(
             "CORE_LARGE_FILE",
             Severity::Warning,
@@ -217,10 +227,36 @@ fn scan_single_core_file(
 fn scan_file_lines(
     file: &ScannedFile,
     content: &str,
+    lines: &[&str],
     disabled: &BTreeSet<&str>,
     active_custom: &[&CustomRule],
     out: &mut CoreScanOutput,
 ) -> usize {
+    let check_waivers = content.contains(":allow");
+    let check_secret = !disabled.contains("CORE_HARDCODED_SECRET")
+        && file.scope != FileScope::Test
+        && may_contain_secret(content);
+    let check_local_path = !disabled.contains("CORE_HARDCODED_LOCAL_PATH")
+        && file.scope != FileScope::Test
+        && may_contain_local_path(content);
+    let check_write = !disabled.contains("CORE_NON_ATOMIC_SECRET_WRITE")
+        && file.scope.is_production_code()
+        && may_contain_direct_write(content);
+    let check_cryptic = !disabled.contains("CORE_CRYPTIC_ERROR_COPY")
+        && file.scope == FileScope::Production
+        && may_contain_error_call(content);
+
+    if !check_waivers
+        && !check_secret
+        && !check_local_path
+        && !check_write
+        && !check_cryptic
+        && active_custom.is_empty()
+        && (file.lang != Lang::Rust || !content.contains("#[cfg("))
+    {
+        return lines.len();
+    }
+
     let mut in_test_mod = false;
     let mut test_brace_depth = 0isize;
     let mut prod_line_count = 0usize;
@@ -229,19 +265,16 @@ fn scan_file_lines(
     } else {
         TrivialWaiverPolicy::EmitFinding
     };
-    let check_secret = !disabled.contains("CORE_HARDCODED_SECRET") && file.scope != FileScope::Test;
-    let check_local_path =
-        !disabled.contains("CORE_HARDCODED_LOCAL_PATH") && file.scope != FileScope::Test;
-    let check_write =
-        !disabled.contains("CORE_NON_ATOMIC_SECRET_WRITE") && file.scope.is_production_code();
-    let check_cryptic =
-        !disabled.contains("CORE_CRYPTIC_ERROR_COPY") && file.scope == FileScope::Production;
 
-    for (idx, raw_line) in content.lines().enumerate() {
+    for (idx, raw_line) in lines.iter().copied().enumerate() {
         let line_no = idx + 1;
         let trimmed = raw_line.trim();
 
-        if (trimmed.contains("unsloppy:allow ") || trimmed.contains("deslop:allow "))
+        if check_waivers
+            && (trimmed.contains("unsloppy:allow ")
+                || trimmed.contains("unsloppy:allow-file ")
+                || trimmed.contains("deslop:allow ")
+                || trimmed.contains("deslop:allow-file "))
             && let Some(outcome) =
                 eval_inline_waiver(trimmed, &file.rel_path, file.lang, line_no, waiver_policy)
         {
@@ -381,4 +414,26 @@ fn core_finding(
 
 fn count_byte(line: &str, needle: u8) -> isize {
     isize::try_from(line.bytes().filter(|&b| b == needle).count()).unwrap_or(0)
+}
+
+/// Returns `true` for machine-generated files (completion specs or explicit generator headers)
+/// that should not trigger `CORE_LARGE_FILE` manual-splitting warnings.
+fn is_generated_artifact(rel_path: &str, lines: &[&str]) -> bool {
+    if rel_path.starts_with("completions/")
+        || rel_path.contains("/completions/")
+        || rel_path.ends_with(".generated.ts")
+        || rel_path.ends_with(".generated.rs")
+        || rel_path.ends_with(".pb.go")
+        || rel_path.ends_with(".pb.rs")
+    {
+        return true;
+    }
+    lines.iter().take(6).any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.contains("auto-generated")
+            || lower.contains("autogenerated")
+            || lower.contains("@generated")
+            || lower.contains("do not edit")
+            || lower.contains("code generated by")
+    })
 }

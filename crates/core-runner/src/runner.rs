@@ -9,14 +9,16 @@ use core_contract::config::load_repo_config;
 use core_contract::time::{now_utc_iso8601, today_ymd};
 use core_contract::types::{
     AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Severity, Status,
-    StepResult, VerificationReceipt,
+    StepResult, VerificationReceipt, Waiver,
 };
 use core_io::atomic_write;
+use core_ratchet::reason::validate_reason;
 use core_ratchet::waiver::{apply_waivers, load_project_waivers};
 use core_receipt::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
 use core_scanner::rules::scan_core_filtered;
 use core_scanner::walker::{ScannedFile, discover_files, git_changed_files, git_head_and_dirty};
 
+use crate::companion_cache::CompanionFingerprints;
 use crate::companion_findings::collect_companion_findings;
 use crate::companion_util::WorkspaceFiles;
 use crate::doctor_companions::{merge_with_steps, run_companion_gate_steps};
@@ -139,6 +141,15 @@ pub fn run_check(
     let config = load_repo_config(root)?;
     let all_files = discover_files(root, &config);
     let existing_files: BTreeSet<String> = all_files.iter().map(|f| f.rel_path.clone()).collect();
+    let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
+    let companion_fps = CompanionFingerprints::compute(
+        root,
+        &all_files,
+        &config,
+        opts.scope,
+        opts.lang_filter,
+        &disabled,
+    );
 
     let files_to_scan = select_files(root, opts.scope, all_files);
     let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
@@ -149,7 +160,6 @@ pub fn run_check(
         config: &config,
     };
 
-    let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
     let mut assumptions = CodeAssumptions::default();
 
     let workspace_files = if files_to_scan.is_empty() {
@@ -171,6 +181,7 @@ pub fn run_check(
                 &config,
                 opts.lang_filter,
                 &disabled,
+                &companion_fps,
             )
         });
         let h_core =
@@ -210,7 +221,40 @@ pub fn run_check(
     }
     raw_findings.extend(companion_findings);
 
-    let (project_waivers, mut waiver_file_findings) = load_project_waivers(root);
+    let (mut project_waivers, mut waiver_file_findings) = load_project_waivers(root);
+    for ex in &config.exceptions {
+        if let Err(why) = validate_reason(&ex.reason) {
+            waiver_file_findings.push(Finding {
+                rule_id: "CORE_TRIVIAL_WAIVER".to_string(),
+                lang: Lang::Agnostic,
+                layer: Layer::StaticD0,
+                severity: Severity::Error,
+                file: "unsloppy.toml".to_string(),
+                line: 1,
+                what: format!(
+                    "Config [[exceptions]] entry for '{}' has an insufficient reason: {why}",
+                    ex.rule
+                ),
+                why: "Exceptions without concrete technical reasons weaken quality gates silently."
+                    .to_string(),
+                fix: format!(
+                    "Update `reason` on the `[[exceptions]]` entry for '{}' in unsloppy.toml to state the real invariant (>= 12 chars).",
+                    ex.rule
+                ),
+                snippet: format!("rule = \"{}\"", ex.rule),
+            });
+            continue;
+        }
+        for path_pat in &ex.paths {
+            project_waivers.push(Waiver {
+                rule: ex.rule.clone(),
+                reason: ex.reason.clone(),
+                file: Some(path_pat.clone()),
+                added_at: "unsloppy.toml".to_string(),
+                expires_on: ex.expires_on.clone(),
+            });
+        }
+    }
     let waiver_outcome = apply_waivers(
         raw_findings,
         &project_waivers,

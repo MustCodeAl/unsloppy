@@ -285,7 +285,20 @@ pub(crate) fn is_unbounded_channel(code: &str) -> bool {
     false
 }
 
+fn contains_ascii_icase(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
 pub(crate) fn has_sql_begin_deferred(raw_line: &str) -> bool {
+    if !raw_line.contains('"')
+        || !contains_ascii_icase(raw_line, b"begin")
+        || !contains_ascii_icase(raw_line, b"deferred")
+    {
+        return false;
+    }
     let mut in_quote = false;
     let mut escaped = false;
     let mut lit = String::new();

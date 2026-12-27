@@ -3,19 +3,19 @@ title: "Install & Lifecycle"
 description: "Installation via mise, install.sh, Cargo, shell/IDE completions (Warp, Inshellisense, Carapace, Nushell), upgrade, and uninstall."
 ---
 
-<Badge color="orange">v0.8.0</Badge> <Badge color="teal">usage-ide-completions</Badge> <Badge color="blue">mise + Cargo</Badge>
+<Badge color="orange">v0.8.1</Badge> <Badge color="teal">usage-ide-completions</Badge> <Badge color="blue">mise + Cargo</Badge>
 
 <Note>
 `unsloppy completions` now uses `usage-ide-completions` to generate native completions for `bash`, `zsh`, `fish`, `pwsh`, `elvish`, `warp`, `inshellisense`, `inshellisense-json`, `carapace`, `nushell`, and `warp-workflows`.
 </Note>
 
-`unsloppy` targets **Rust 1.100+** (`edition = "2024"`, `style_edition = "2024"`), uses your **system-installed `rustc`** without a pinned `rust-toolchain.toml`, manages self-upgrades and uninstallation via `unsloppy install` / `upgrade` / `uninstall`, generates shell completions and man pages via `usage-rs 7.7`, and provides backward-compatible migration from legacy `deslop`.
+`unsloppy` targets **Rust 1.101+** (`edition = "2024"`, `style_edition = "2024"`), uses your **system-installed `rustc`** without a pinned `rust-toolchain.toml`, manages self-upgrades and uninstallation via `unsloppy install` / `upgrade` / `uninstall`, generates shell completions and man pages via `usage-rs 7.7`, and provides backward-compatible migration from legacy `deslop`.
 
 ---
 
 ## 1. System `rustc` & Toolchain Probing
 
-- **No `rust-toolchain.toml` download**: `unsloppy` intentionally does not ship a pinned `rust-toolchain.toml`, so `cargo install` and `cargo build` use your system Rust toolchain (`1.100+`).
+- **No `rust-toolchain.toml` download**: `unsloppy` intentionally does not ship a pinned `rust-toolchain.toml`, so `cargo install` and `cargo build` use your system Rust toolchain (`1.101+`).
 - **`probe_system_tool` isolation**: When `unsloppy doctor` probes Rust tools (`crates/core-io/src/exec.rs`), `probe_system_tool` strips `RUSTUP_TOOLCHAIN` and `MISE_RUST_VERSION` from the child environment and executes the probe inside `std::env::temp_dir()` first so repo-local `rust-toolchain.toml` files do not hijack system tool detection.
 
 ---
@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/MustCodeAl/unsloppy/main/scripts/in
 |---|---|---|
 | `UNSLOPPY_REPO` | `MustCodeAl/unsloppy` | GitHub repository slug (`owner/repo`) |
 | `UNSLOPPY_INSTALL_DIR` | `${HOME}/.local/bin` | Destination directory for standalone archive installs |
-| `UNSLOPPY_VERSION` | `latest` | Target release tag (`v0.8.0` or `0.6.0`; `v` prefix normalized automatically) |
+| `UNSLOPPY_VERSION` | `latest` | Target release tag (`v0.8.1` or `0.8.1`; `v` prefix normalized automatically) |
 | `UNSLOPPY_METHOD` | `auto` | Set to `mise` to require `mise`, or non-`mise` (e.g. `archive`) to skip `mise` and download the release tarball |
 
 ### Route 2: `mise` Prebuilt Releases
@@ -52,16 +52,16 @@ curl -fsSL https://raw.githubusercontent.com/MustCodeAl/unsloppy/main/scripts/in
 ```sh
 mise use -g github:MustCodeAl/unsloppy
 # Pin a specific version:
-mise use -g github:MustCodeAl/unsloppy@v0.6.0
+mise use -g github:MustCodeAl/unsloppy@v0.8.1
 ```
 
 ### Route 3: Cargo Install from Git or Local Checkout
 
-The binary package inside the workspace is `crates/cli-app` (package name `cli-app`, emitting the `unsloppy` binary):
+The binary package inside the workspace is `crates/cli-app` (package name `unsloppy-cli`, emitting the `unsloppy` binary):
 
 ```sh
-# Install tagged release from GitHub using system rustc (1.100+)
-cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.0 --locked cli-app
+# Install tagged release from GitHub using system rustc (1.101+)
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.1 --locked unsloppy-cli
 
 # Or install from a local clone
 cargo install --path crates/cli-app --locked

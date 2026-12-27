@@ -11,10 +11,10 @@ use syn::{
     ItemMacro, Lit, Local, Macro, Pat, PathArguments, TraitItemFn, Type,
 };
 
+use super::common::has_test_attr;
 use super::macro_descent::{
     MAX_MACRO_DEPTH, parse_macro_body, visit_item_macro_body, visit_parsed_macro_body,
 };
-use super::regions::has_test_attr;
 use crate::rules_catalog::make_finding;
 use crate::strip::StrippedLine;
 
@@ -38,7 +38,7 @@ pub(crate) fn collect_utf8_byte_slice_findings(
         macro_depth: 0,
         findings,
     };
-    visitor.visit_file(parsed);
+    visit::visit_file(&mut visitor, parsed);
 }
 
 struct Utf8SliceVisitor<'a> {
@@ -115,7 +115,7 @@ impl Utf8SliceVisitor<'_> {
             }
         }
         self.scopes.push(scope);
-        self.visit_block(body);
+        visit::visit_block(self, body);
         self.scopes.pop();
     }
 }
@@ -386,7 +386,7 @@ impl<'ast> Visit<'ast> for GuardScanner {
 
 fn block_has_char_boundary_guard(block: &Block) -> bool {
     let mut scanner = GuardScanner { guarded: false };
-    scanner.visit_block(block);
+    visit::visit_block(&mut scanner, block);
     scanner.guarded
 }
 

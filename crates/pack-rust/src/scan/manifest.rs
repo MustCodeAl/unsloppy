@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use core_contract::types::{Finding, Lang};
+use core_scanner::alloc_util::{collect_lines_in_bump, with_scan_arena};
 use core_scanner::walker::{ScannedFile, read_file_text};
 
 use crate::rules_catalog::make_finding;
@@ -51,7 +52,18 @@ fn scan_single_manifest(
     crate_kind: CrateKind,
     findings: &mut Vec<Finding>,
 ) {
-    let lines: Vec<&str> = raw.lines().collect();
+    with_scan_arena(|bump| {
+        let lines = collect_lines_in_bump(raw, bump);
+        scan_manifest_lines(file, &lines, crate_kind, findings);
+    });
+}
+
+fn scan_manifest_lines(
+    file: &ScannedFile,
+    lines: &[&str],
+    crate_kind: CrateKind,
+    findings: &mut Vec<Finding>,
+) {
     let mut section = String::new();
     let mut idx = 0usize;
 

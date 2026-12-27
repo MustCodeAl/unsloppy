@@ -20,6 +20,9 @@ path = "src/lib.rs"
 all-features = true
 
 [dependencies]
+dirs.workspace = true
+globset.workspace = true
+jiff.workspace = true
 serde.workspace = true
 toml.workspace = true
 

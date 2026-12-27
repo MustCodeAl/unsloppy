@@ -9,11 +9,11 @@ use syn::{
     ItemStatic, Macro, Path, Visibility,
 };
 
+use crate::ast::common::{has_test_attr, item_attrs};
 use crate::ast::macro_descent::{
     MAX_MACRO_DEPTH, is_macro_definition, parse_macro_body, visit_item_macro_body,
     visit_parsed_macro_body,
 };
-use crate::ast::regions::{has_test_attr, item_attrs};
 
 #[derive(Default)]
 struct PrivateFnCollector {
@@ -87,11 +87,11 @@ impl PrivateFnCollector {
 
 pub(super) fn compute_lazy_only_private_helpers(parsed: &File) -> BTreeSet<String> {
     let mut fn_collector = PrivateFnCollector::default();
-    fn_collector.visit_file(parsed);
+    visit::visit_file(&mut fn_collector, parsed);
     let private_fns = fn_collector.into_private_fns();
 
     let mut collector = CallGraphCollector::new(&private_fns);
-    collector.visit_file(parsed);
+    visit::visit_file(&mut collector, parsed);
     collector.resolve()
 }
 

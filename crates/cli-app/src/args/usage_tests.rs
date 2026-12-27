@@ -203,7 +203,7 @@ fn generated_artifacts_match_cli() {
         .render_spec()
         .expect("usage-lib renders markdown reference");
     let cli_mdx = format!(
-        "---\ntitle: \"CLI Reference\"\ndescription: \"Auto-generated command-by-command CLI reference for unsloppy from usage-rs.\"\n---\n\n<Badge color=\"orange\">v0.8.0</Badge> <Badge color=\"blue\">usage-rs 7.7</Badge> <Badge color=\"gray\" stroke>Auto-Generated</Badge>\n\n<Note>\nGenerated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.\n</Note>\n\n{}",
+        "---\ntitle: \"CLI Reference\"\ndescription: \"Auto-generated command-by-command CLI reference for unsloppy from usage-rs.\"\n---\n\n<Badge color=\"orange\">v0.8.1</Badge> <Badge color=\"blue\">usage-rs 7.7</Badge> <Badge color=\"gray\" stroke>Auto-Generated</Badge>\n\n<Note>\nGenerated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.\n</Note>\n\n{}",
         escape_mdx_cli_reference(&md)
     );
     assert_or_update("docs/cli-reference.mdx", &cli_mdx);

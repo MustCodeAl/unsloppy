@@ -12,6 +12,9 @@ use crate::strip::{StrippedLine, has_word};
 /// Returns true when source sets crate/module-level `#[deny(warnings)]` or `#[forbid(warnings)]`.
 #[must_use]
 pub(crate) fn has_deny_warnings_attr(code: &str) -> bool {
+    if !code.contains('#') || !code.contains("warnings") {
+        return false;
+    }
     let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if !(compact.contains("#![deny(")
         || compact.contains("#![forbid(")
@@ -212,6 +215,9 @@ fn extract_quoted_ignore_reason(raw: &str) -> Option<String> {
 }
 
 pub(crate) fn has_unbounded_reqwest_client(code: &str, full_code: &str) -> bool {
+    if !code.contains("Client") && !code.contains("reqwest") {
+        return false;
+    }
     let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if compact.contains("reqwest::Client::new()")
         || compact.contains("reqwest::blocking::Client::new()")

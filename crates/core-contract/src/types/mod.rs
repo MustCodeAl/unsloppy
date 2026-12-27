@@ -41,7 +41,7 @@ pub struct RuleProbe {
 }
 
 /// Concrete issue emitted during static or structural inspection.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     /// Rule identifier from `RuleSpec`.
     pub rule_id: String,
@@ -229,7 +229,21 @@ pub struct CustomRule {
     pub fix: String,
 }
 
-/// Repository-level `deslop.toml` settings.
+/// Scoped, justified rule exception declared in `unsloppy.toml` under `[[exceptions]]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleException {
+    /// Exact rule identifier being scoped (works for native and companion rules alike).
+    pub rule: String,
+    /// Non-empty list of relative file paths, directory prefixes, or glob patterns.
+    pub paths: Vec<String>,
+    /// Substantive technical justification (validated against trivial-reason checks).
+    pub reason: String,
+    /// Optional `YYYY-MM-DD` expiration date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_on: Option<String>,
+}
+
+/// Repository-level `unsloppy.toml` settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoConfig {
     /// Explicitly enabled language packs (empty means auto-detect).
@@ -246,6 +260,8 @@ pub struct RepoConfig {
     pub exclude_dirs: Vec<String>,
     /// Explicitly disabled rule IDs.
     pub disabled_rules: Vec<String>,
+    /// Scoped, justified per-path rule exceptions from `[[exceptions]]`.
+    pub exceptions: Vec<RuleException>,
     /// Protocol struct names requiring exhaustive destructuring in wire checks.
     pub wire_dto_types: Vec<String>,
     /// Relative directories permitted to issue raw backend transport calls.
@@ -287,6 +303,7 @@ impl Default for RepoConfig {
             crate_order: Vec::new(),
             exclude_dirs: Vec::new(),
             disabled_rules: Vec::new(),
+            exceptions: Vec::new(),
             wire_dto_types: Vec::new(),
             wire_client_dirs: Vec::new(),
             rust_feature_selection: RustFeatureSelection::Default,

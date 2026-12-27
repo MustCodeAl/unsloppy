@@ -39,9 +39,9 @@ pub struct CheckParams {
     /// Return counts/score only without per-finding details (default: false).
     #[serde(default)]
     pub summary_only: bool,
-    /// Text format: `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, or `github`.
+    /// Text format: `agent` (default in MCP), `human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, or `github`.
     pub format: Option<String>,
-    /// Output detail: `quiet`, `normal`, or `verbose`.
+    /// Output detail: `quiet`, `normal`, or `verbose` (default in MCP for full rule-deduped context).
     pub verbosity: Option<String>,
     /// Organize by: `type`, `file`, `directory`, `workspace`, `tool`, `severity`, `language`, `complexity`, `stage`, `certainty`, `false-positive`, `priority`, or `rule`.
     pub group_by: Option<String>,
@@ -232,6 +232,7 @@ pub struct CheckOutputSchema {
     pub errors: usize,
     pub warnings: usize,
     pub score: u32,
+    pub duration_ms: u64,
     pub truncated: bool,
     pub facets: Map<String, Value>,
     pub organized: Map<String, Value>,
@@ -239,6 +240,7 @@ pub struct CheckOutputSchema {
     pub by_file: Vec<Value>,
     pub batch_hints: Vec<Value>,
     pub concurrency_plan: Map<String, Value>,
+    pub next_actions: Vec<String>,
 }
 
 /// Output schema for `unsloppy_gate`.

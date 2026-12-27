@@ -316,6 +316,8 @@ pub fn classify_scope(rel: &str, name: &str) -> FileScope {
         || name.ends_with(".spec.tsx")
         || name.ends_with(".spec.js")
         || name.ends_with(".spec.mjs")
+        || (name.starts_with("test_") && name.ends_with(".py"))
+        || name.ends_with("_test.py")
     {
         return FileScope::Test;
     }

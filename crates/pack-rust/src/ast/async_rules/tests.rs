@@ -94,6 +94,22 @@ fn flags_blocking_in_async_and_allows_spawn_blocking_closure() {
 
     let tokio_fs = "async fn f() {\n    let _ = tokio::fs::read(\"a\").await;\n}\n";
     assert!(scan_async_src(tokio_fs).is_empty());
+
+    let std_cmd = "async fn f() {\n    let _ = std::process::Command::new(\"git\").status();\n}\n";
+    let h3 = scan_async_src(std_cmd);
+    assert_eq!(h3.len(), 1);
+    assert_eq!(h3[0].rule_id, "RUST_BLOCKING_IN_ASYNC");
+
+    let imported_cmd = "use std::process::Command;\nasync fn f() {\n    let _ = Command::new(\"git\").status();\n}\n";
+    let h4 = scan_async_src(imported_cmd);
+    assert_eq!(h4.len(), 1);
+    assert_eq!(h4[0].rule_id, "RUST_BLOCKING_IN_ASYNC");
+
+    let tokio_cmd = "use tokio::process::Command;\nasync fn f() {\n    let _ = Command::new(\"git\").status().await;\n}\n";
+    assert!(scan_async_src(tokio_cmd).is_empty());
+
+    let spawn_blocking_cmd = "async fn f() {\n    let _ = tokio::task::spawn_blocking(|| std::process::Command::new(\"git\").status());\n}\n";
+    assert!(scan_async_src(spawn_blocking_cmd).is_empty());
 }
 
 #[test]

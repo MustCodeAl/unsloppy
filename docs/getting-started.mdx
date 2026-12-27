@@ -3,19 +3,19 @@ title: "Getting Started"
 description: "Install unsloppy, run doctor, configure 6-layer settings, and pass your first check and verification gate."
 ---
 
-<Badge color="orange">v0.8.0</Badge> <Badge color="green">5-Minute Setup</Badge> <Badge color="blue">Rust · Go · TS · UI</Badge>
+<Badge color="orange">v0.8.1</Badge> <Badge color="green">5-Minute Setup</Badge> <Badge color="blue">Rust · Go · TS · UI</Badge>
 
 <Tip>
-Run `unsloppy check --changed --strict` after edits for sub-second D0 static checks across all 121 native rules, and `unsloppy plan --script python` to batch-fix multi-file rule clusters.
+Run `unsloppy check --changed --strict` after edits for sub-second D0 static checks across all 129 native rules (pass `--agent --verbose` for zero-ANSI AI briefs), and `unsloppy plan --script python` to batch-fix multi-file rule clusters.
 </Tip>
 
-This guide takes you from zero to full verification in five minutes across **Rust**, **Go**, **TypeScript/Next.js**, and **polyglot full-stack** repositories—including installation, layered configuration, real terminal output walkthroughs, AI/git hooks, and troubleshooting.
+This guide takes you from zero to full verification in five minutes across **Rust**, **Go**, **TypeScript/Next.js**, and **polyglot full-stack** repositories, covering installation, layered configuration, terminal output walkthroughs, AI/git hooks, and troubleshooting.
 
 ---
 
 ## 1. Prerequisites, Installation, Upgrade & Uninstall
 
-`unsloppy` targets **Rust 1.100 or newer** (`edition = "2024"`, `rustfmt.toml` `style_edition = "2024"`, stabilized `std::alloc::Allocator`, and `usage-rs` `7.7`). It uses your **system-installed Rust toolchain** directly (no `rust-toolchain.toml` forced download), and `unsloppy doctor` probes system tools via `probe_system_tool` (stripping `RUSTUP_TOOLCHAIN` and `MISE_RUST_VERSION`).
+`unsloppy` targets **Rust 1.101 or newer** (`edition = "2024"`, `rustfmt.toml` `style_edition = "2024"`, stabilized `std::alloc::Allocator`, and `usage-rs` `7.7`). It uses your **system-installed Rust toolchain** directly (no `rust-toolchain.toml` forced download), and `unsloppy doctor` probes system tools via `probe_system_tool` (stripping `RUSTUP_TOOLCHAIN` and `MISE_RUST_VERSION`).
 
 ### Install the CLI
 
@@ -32,7 +32,7 @@ unsloppy --version && unsloppy selftest
 ```
 
 ```bash Cargo (from Git)
-cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.0 --locked unsloppy-cli
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.8.1 --locked unsloppy-cli
 unsloppy --version && unsloppy selftest
 ```
 
@@ -43,7 +43,7 @@ unsloppy --version && unsloppy selftest
 
 </CodeGroup>
 
-`scripts/install.sh` honors `UNSLOPPY_METHOD` (`auto`, `mise`), `UNSLOPPY_VERSION` (`latest` or a tag such as `v0.8.0`), and `UNSLOPPY_INSTALL_DIR` (default `~/.local/bin`). See [`docs/INSTALL_AND_LIFECYCLE.md`](/install-and-lifecycle) for all lifecycle flags.
+`scripts/install.sh` honors `UNSLOPPY_METHOD` (`auto`, `mise`), `UNSLOPPY_VERSION` (`latest` or a tag such as `v0.8.1`), and `UNSLOPPY_INSTALL_DIR` (default `~/.local/bin`). See [`docs/install-and-lifecycle.mdx`](/install-and-lifecycle) for all lifecycle flags.
 
 ### One-Command Setup, Upgrades & Removal
 
@@ -54,7 +54,7 @@ unsloppy install --all
 
 # Check for a newer GitHub release or upgrade via auto-detected method (mise, cargo, or archive)
 unsloppy upgrade --check            # alias: unsloppy update --check
-unsloppy upgrade                    # add --version v0.8.0 or --method cargo to override
+unsloppy upgrade                    # add --version v0.8.1 or --method cargo to override
 
 # Preview or remove the binary (and optionally user-scope MCP registrations)
 unsloppy uninstall --dry-run
@@ -86,7 +86,7 @@ To embed `unsloppy` directly inside Rust `xtask` runners or integration tests wi
 3. **Project `mise` files**: `mise.toml`, `.mise.toml`, `mise.local.toml` (`[settings.unsloppy]` or `[unsloppy]`, plus `[env]` `UNSLOPPY_*` / legacy `DESLOP_*`).
 4. **Project config**: `$UNSLOPPY_CONFIG`, or the first existing file among `unsloppy.toml`, `.unsloppy/config.toml`, `.unsloppy.toml`, and legacy `deslop.toml`.
 5. **Project local override**: `unsloppy.local.toml` and `.unsloppy/config.local.toml` (gitignored developer overrides).
-6. **Process environment variables**: `UNSLOPPY_*` (with `DESLOP_*` fallback), including `UNSLOPPY_CONFIG`, `UNSLOPPY_LANGUAGES`, `UNSLOPPY_MAX_PROD_FILE_LINES`, `UNSLOPPY_EXCLUDE_DIRS`, `UNSLOPPY_DISABLED_RULES`, `UNSLOPPY_RUST_ALL_FEATURES`, `UNSLOPPY_RUST_FEATURES`, `UNSLOPPY_RUST_TARGET`, `UNSLOPPY_RUST_DEEP_CHECKS`, `UNSLOPPY_RUST_MIN_COVERAGE_LINES`, `UNSLOPPY_GATE_TIMEOUT_SECS`, and `UNSLOPPY_COLOR`.
+6. **Process environment variables**: `UNSLOPPY_*` (with `DESLOP_*` fallback), including `UNSLOPPY_CONFIG`, `UNSLOPPY_LANGUAGES`, `UNSLOPPY_MAX_PROD_FILE_LINES`, `UNSLOPPY_EXCLUDE_DIRS`, `UNSLOPPY_DISABLED_RULES`, `UNSLOPPY_RUST_ALL_FEATURES`, `UNSLOPPY_RUST_FEATURES`, `UNSLOPPY_RUST_TARGET`, `UNSLOPPY_RUST_DEEP_CHECKS`, `UNSLOPPY_RUST_MIN_COVERAGE_LINES`, `UNSLOPPY_GATE_TIMEOUT_SECS`, `UNSLOPPY_NO_CACHE`, and `UNSLOPPY_COLOR`.
 
 Inspect active sources and resolved values in any directory:
 
@@ -95,7 +95,7 @@ unsloppy config
 unsloppy config --json
 ```
 
-See [`docs/CONFIGURATION.md`](/configuration) for all 18 TOML keys and `[[custom_rules]]` syntax.
+See [`docs/configuration.mdx`](/configuration) for all 19 TOML keys, scoped `[[exceptions]]`, and `[[custom_rules]]` syntax.
 
 ---
 

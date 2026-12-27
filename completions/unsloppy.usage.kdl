@@ -1,8 +1,8 @@
 name unsloppy
 bin unsloppy
-version "0.8.0"
+version "0.8.1"
 about "Fast multi-language static verification, architectural layering, and honest receipt engine"
-long_about "Catches soundness bugs, error-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop-please, cargo-deslopfy, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
+long_about "Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
 unknown_flags error
 args_override_self #false
 flagset check-triage-args {
@@ -309,6 +309,9 @@ cmd check help_heading=Verification help="Run sub-second static D0 checks and co
         arg <FORMAT> {
             choices ignore_case=#true {
                 choice human help="Human-readable terminal output."
+                choice agent help="Structured, zero-ANSI rule-deduplicated brief built for AI coding agents." {
+                    alias llm hide=#true
+                }
                 choice json help="Structured JSON report."
                 choice jsonl help="Newline-delimited JSON (one finding per line)." {
                     alias ndjson hide=#true
@@ -323,6 +326,7 @@ cmd check help_heading=Verification help="Run sub-second static D0 checks and co
             }
         }
     }
+    flag --agent help="Shorthand for `--format agent` (zero-ANSI rule-deduplicated brief with snippets, waves, and next actions)."
     flag --json help="Shorthand for `--format json`."
     flag --jsonl help="Shorthand for `--format jsonl` (1 JSON finding per line)."
     flag --md help="Shorthand for `--format md` (grouped Markdown tables)."
@@ -343,7 +347,7 @@ cmd check help_heading=Verification help="Run sub-second static D0 checks and co
     complete file type=none
     complete directory type=dir
     complete workspace type=dir
-    group output_format "--json" "--jsonl" "--md" "--tsv" "--compact" "--sarif" "--github"
+    group output_format "--agent" "--json" "--jsonl" "--md" "--tsv" "--compact" "--sarif" "--github"
     group verbosity "--quiet" "--verbose"
     example "unsloppy check --changed --strict" help="Verify only changed files strictly"
     exit_code 0 "all static checks passed"
@@ -371,6 +375,9 @@ cmd pre-commit help_heading=Verification help="Lifecycle shortcut: fast D0 pre-c
         arg <FORMAT> {
             choices ignore_case=#true {
                 choice human help="Human-readable terminal output."
+                choice agent help="Structured, zero-ANSI rule-deduplicated brief built for AI coding agents." {
+                    alias llm hide=#true
+                }
                 choice json help="Structured JSON report."
                 choice jsonl help="Newline-delimited JSON (one finding per line)." {
                     alias ndjson hide=#true

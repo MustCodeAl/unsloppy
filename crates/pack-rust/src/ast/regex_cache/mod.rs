@@ -19,11 +19,11 @@ use self::call_graph::{
     compute_lazy_only_private_helpers, is_lazy_cache_method, is_lazy_init_call,
     is_lazy_or_once_static,
 };
+use crate::ast::common::{has_test_attr, item_attrs};
 use crate::ast::macro_descent::{
     MAX_MACRO_DEPTH, is_macro_definition, parse_macro_body, visit_item_macro_body,
     visit_parsed_macro_body,
 };
-use crate::ast::regions::{has_test_attr, item_attrs};
 use crate::rules_catalog::make_finding;
 use crate::strip::StrippedLine;
 
@@ -47,7 +47,7 @@ pub(crate) fn collect_uncached_regex_findings(
         macro_depth: 0,
         findings,
     };
-    visitor.visit_file(parsed);
+    visit::visit_file(&mut visitor, parsed);
 }
 
 struct RegexVisitor<'a> {

@@ -5,10 +5,11 @@ mod comments;
 mod css;
 mod html;
 mod jsx;
+mod shared;
 
 use std::collections::BTreeSet;
 
-use core_contract::types::{FileScope, Finding, Layer, Severity};
+use core_contract::types::{FileScope, Finding};
 
 use crate::walker::ScannedFile;
 
@@ -65,27 +66,4 @@ pub(crate) fn scan_ui_and_copy_file(
 pub(crate) fn file_extension(rel: &str) -> &str {
     let name = rel.rsplit_once('/').map_or(rel, |(_, n)| n);
     name.rsplit_once('.').map_or("", |(_, e)| e)
-}
-
-pub(crate) fn ui_finding(
-    rule_id: &str,
-    file: &ScannedFile,
-    line: usize,
-    what: String,
-    why: &str,
-    fix: &str,
-    snippet: &str,
-) -> Finding {
-    Finding {
-        rule_id: rule_id.to_string(),
-        lang: file.lang,
-        layer: Layer::StaticD0,
-        severity: Severity::Warning,
-        file: file.rel_path.clone(),
-        line: line.max(1),
-        what,
-        why: why.to_string(),
-        fix: fix.to_string(),
-        snippet: snippet.trim().chars().take(140).collect(),
-    }
 }

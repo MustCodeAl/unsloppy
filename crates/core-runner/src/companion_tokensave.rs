@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use core_contract::types::{Finding, Lang, Layer, Severity};
-use core_io::{probe_tool, run_command_bounded};
+use core_io::{binary_exists_on_path, run_command_bounded};
 use serde_json::Value;
 
 use crate::companion_util::{
@@ -25,7 +25,7 @@ pub(crate) fn collect_tokensave_findings(
     if !root.join(".tokensave").is_dir() {
         return Vec::new();
     }
-    if probe_tool("tokensave", "--version", root).is_none() {
+    if !binary_exists_on_path("tokensave") {
         return Vec::new();
     }
 

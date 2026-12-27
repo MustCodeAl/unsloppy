@@ -1,7 +1,7 @@
 # unsloppy
 
 > Deterministic static linter, verification gate, and MCP server for Rust, Go, TypeScript, and web UI codebases.
-> Runs 121 native D0 rules (Core, Twelve-Factor, UI/WCAG, Rust, Go, TypeScript, Wire) plus optional installed companions.
+> Runs 129 native D0 rules (Core, Twelve-Factor, UI/WCAG, 62 Rust/BeautifulRust, Go, TypeScript, Wire) plus cached optional companions.
 > Some subcommands such as `check`, `gate`, `plan`, `mcp`, and `completions` have their own usage documentation.
 > More information: <https://mustcodeal-unsloppy.docs7.io>.
 
@@ -25,7 +25,7 @@
 
 `unsloppy inspect --diff {{base.json}} {{head.json}}`
 
-- Prove all 121 native rules and receipt probes catch planted defects:
+- Prove all 129 native rules and receipt probes catch planted defects:
 
 `unsloppy selftest`
 

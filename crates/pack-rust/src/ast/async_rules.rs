@@ -12,12 +12,65 @@ use syn::{
     ItemMacro, Macro, Pat, Path, Stmt, TraitItemFn,
 };
 
-use crate::ast::macro_descent::{
+use super::common::line_is_in_test;
+use super::macro_descent::{
     MAX_MACRO_DEPTH, ParsedMacroBody, parse_macro_body, visit_item_macro_body,
     visit_parsed_macro_body,
 };
 use crate::rules_catalog::make_finding;
 use crate::strip::StrippedLine;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MutexCheckMode {
+    Enabled,
+    Skipped,
+}
+
+#[derive(Clone, Copy)]
+struct BlockingImports(u8);
+
+impl BlockingImports {
+    const STD_FS: u8 = 1 << 0;
+    const STD_THREAD: u8 = 1 << 1;
+    const STD_PROCESS: u8 = 1 << 2;
+    const STD_PROCESS_CMD: u8 = 1 << 3;
+
+    fn from_source(full_code: &str) -> Self {
+        let mut bits = 0u8;
+        if full_code.contains("use std::fs") && !full_code.contains("use tokio::fs;") {
+            bits |= Self::STD_FS;
+        }
+        if full_code.contains("use std::thread") {
+            bits |= Self::STD_THREAD;
+        }
+        if full_code.contains("use std::process") && !full_code.contains("use tokio::process;") {
+            bits |= Self::STD_PROCESS;
+        }
+        if (full_code.contains("use std::process::Command")
+            || (full_code.contains("use std::process::{") && full_code.contains("Command")))
+            && !full_code.contains("use tokio::process::Command")
+        {
+            bits |= Self::STD_PROCESS_CMD;
+        }
+        Self(bits)
+    }
+
+    const fn has_std_fs(self) -> bool {
+        (self.0 & Self::STD_FS) != 0
+    }
+
+    const fn has_std_thread(self) -> bool {
+        (self.0 & Self::STD_THREAD) != 0
+    }
+
+    const fn has_std_process(self) -> bool {
+        (self.0 & Self::STD_PROCESS) != 0
+    }
+
+    const fn has_std_process_command(self) -> bool {
+        (self.0 & Self::STD_PROCESS_CMD) != 0
+    }
+}
 
 /// Scans a parsed Rust AST for async blocking calls and `std::sync` lock guards held across `.await`.
 pub(crate) fn collect_async_findings(
@@ -31,31 +84,34 @@ pub(crate) fn collect_async_findings(
     if !file.scope.is_production_code() {
         return;
     }
-    let check_mutex = full_code.contains("std::sync::Mutex")
+    let mutex_check = if full_code.contains("std::sync::Mutex")
         || full_code.contains("std::sync::RwLock")
-        || full_code.contains("use std::sync::{");
+        || full_code.contains("use std::sync::{")
+    {
+        MutexCheckMode::Enabled
+    } else {
+        MutexCheckMode::Skipped
+    };
     let mut visitor = AsyncRulesVisitor {
         file,
         raw_lines,
         stripped,
-        check_mutex,
-        uses_std_fs: full_code.contains("use std::fs"),
-        uses_std_thread: full_code.contains("use std::thread"),
+        mutex_check,
+        blocking_imports: BlockingImports::from_source(full_code),
         async_depth: 0,
         macro_depth: 0,
         reported_blocking_lines: BTreeSet::new(),
         findings,
     };
-    visitor.visit_file(parsed);
+    visit::visit_file(&mut visitor, parsed);
 }
 
 struct AsyncRulesVisitor<'a> {
     file: &'a ScannedFile,
     raw_lines: &'a [&'a str],
     stripped: &'a [StrippedLine],
-    check_mutex: bool,
-    uses_std_fs: bool,
-    uses_std_thread: bool,
+    mutex_check: MutexCheckMode,
+    blocking_imports: BlockingImports,
     async_depth: usize,
     macro_depth: u8,
     reported_blocking_lines: BTreeSet<usize>,
@@ -64,7 +120,7 @@ struct AsyncRulesVisitor<'a> {
 
 impl AsyncRulesVisitor<'_> {
     fn emit(&mut self, rule_id: &'static str, line_no: usize) {
-        if is_test_line(self.stripped, line_no) {
+        if line_is_in_test(self.stripped, line_no) {
             return;
         }
         let raw_line = self
@@ -143,7 +199,7 @@ impl<'ast> Visit<'ast> for AsyncRulesVisitor<'_> {
     }
 
     fn visit_block(&mut self, node: &'ast Block) {
-        if self.async_depth > 0 && self.check_mutex {
+        if self.async_depth > 0 && self.mutex_check == MutexCheckMode::Enabled {
             self.scan_mutex_stmts(&node.stmts);
         }
         visit::visit_block(self, node);
@@ -163,11 +219,11 @@ impl<'ast> Visit<'ast> for AsyncRulesVisitor<'_> {
         self.macro_depth += 1;
         match &body {
             ParsedMacroBody::Stmts(stmts) => {
-                if self.async_depth > 0 && self.check_mutex {
+                if self.async_depth > 0 && self.mutex_check == MutexCheckMode::Enabled {
                     self.scan_mutex_stmts(stmts);
                 }
                 for stmt in stmts {
-                    self.visit_stmt(stmt);
+                    visit::visit_stmt(self, stmt);
                 }
             }
             ParsedMacroBody::File(_) | ParsedMacroBody::Exprs(_) => {
@@ -183,7 +239,8 @@ impl<'ast> Visit<'ast> for AsyncRulesVisitor<'_> {
             && self.is_blocking_path(&ep.path)
         {
             let line_no = node.span().start().line;
-            if !is_test_line(self.stripped, line_no) && self.reported_blocking_lines.insert(line_no)
+            if !line_is_in_test(self.stripped, line_no)
+                && self.reported_blocking_lines.insert(line_no)
             {
                 self.emit("RUST_BLOCKING_IN_ASYNC", line_no);
             }
@@ -202,25 +259,46 @@ impl AsyncRulesVisitor<'_> {
             return false;
         };
         let s2 = segs.next();
+        let s3 = segs.next();
         let extra = segs.next().is_some();
 
         if s0 == "std" && s1 == "fs" && s2.is_some() {
             return true;
         }
-        if s0 == "std" && s1 == "thread" && s2.is_some_and(|id| id == "sleep") && !extra {
+        if s0 == "std" && s1 == "thread" && s2.is_some_and(|id| id == "sleep") && s3.is_none() {
             return true;
         }
-        if self.uses_std_fs && s0 == "fs" && s2.is_none() {
+        if s0 == "std"
+            && s1 == "process"
+            && s2.is_some_and(|id| id == "Command")
+            && s3.is_some_and(|id| id == "new")
+            && !extra
+        {
             return true;
         }
-        self.uses_std_thread && s0 == "thread" && s1 == "sleep" && s2.is_none()
+        if self.blocking_imports.has_std_fs()
+            && s0 == "fs"
+            && (s2.is_none() || s1 == "File" || s1 == "OpenOptions")
+        {
+            return true;
+        }
+        if self.blocking_imports.has_std_thread() && s0 == "thread" && s1 == "sleep" && s2.is_none()
+        {
+            return true;
+        }
+        if self.blocking_imports.has_std_process()
+            && s0 == "process"
+            && s1 == "Command"
+            && s2.is_some_and(|id| id == "new")
+            && s3.is_none()
+        {
+            return true;
+        }
+        self.blocking_imports.has_std_process_command()
+            && s0 == "Command"
+            && s1 == "new"
+            && s2.is_none()
     }
-}
-
-fn is_test_line(stripped: &[StrippedLine], line_no: usize) -> bool {
-    stripped
-        .get(line_no.saturating_sub(1))
-        .is_some_and(|l| l.in_test)
 }
 
 struct AwaitFinder {

@@ -144,7 +144,7 @@ followed by the **Receipt Verdict** (`CLEAN (UNTAINTED ...)`, `TAINTED (...)`, `
   "generated_at": "2026-12-24T01:55:00Z",
   "git_head": "a1b2c3d4e5f6...",
   "git_dirty": false,
-  "toolchain_versions": { "rustc": "rustc 1.100.0", "cargo": "cargo 1.100.0" },
+  "toolchain_versions": { "rustc": "rustc 1.101.0", "cargo": "cargo 1.101.0" },
   "lockfile_hashes": { "Cargo.lock": "0123456789abcdef" },
   "status": "pass",
   "tainted": false,
@@ -260,8 +260,9 @@ unsloppy waivers check
 ```
 
 - `unsloppy waive` verifies that the rule ID exists in `CORE_RULES` or a language pack (`Unknown rule` exits `1`).
-- Writes to `.unsloppy/waivers.json` atomically (or updates `.deslop/waivers.json` if that legacy file already exists and `.unsloppy/waivers.json` does not).
-- Inline waivers are also supported as single-line comments (`// deslop:allow <RULE_ID> reason="..."`) suppressing findings on the same line or immediately following line (`iw.line == finding.line || iw.line + 1 == finding.line`).
+- Writes to `.unsloppy/waivers.json` atomically (or updates `.deslop/waivers.json` if that legacy file already exists and `.unsloppy/waivers.json` does not). The `file` field supports exact relative paths (`src/foo.rs`), directory prefixes (`tests/support/`), and `globset` globs (`crates/*/tests/**`), and covers both native and companion (`DESLOPFY_*`, `DESLOP_PLEASE_*`, `ANTISLOP_*`) rules.
+- Scoped `[[exceptions]]` in `unsloppy.toml` (`rule`, non-empty `paths`, `reason >= 12 chars`, optional `expires_on`) go through the exact same reason, expiry, staleness, and receipt-tainting checks.
+- Inline waivers support both single-line scope (`// unsloppy:allow <RULE_ID> reason="..."`, suppressing the same line or immediately following line) and file scope (`// unsloppy:allow-file <RULE_ID> reason="..."`, suppressing all matching findings in that file), with legacy `// deslop:allow*` fallback.
 
 ### Reason Validation Rules (`crates/core-ratchet/src/reason.rs`)
 

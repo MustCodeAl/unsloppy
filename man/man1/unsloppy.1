@@ -4,7 +4,7 @@ unsloppy \- Fast multi\-language static verification, architectural layering, an
 .SH SYNOPSIS
 \fBunsloppy\fR [OPTIONS] [COMMAND]
 .SH DESCRIPTION
-Catches soundness bugs, error\-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve\-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop\-please, cargo\-deslopfy, tokensave, anti\-slop) under one CLI, Rust library, and rmcp 3.17 server.
+Catches soundness bugs, error\-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve\-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop\-please, cargo\-deslopfy, cargo\-audit, cargo\-outdated, cargo\-nextest, tokensave, anti\-slop) under one CLI, Rust library, and rmcp 3.17 server.
 .PP
 .SH OPTIONS
 .TP
@@ -367,6 +367,9 @@ Filter to a specific language pack.
 .TP
 \fB\-\-format\fR \fI<FORMAT>\fR
 Output format (mutually exclusive with shorthand format flags).
+.TP
+\fB\-\-agent\fR
+Shorthand for `\-\-format agent` (zero\-ANSI rule\-deduplicated brief with snippets, waves, and next actions).
 .TP
 \fB\-\-json\fR
 Shorthand for `\-\-format json`.

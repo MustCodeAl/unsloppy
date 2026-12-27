@@ -2,11 +2,12 @@
 
 use core_contract::types::RuleProbe;
 
-use super::idiom_rules::{IDIOM_PROBES, concat_arrays};
+use super::idiom_probes::IDIOM_PROBES;
+use super::idiom_rules::concat_arrays;
 
-const ALL_RUST_PROBES: [RuleProbe; 54] = concat_arrays(&BASE_RUST_PROBES, &IDIOM_PROBES);
+const ALL_RUST_PROBES: [RuleProbe; 66] = concat_arrays(&BASE_RUST_PROBES, &IDIOM_PROBES);
 
-/// Able-to-fail probes covering all 54 Rust D0 rules.
+/// Able-to-fail probes covering all 66 Rust D0 rules.
 pub const RUST_PROBES: &[RuleProbe] = &ALL_RUST_PROBES;
 
 const BASE_RUST_PROBES: [RuleProbe; 39] = [

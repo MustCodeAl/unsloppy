@@ -91,6 +91,9 @@ impl LangFilterArg {
 pub(crate) enum OutputFormatArg {
     /// Human-readable terminal output.
     Human,
+    /// Structured, zero-ANSI rule-deduplicated brief built for AI coding agents.
+    #[usage(alias = "llm")]
+    Agent,
     /// Structured JSON report.
     Json,
     /// Newline-delimited JSON (one finding per line).
@@ -113,6 +116,7 @@ impl OutputFormatArg {
     pub(crate) const fn into_format(self) -> OutputFormat {
         match self {
             Self::Human => OutputFormat::Human,
+            Self::Agent => OutputFormat::Agent,
             Self::Json => OutputFormat::Json,
             Self::Jsonl => OutputFormat::Jsonl,
             Self::Md => OutputFormat::Markdown,

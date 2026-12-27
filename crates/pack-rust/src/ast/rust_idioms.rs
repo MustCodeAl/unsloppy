@@ -11,34 +11,13 @@ use syn::{
     Attribute, BinOp, Expr, ExprIf, ExprMethodCall, File, FnArg, GenericArgument, ImplItemFn,
     ItemFn, ItemImpl, ItemMacro, ItemStatic, ItemTrait, Lit, Macro, Member, Meta, Pat,
     PathArguments, ReceiverKind, ReturnType, Safety, Signature, StaticMutability, TraitItemFn,
-    Type, TypeParamBound, Visibility,
+    Type, TypeParamBound,
 };
 
-use crate::ast::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
+pub(crate) use super::common::TargetKind;
+use super::common::{ApiVisibility, line_is_in_test, push_ast_finding, unwrap_paren};
+use super::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
 use crate::strip::StrippedLine;
-
-/// Distinguishes library crates (subject to strict public API rules) from binaries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TargetKind {
-    Library,
-    Other,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ApiVisibility {
-    Public,
-    NonPublic,
-}
-
-impl ApiVisibility {
-    fn from_syn(vis: &Visibility) -> Self {
-        if matches!(vis, Visibility::Public(_)) {
-            Self::Public
-        } else {
-            Self::NonPublic
-        }
-    }
-}
 
 const EXEMPT_GETTERS: &[&str] = &[
     "get_ref",
@@ -80,7 +59,7 @@ pub(crate) fn collect_rust_idiom_findings(
         macro_depth: 0,
         findings,
     };
-    visitor.visit_file(ast_file);
+    visit::visit_file(&mut visitor, ast_file);
 }
 
 struct RustIdiomsVisitor<'a> {
@@ -96,11 +75,11 @@ struct RustIdiomsVisitor<'a> {
 
 impl RustIdiomsVisitor<'_> {
     fn in_test_line(&self, line_no: usize) -> bool {
-        super::line_is_in_test(self.stripped, line_no)
+        line_is_in_test(self.stripped, line_no)
     }
 
     fn push_rule(&mut self, rule_id: &str, line_no: usize) {
-        super::push_ast_finding(
+        push_ast_finding(
             self.findings,
             self.file,
             self.raw_lines,
@@ -265,13 +244,6 @@ fn sig_returns_weak_error(sig: &Signature) -> bool {
         return false;
     };
     type_is_weak_result_error(ret_ty)
-}
-
-fn unwrap_paren(mut ty: &Type) -> &Type {
-    while let Type::Paren(p) = ty {
-        ty = &p.elem;
-    }
-    ty
 }
 
 fn type_is_weak_result_error(ty: &Type) -> bool {
@@ -453,7 +425,7 @@ fn block_unwraps_any(block: &syn::Block, checked: &[String]) -> bool {
         checked,
         found: false,
     };
-    finder.visit_block(block);
+    visit::visit_block(&mut finder, block);
     finder.found
 }
 

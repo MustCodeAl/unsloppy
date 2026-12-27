@@ -8,6 +8,7 @@ pub mod concurrency;
 pub mod diff;
 pub mod organize;
 pub mod render;
+mod render_agent;
 mod render_batch;
 mod render_formats;
 mod render_human;

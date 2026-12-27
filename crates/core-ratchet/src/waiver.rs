@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use core_contract::glob::waiver_path_matches;
 use core_contract::time::{ExpiryCheck, check_expiry, now_utc_iso8601};
 use core_contract::types::{Finding, Lang, Layer, Severity, Waiver};
 use core_io::atomic_write;
@@ -12,15 +13,27 @@ use crate::waiver_codec::serialize_waivers;
 
 pub use crate::waiver_codec::{load_project_waivers, parse_waivers_json, waiver_to_json_value};
 
-/// Inline waiver discovered in source comments (`// deslop:allow <RULE> reason="..."`).
+/// Scope of an inline source-comment waiver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InlineWaiverScope {
+    /// Suppresses a finding on the comment's own line or immediately following line.
+    #[default]
+    Line,
+    /// Suppresses all matching findings in the file (`// unsloppy:allow-file <RULE> reason="..."`).
+    File,
+}
+
+/// Inline waiver discovered in source comments (`// unsloppy:allow <RULE> reason="..."` or `allow-file`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineWaiver {
     /// Target rule identifier.
     pub rule: String,
     /// Relative path where the comment lives.
     pub file: String,
-    /// 1-based line number where the comment suppresses a finding (its own line or the next line).
+    /// 1-based line number where the comment appears.
     pub line: usize,
+    /// Line-level or file-level waiver scope.
+    pub scope: InlineWaiverScope,
     /// Validated reason text.
     pub reason: String,
 }
@@ -155,7 +168,9 @@ pub fn apply_waivers(
         if let Some(inline_match) = inline_waivers.iter().find(|iw| {
             iw.rule == finding.rule_id
                 && iw.file == finding.file
-                && (iw.line == finding.line || iw.line + 1 == finding.line)
+                && (iw.scope == InlineWaiverScope::File
+                    || iw.line == finding.line
+                    || iw.line + 1 == finding.line)
         }) {
             let _ = &inline_match.reason;
             waived_count += 1;
@@ -168,7 +183,7 @@ pub fn apply_waivers(
             }
             match &w.file {
                 None => Some(idx),
-                Some(path) if path == &finding.file => Some(idx),
+                Some(pattern) if waiver_path_matches(pattern, &finding.file) => Some(idx),
                 Some(_) => None,
             }
         }) {
@@ -188,7 +203,7 @@ pub fn apply_waivers(
         let target_missing = w
             .file
             .as_deref()
-            .is_some_and(|p| !existing_files.contains(p));
+            .is_some_and(|p| !existing_files.iter().any(|f| waiver_path_matches(p, f)));
         if target_missing || !matched_project_waiver[idx] {
             stale_waivers += 1;
             let detail = if target_missing {
@@ -315,6 +330,7 @@ mod tests {
             rule: "RUST_PROD_UNWRAP".to_string(),
             file: "src/lib.rs".to_string(),
             line: 10,
+            scope: InlineWaiverScope::Line,
             reason: "Guarded by explicit non-empty check immediately above".to_string(),
         }];
         let findings = vec![

@@ -6,7 +6,7 @@ use core_contract::types::Finding;
 
 use crate::walker::ScannedFile;
 
-use super::ui_finding;
+use super::shared::ui_finding;
 
 const EMPTY_COMMENT_LABELS: &[&str] = &[
     "main logic",

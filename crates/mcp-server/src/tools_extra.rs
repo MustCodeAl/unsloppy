@@ -1,6 +1,7 @@
 //! Extended MCP tool handlers (`unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`,
 //! `unsloppy_hooks_install`, and `unsloppy_batch_script`) plus the shared `ToolCallResult` response type.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use ai_harness::hooks::{HookMode, HookProvider, install_hooks};
@@ -10,13 +11,17 @@ use core_receipt::batch_script::{
     BatchScriptFalsePositives, BatchScriptFormat, BatchScriptOptions, BatchScriptScope,
     generate_batch_script,
 };
+use core_receipt::builder::receipt_from_json;
+use core_receipt::diff::{diff_receipts, diff_to_json};
+use core_receipt::render::{render_diff_human, render_receipt_human};
 use core_runner::pack::LanguagePack;
 use core_runner::runner::{ApplyMode, CheckOptions, ScanScope, run_check, run_init};
 use core_scanner::dsm::{build_dsm, load_workspace_graph};
 use core_scanner::rules::CORE_RULES;
-use pack_rust::timings::analyze_build_timings;
+use pack_rust::deps::{CargoDepsReport, parse_cargo_lock_text};
+use pack_rust::timings::{TimingsReport, analyze_build_timings, parse_unit_data_from_html};
 use rmcp::model::{CallToolResult, ContentBlock};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::params::{
     BatchScriptParams, HooksInstallParams, InitParams, RulesParams, TimingsParams,
@@ -63,6 +68,94 @@ pub(crate) fn run_dsm_tool(root: &Path) -> ToolCallResult {
     }
 }
 
+pub(crate) fn parse_and_render_inspect_diff(base_raw: &str, head_raw: &str) -> ToolCallResult {
+    match (receipt_from_json(base_raw), receipt_from_json(head_raw)) {
+        (Ok(br), Ok(hr)) => {
+            let d = diff_receipts(&br, &hr);
+            let dj = diff_to_json(&d);
+            let mut structured = Map::new();
+            structured.insert("mode".to_string(), json!("diff"));
+            structured.insert("regressed".to_string(), json!(d.regressed));
+            if let Ok(parsed) = serde_json::from_str::<Value>(&dj) {
+                structured.insert("diff".to_string(), parsed);
+            }
+            ToolCallResult {
+                text: format!("{}\n{dj}", render_diff_human(&d)),
+                is_error: d.regressed,
+                structured: Some(Value::Object(structured)),
+            }
+        }
+        (Err(e), _) | (_, Err(e)) => err_out(format!(
+            "Malformed receipt JSON: {e} Generate a valid receipt first with `unsloppy_gate` (`receipt` parameter)."
+        )),
+    }
+}
+
+pub(crate) fn parse_and_render_inspect_single(rel: &str, raw: &str) -> ToolCallResult {
+    match receipt_from_json(raw) {
+        Ok(rec) => {
+            let mut structured = Map::new();
+            structured.insert("mode".to_string(), json!("single"));
+            if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
+                structured.insert("receipt".to_string(), parsed);
+            }
+            ToolCallResult {
+                text: render_receipt_human(&rec),
+                is_error: false,
+                structured: Some(Value::Object(structured)),
+            }
+        }
+        Err(err) => err_out(format!(
+            "Could not inspect receipt '{rel}': {err}. Generate a receipt first with `unsloppy_gate` (`receipt` parameter)."
+        )),
+    }
+}
+
+pub(crate) fn render_deps_report(rep: CargoDepsReport) -> ToolCallResult {
+    let val = rep.into_json_value();
+    ToolCallResult {
+        text: format!("{val:#}\n"),
+        is_error: false,
+        structured: Some(val),
+    }
+}
+
+pub(crate) fn render_timings_report(rep: TimingsReport) -> ToolCallResult {
+    let text = rep.render_human();
+    let structured = rep.into_json_value();
+    ToolCallResult {
+        text,
+        is_error: false,
+        structured: Some(structured),
+    }
+}
+
+pub(crate) fn parse_and_render_timings(
+    html_path: &Path,
+    html_raw: &str,
+    lock_raw: Option<&str>,
+) -> ToolCallResult {
+    let duplicate_names: BTreeSet<String> = lock_raw
+        .map(|raw| {
+            parse_cargo_lock_text(raw)
+                .duplicate_crates
+                .into_keys()
+                .collect()
+        })
+        .unwrap_or_default();
+    match parse_unit_data_from_html(html_raw, &duplicate_names) {
+        Ok(mut units) => {
+            units.sort_by_key(|a| std::cmp::Reverse(a.duration_ms));
+            units.truncate(15);
+            render_timings_report(TimingsReport {
+                source_file: html_path.display().to_string(),
+                slowest_units: units,
+            })
+        }
+        Err(err) => err_out(format!("Timings analysis failed: {err}")),
+    }
+}
+
 pub(crate) fn run_timings_tool(root: &Path, params: TimingsParams) -> ToolCallResult {
     let file = params
         .file
@@ -70,15 +163,7 @@ pub(crate) fn run_timings_tool(root: &Path, params: TimingsParams) -> ToolCallRe
         .filter(|s| !s.trim().is_empty())
         .map(Path::new);
     match analyze_build_timings(root, file) {
-        Ok(rep) => {
-            let text = rep.render_human();
-            let structured = rep.into_json_value();
-            ToolCallResult {
-                text,
-                is_error: false,
-                structured: Some(structured),
-            }
-        }
+        Ok(rep) => render_timings_report(rep),
         Err(err) => err_out(format!("Timings analysis failed: {err}")),
     }
 }

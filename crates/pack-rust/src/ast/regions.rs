@@ -1,14 +1,12 @@
 //! AST-guided test and `Drop` region detection backed by `syn` with lexical fallback.
 
 use proc_macro2::Span;
-use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{
-    Attribute, Expr, File, ImplItemFn, Item, ItemImpl, ItemMacro, Macro, Token, TraitItemFn,
-};
+use syn::{File, ImplItemFn, Item, ItemImpl, ItemMacro, Macro, TraitItemFn};
 
-use crate::ast::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
+pub(crate) use super::common::{has_test_attr, item_attrs};
+use super::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
 use crate::strip::{StrippedLine, strip_rust_file};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -46,62 +44,8 @@ fn compute_ast_line_flags(file: &File, line_count: usize) -> Vec<LineFlags> {
         flags: vec![LineFlags::default(); line_count],
         macro_depth: 0,
     };
-    visitor.visit_file(file);
+    syn::visit::Visit::visit_file(&mut visitor, file);
     visitor.flags
-}
-
-/// Returns true if attributes mark a test item (`#[test]`, `#[*::test]`, or `#[cfg(..test..)]` outside `not(...)`).
-#[must_use]
-pub(crate) fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(is_test_attribute)
-}
-
-fn is_test_attribute(attr: &Attribute) -> bool {
-    let path = attr.path();
-    if path.is_ident("test") || path.segments.last().is_some_and(|seg| seg.ident == "test") {
-        return true;
-    }
-    if path.is_ident("cfg") {
-        let mut found = false;
-        if attr
-            .parse_nested_meta(|meta| scan_cfg_meta(meta, &mut found))
-            .is_ok()
-        {
-            return found;
-        }
-    }
-    false
-}
-
-fn scan_cfg_meta(meta: ParseNestedMeta<'_>, found: &mut bool) -> syn::Result<()> {
-    if meta.path.is_ident("test")
-        && !meta.input.peek(Token![=])
-        && !meta.input.peek(syn::token::Paren)
-    {
-        *found = true;
-        return Ok(());
-    }
-    if meta.path.is_ident("not") {
-        if meta.input.peek(syn::token::Paren) {
-            meta.parse_nested_meta(consume_cfg_nested)?;
-        }
-        return Ok(());
-    }
-    if (meta.path.is_ident("all") || meta.path.is_ident("any"))
-        && meta.input.peek(syn::token::Paren)
-    {
-        return meta.parse_nested_meta(|nested| scan_cfg_meta(nested, found));
-    }
-    consume_cfg_nested(meta)
-}
-
-fn consume_cfg_nested(meta: ParseNestedMeta<'_>) -> syn::Result<()> {
-    if meta.input.peek(Token![=]) {
-        let _expr: Expr = meta.value()?.parse()?;
-    } else if meta.input.peek(syn::token::Paren) {
-        meta.parse_nested_meta(consume_cfg_nested)?;
-    }
-    Ok(())
 }
 
 struct RegionVisitor {
@@ -181,27 +125,6 @@ impl<'ast> Visit<'ast> for RegionVisitor {
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
         visit_bounded_macro(self, mac);
-    }
-}
-
-pub(crate) fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(i) => &i.attrs,
-        Item::Enum(i) => &i.attrs,
-        Item::ExternCrate(i) => &i.attrs,
-        Item::Fn(i) => &i.attrs,
-        Item::ForeignMod(i) => &i.attrs,
-        Item::Impl(i) => &i.attrs,
-        Item::Macro(i) => &i.attrs,
-        Item::Mod(i) => &i.attrs,
-        Item::Static(i) => &i.attrs,
-        Item::Struct(i) => &i.attrs,
-        Item::Trait(i) => &i.attrs,
-        Item::TraitAlias(i) => &i.attrs,
-        Item::Type(i) => &i.attrs,
-        Item::Union(i) => &i.attrs,
-        Item::Use(i) => &i.attrs,
-        _ => &[],
     }
 }
 

@@ -4,9 +4,9 @@ members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
-version = "0.8.0"
+version = "0.8.1"
 license = "MIT"
-rust-version = "1.100"
+rust-version = "1.101"
 authors = ["MustCodeAl"]
 repository = "https://github.com/MustCodeAl/unsloppy"
 documentation = "https://docs.rs/unsloppy"
@@ -60,23 +60,28 @@ missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 
 [workspace.dependencies]
-core-contract = { package = "unsloppy-core-contract", path = "crates/core-contract", version = "0.8.0" }
-core-io = { package = "unsloppy-core-io", path = "crates/core-io", version = "0.8.0" }
-core-ratchet = { package = "unsloppy-core-ratchet", path = "crates/core-ratchet", version = "0.8.0" }
-core-receipt = { package = "unsloppy-core-receipt", path = "crates/core-receipt", version = "0.8.0" }
-core-scanner = { package = "unsloppy-core-scanner", path = "crates/core-scanner", version = "0.8.0" }
-core-runner = { package = "unsloppy-core-runner", path = "crates/core-runner", version = "0.8.0" }
-pack-rust = { package = "unsloppy-pack-rust", path = "crates/pack-rust", version = "0.8.0" }
-pack-go = { package = "unsloppy-pack-go", path = "crates/pack-go", version = "0.8.0" }
-pack-ts = { package = "unsloppy-pack-ts", path = "crates/pack-ts", version = "0.8.0" }
-pack-wire = { package = "unsloppy-pack-wire", path = "crates/pack-wire", version = "0.8.0" }
-ai-harness = { package = "unsloppy-ai-harness", path = "crates/ai-harness", version = "0.8.0" }
-mcp-server = { package = "unsloppy-mcp-server", path = "crates/mcp-server", version = "0.8.0" }
+core-contract = { package = "unsloppy-core-contract", path = "crates/core-contract", version = "0.8.1" }
+core-io = { package = "unsloppy-core-io", path = "crates/core-io", version = "0.8.1" }
+core-ratchet = { package = "unsloppy-core-ratchet", path = "crates/core-ratchet", version = "0.8.1" }
+core-receipt = { package = "unsloppy-core-receipt", path = "crates/core-receipt", version = "0.8.1" }
+core-scanner = { package = "unsloppy-core-scanner", path = "crates/core-scanner", version = "0.8.1" }
+core-runner = { package = "unsloppy-core-runner", path = "crates/core-runner", version = "0.8.1" }
+pack-rust = { package = "unsloppy-pack-rust", path = "crates/pack-rust", version = "0.8.1" }
+pack-go = { package = "unsloppy-pack-go", path = "crates/pack-go", version = "0.8.1" }
+pack-ts = { package = "unsloppy-pack-ts", path = "crates/pack-ts", version = "0.8.1" }
+pack-wire = { package = "unsloppy-pack-wire", path = "crates/pack-wire", version = "0.8.1" }
+ai-harness = { package = "unsloppy-ai-harness", path = "crates/ai-harness", version = "0.8.1" }
+mcp-server = { package = "unsloppy-mcp-server", path = "crates/mcp-server", version = "0.8.1" }
+aho-corasick = "1"
 anstream = "1.0"
 anstyle = "1.0"
+bumpalo = { version = "3.19", features = ["collections"] }
 csscolorparser = "0.9"
 cssparser = "0.38"
+dirs = "7"
+globset = "0.4"
 ignore = "0.4"
+jiff = "1"
 mcp-dock-lib-rs = "0.4.3"
 mimalloc = { version = "0.1", default-features = false }
 oxc_allocator = "0.75"
@@ -89,14 +94,17 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 rayon = "1"
 rmcp = { version = "3.17", default-features = false, features = ["server", "macros", "transport-io"] }
 scraper = "0.29"
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 syn = { version = "3", default-features = false, features = ["parsing", "printing", "clone-impls", "full", "visit"] }
+tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "io-std", "macros"] }
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "io-std", "fs", "macros"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "display"] }
 tree-sitter = "0.26"
 tree-sitter-go = "0.25"
 usage-ide-completions = "0.1"
 usage-rs = { version = "7.7", features = ["completions", "config"] }
 wait-timeout = "0.2"
+which = "8"

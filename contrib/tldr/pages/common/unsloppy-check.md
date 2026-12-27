@@ -8,6 +8,10 @@
 
 `unsloppy check --changed --strict`
 
+- Emit a zero-ANSI, rule-deduplicated diagnostic brief (`UNSLOPPY_REPORT v1`) for AI coding agents:
+
+`unsloppy check --changed --strict --agent --verbose`
+
 - Check an entire repository in another directory:
 
 `unsloppy check --cwd {{path/to/repo}} --strict`
@@ -16,13 +20,13 @@
 
 `unsloppy check --severity {{error}} --lang {{rust}}`
 
-- Show every individual finding line without collapsing repeats:
+- Render deduplicated box-framed rule cards with `What`/`Why`/`Fix`/`Meta` and code snippets:
 
 `unsloppy check --verbose`
 
-- Output findings as SARIF 2.1, JSON, JSONL, Markdown, or GitHub annotations:
+- Output findings as agent brief, SARIF 2.1, JSON, JSONL, Markdown, or GitHub annotations:
 
-`unsloppy check --format {{sarif|json|jsonl|md|github}}`
+`unsloppy check --format {{agent|sarif|json|jsonl|md|github}}`
 
 - Group findings by file, rule, or priority:
 

@@ -25,6 +25,8 @@ pub(super) fn classify_type(id: &str) -> &'static str {
         "performance"
     } else if id.starts_with("UI_") || id.starts_with("ANTISLOP_") {
         "ui-a11y"
+    } else if id.starts_with("CARGO_OUTDATED_") {
+        "dependencies"
     } else if id.starts_with("CARGO_HAKARI_") {
         "build"
     } else if id.contains("WAIVER") || id.contains("FIXED_ALLOWED") {
@@ -72,35 +74,10 @@ pub(super) fn classify_type(id: &str) -> &'static str {
 }
 
 pub(super) fn classify_tool(id: &str) -> &'static str {
-    if id.starts_with("TOKENSAVE_") {
-        "tokensave"
-    } else if id.starts_with("DESLOPFY_") {
-        "deslopfy"
-    } else if id.starts_with("DESLOP_PLEASE_") {
-        "deslop-please"
-    } else if id.starts_with("ANTISLOP_") {
-        "antislop"
-    } else if id.starts_with("CARGO_AUDIT_") {
-        "cargo-audit"
-    } else if id.starts_with("CARGO_GEIGER_") {
-        "cargo-geiger"
-    } else if id.starts_with("CARGO_LLVM_COV_") {
-        "cargo-llvm-cov"
-    } else if id.starts_with("CARGO_MUTANTS_") {
-        "cargo-mutants"
-    } else if id.starts_with("CARGO_CAREFUL_") {
-        "cargo-careful"
-    } else if id.starts_with("CARGO_ANNEAL_") {
-        "cargo-anneal"
-    } else if id.starts_with("CARGO_HAKARI_") {
-        "cargo-hakari"
-    } else if id.starts_with("CARGO_VET_") {
-        "cargo-vet"
-    } else if id.starts_with("RUST_ANYTHING_") {
-        "rust-anything"
-    } else if id.starts_with("FAST_ANYTHING_") {
-        "fast-anything"
-    } else if id.starts_with("CUSTOM_") || id.starts_with("PROJ_") {
+    if let Some(spec) = core_contract::tools::tool_for_finding_id(id) {
+        return spec.tool_label;
+    }
+    if id.starts_with("CUSTOM_") || id.starts_with("PROJ_") {
         "custom-rule"
     } else {
         "unsloppy"
@@ -184,7 +161,7 @@ pub(super) fn classify_certainty_and_fp(
     f: &Finding,
     tool: &'static str,
 ) -> (&'static str, bool, Option<&'static str>) {
-    let id = f.rule_id.as_str();
+    let id: &str = &f.rule_id;
     if f.what.contains("[unmatched rename/move]") {
         return (
             "low",
@@ -234,6 +211,10 @@ pub(super) fn extract_directory(path: &str) -> String {
     }
 }
 
+const WORKSPACE_ROOT_DIRS: &[&str] = &[
+    "crates", "packages", "apps", "services", "libs", "cmd", "internal",
+];
+
 pub(super) fn extract_workspace(path: &str) -> String {
     let trimmed = path.trim();
     if trimmed.is_empty() || trimmed == "." {
@@ -243,10 +224,8 @@ pub(super) fn extract_workspace(path: &str) -> String {
     let Some(first) = parts.next() else {
         return "workspace-root".to_string();
     };
-    if matches!(
-        first,
-        "crates" | "packages" | "apps" | "services" | "libs" | "cmd" | "internal"
-    ) && let Some(member) = parts.next()
+    if WORKSPACE_ROOT_DIRS.contains(&first)
+        && let Some(member) = parts.next()
         && !member.is_empty()
     {
         return format!("{first}/{member}");

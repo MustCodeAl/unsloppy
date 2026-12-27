@@ -3,15 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod classify;
+mod priority;
 
 use classify::{
     classify_certainty_and_fp, classify_complexity, classify_stage, classify_tool, classify_type,
     extract_directory, extract_workspace,
 };
 use core_contract::types::{Finding, Severity};
+pub use priority::finding_priority;
 use serde_json::{Value, json};
-
-use crate::batch_hints::finding_priority;
 
 /// Supported grouping dimensions for organizing findings.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

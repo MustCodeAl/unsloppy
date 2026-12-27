@@ -1,8 +1,9 @@
-//! Stdio MCP server powered by `rmcp` `3.14` (`#[tool_router]`, `#[prompt_router]`, `schemars`).
+//! Stdio MCP server powered by `rmcp` `3.17` (`#[tool_router]`, `#[prompt_router]`, `schemars`).
 
 pub mod params;
 mod prompts;
 pub mod tools;
+mod tools_async;
 mod tools_extra;
 
 use std::sync::Arc;
@@ -33,15 +34,14 @@ use crate::params::{
 };
 use crate::tools::{
     ToolCallResult, cwd_path, run_ai_sync_tool, run_check_tool, run_crate_context_tool,
-    run_deps_tool, run_doctor_tool, run_gate_tool, run_inspect_tool, run_review_copy_tool,
-    run_selftest_tool, waive_blocked_result,
+    run_doctor_tool, run_gate_tool, run_review_copy_tool, run_selftest_tool, waive_blocked_result,
 };
+use crate::tools_async::{run_deps_tool_async, run_inspect_tool_async, run_timings_tool_async};
 use crate::tools_extra::{
     run_batch_script_tool, run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool,
-    run_timings_tool,
 };
 
-const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: run `unsloppy_check` (D0 + deslop-please/deslopfy/tokensave/anti-slop), `unsloppy_gate` (D0+D1+D2), `unsloppy_doctor`, `unsloppy_dsm`, `unsloppy_deps`, and `unsloppy_crate_context`. Waivers stay human-only in the CLI.";
+const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: `unsloppy_check` returns dedicated zero-ANSI rule-deduplicated agent diagnostics (with full What/Why/Fix/Code, concurrency waves, and next actions) backed by 133 native D0 rules + cached deslop-please/deslopfy/tokensave/anti-slop companions. Pair with `unsloppy_batch_script` for multi-file cleanup waves, `unsloppy_crate_context` before editing Rust crates, and `unsloppy_gate` before PRs. Waivers stay human-only in the CLI.";
 
 /// Errors returned while starting or running the `rmcp` MCP server.
 #[derive(Debug, thiserror::Error)]
@@ -57,7 +57,7 @@ pub enum McpServerError {
     TokioInit(#[source] std::io::Error),
 }
 
-/// `rmcp` [`ServerHandler`] exposing all 15 `unsloppy_*` tools and 6 guided prompts.
+/// `rmcp` [`ServerHandler`] exposing all 15 `unsloppy_*` tools (plus refused `unsloppy_waive`) and 6 guided prompts.
 #[derive(Clone)]
 pub struct UnsloppyMcpServer {
     packs: Arc<[&'static dyn LanguagePack]>,
@@ -193,11 +193,10 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(params): Parameters<InspectParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_blocking(move |_, _| {
-            let root = cwd_path(params.cwd.as_deref());
-            run_inspect_tool(&root, params)
-        })
-        .await
+        let root = cwd_path(params.cwd.as_deref());
+        Ok(run_inspect_tool_async(&root, params)
+            .await
+            .into_call_tool_result())
     }
 
     #[tool(
@@ -213,8 +212,8 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(params): Parameters<CwdParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_blocking(move |_, _| run_deps_tool(&cwd_path(params.cwd.as_deref())))
-            .await
+        let root = cwd_path(params.cwd.as_deref());
+        Ok(run_deps_tool_async(&root).await.into_call_tool_result())
     }
 
     #[tool(
@@ -250,7 +249,7 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(_params): Parameters<EmptyParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_blocking(run_review_copy_tool).await
+        Ok(run_review_copy_tool(&self.packs, &self.cli_helps).into_call_tool_result())
     }
 
     #[tool(
@@ -320,11 +319,10 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(params): Parameters<TimingsParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_blocking(move |_, _| {
-            let root = cwd_path(params.cwd.as_deref());
-            run_timings_tool(&root, params)
-        })
-        .await
+        let root = cwd_path(params.cwd.as_deref());
+        Ok(run_timings_tool_async(&root, params)
+            .await
+            .into_call_tool_result())
     }
 
     #[tool(
@@ -340,8 +338,7 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(params): Parameters<RulesParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_blocking(move |packs, _| run_rules_tool(params, packs))
-            .await
+        Ok(run_rules_tool(params, &self.packs).into_call_tool_result())
     }
 
     #[tool(

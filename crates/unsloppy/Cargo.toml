@@ -18,6 +18,7 @@ all-features = true
 [dependencies]
 ai-harness.workspace = true
 core-contract.workspace = true
+core-ratchet.workspace = true
 core-receipt.workspace = true
 core-runner.workspace = true
 core-scanner.workspace = true

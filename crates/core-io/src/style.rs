@@ -6,6 +6,7 @@
 //! `ColorChoice::write_global`, and `anstream::AutoStream`), which natively handles
 //! `--color auto|always|never`, `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE`, `TERM=dumb`, and TTYs.
 
+use std::fmt::Write as _;
 use std::io::{self, Write as _};
 
 use anstyle::{AnsiColor, Color as AnstyleColor, Style as AnstyleStyle};
@@ -299,12 +300,16 @@ impl Style {
         }
         let mut out = String::with_capacity(text.len() + 32);
         let mut in_code = false;
+        let code_style = code_tone.anstyle();
+        let prose_style = prose_tone.map(Tone::anstyle);
         for chunk in text.split('`') {
             if in_code {
-                out.push_str(&self.paint(code_tone, &format!("`{chunk}`")));
+                let _ = write!(out, "{code_style}`{chunk}`{code_style:#}");
             } else if !chunk.is_empty() {
-                match prose_tone {
-                    Some(t) => out.push_str(&self.paint(t, chunk)),
+                match prose_style {
+                    Some(s) => {
+                        let _ = write!(out, "{s}{chunk}{s:#}");
+                    }
                     None => out.push_str(chunk),
                 }
             }

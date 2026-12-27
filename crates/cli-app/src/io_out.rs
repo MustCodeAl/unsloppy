@@ -2,7 +2,7 @@
 
 pub(crate) fn write_out(text: &str) {
     if let Err(err) = core_io::write_stdout(text) {
-        eprintln!("unsloppy: stdout write failed: {err}");
+        let _ = core_io::write_stderr(&format!("unsloppy: stdout write failed: {err}\n"));
     }
 }
 

@@ -5,41 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use core_contract::types::{Finding, Lang, Severity};
 use serde_json::{Value, json};
 
-/// Classifies a finding into an agent-actionable priority tier (`P0`..=`P3`).
-///
-/// Returns `(tier, rank, reason)` where lower `rank` means higher urgency.
-#[must_use]
-pub fn finding_priority(f: &Finding) -> (&'static str, u8, &'static str) {
-    let id = f.rule_id.as_str();
-    let is_security_or_unsound = id.starts_with("SEC_")
-        || id.contains("UNSAFE")
-        || id.contains("INJECTION")
-        || id.contains("SECRET")
-        || id.contains("EXPIRED_WAIVER")
-        || f.layer == core_contract::types::Layer::RuntimeD2;
-    if is_security_or_unsound {
-        return ("P0", 0, "security, safety, or expired-waiver blocker");
-    }
-    if f.severity == Severity::Error {
-        return ("P1", 1, "blocks check/gate and risks runtime failure");
-    }
-    if id.contains("TOO_LONG")
-        || id.contains("LONG_FILE")
-        || id.contains("CYCLE")
-        || id.contains("TANGLE")
-        || id.contains("FIELD_LEAK")
-        || id.contains("WIDE_DIRECTORY")
-        || id.contains("SHALLOW")
-        || id.contains("TIME_IN_TEST")
-        || id.contains("LAYER")
-        || id.contains("CLONE")
-        || id.contains("DEAD")
-        || id.contains("DUP")
-    {
-        return ("P2", 2, "architectural or maintainability warning");
-    }
-    ("P3", 3, "hygiene or cleanup warning")
-}
+pub use crate::organize::finding_priority;
 
 /// Compact per-file summary for fast parallel agent triage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +39,7 @@ pub(crate) struct BatchEditHint {
     pub(crate) priority_reason: &'static str,
     pub(crate) count: usize,
     pub(crate) strategy: &'static str,
+    pub(crate) action: &'static str,
     pub(crate) patch_kind: &'static str,
     pub(crate) parallel_safe: bool,
     pub(crate) fix: String,
@@ -148,7 +115,17 @@ pub(crate) fn summarize_by_file(findings: &[Finding]) -> Vec<FileFindingSummary>
 }
 
 fn classify_patch_kind(rule_id: &str) -> &'static str {
-    if rule_id.contains("TOO_LONG")
+    if is_structural_rule_id(rule_id) {
+        "structural-split"
+    } else if is_mechanical_rule_id(rule_id) {
+        "mechanical-replace"
+    } else {
+        "contextual-refactor"
+    }
+}
+
+fn is_structural_rule_id(rule_id: &str) -> bool {
+    rule_id.contains("TOO_LONG")
         || rule_id.contains("LONG_FILE")
         || rule_id.contains("WIDE_DIRECTORY")
         || rule_id.contains("FIELD_LEAK")
@@ -156,19 +133,94 @@ fn classify_patch_kind(rule_id: &str) -> &'static str {
         || rule_id.contains("CYCLE")
         || rule_id.contains("SHALLOW")
         || rule_id.contains("LAYER")
-    {
-        "structural-split"
-    } else if rule_id.contains("DBG")
+        || matches!(
+            rule_id,
+            "RUST_PUB_STD_INTO_IMPL"
+                | "RUST_AD_HOC_FROM_STR"
+                | "RUST_BOX_DYN_ERROR_IN_LIB"
+                | "RUST_STRING_ERROR_IN_LIB"
+                | "RUST_RAW_BOOL_PARAM"
+        )
+}
+
+fn is_mechanical_rule_id(rule_id: &str) -> bool {
+    rule_id.contains("DBG")
         || rule_id.contains("CONSOLE")
         || rule_id.contains("FMT_PRINT_PROD")
         || rule_id.contains("ALLOW_ATTR")
         || rule_id.contains("ALLOW_WITHOUT_REASON")
+        || rule_id.contains("ALLOW_OVER_EXPECT")
         || rule_id.contains("TODO")
-    {
-        "mechanical-replace"
-    } else {
-        "contextual-refactor"
+        || matches!(
+            rule_id,
+            "CORE_COMMENT_SLOP"
+                | "RUST_PUBLIC_MISSING_DEBUG"
+                | "RUST_DOC_EXAMPLE_UNWRAP"
+                | "RUST_DERIVABLE_STRUCT_BOUNDS"
+        )
+}
+
+fn is_symbol_level_contextual_rule(rule_id: &str) -> bool {
+    matches!(
+        rule_id,
+        "RUST_CUSTOM_ORD_DERIVED_EQ"
+            | "RUST_ERROR_ENUM_NO_ERROR_IMPL"
+            | "RUST_DROP_BLOCKING"
+            | "RUST_SENSITIVE_FIELD_DEBUG"
+    )
+}
+
+fn classify_wave_action(
+    rule_id: &str,
+    patch_kind: &str,
+    file_count: usize,
+    hit_count: usize,
+) -> &'static str {
+    if patch_kind == "structural-split" || is_symbol_level_contextual_rule(rule_id) {
+        return "symbol-refactor";
     }
+    if hit_count < 2 {
+        return "targeted-edit";
+    }
+    if rule_id.starts_with("UI_") {
+        return if file_count >= 4 || hit_count >= 8 {
+            "python-script"
+        } else {
+            "batch-replace"
+        };
+    }
+    if file_count == 1 {
+        return "batch-replace";
+    }
+    if patch_kind == "mechanical-replace" {
+        if rule_id.contains("TODO")
+            || rule_id.contains("COMMENT")
+            || rule_id == "RUST_DOC_EXAMPLE_UNWRAP"
+            || file_count >= 5
+        {
+            return "python-script";
+        }
+        return "ast-rewrite";
+    }
+    if rule_id.contains("UNWRAP")
+        || rule_id.contains("EXPECT")
+        || rule_id.contains("PRINTLN")
+        || rule_id.contains("EPRINTLN")
+        || rule_id.contains("ALLOW")
+        || rule_id == "RUST_UNBOUNDED_CHANNEL"
+    {
+        "ast-rewrite"
+    } else if file_count >= 4 || hit_count >= 8 {
+        "python-script"
+    } else {
+        "batch-replace"
+    }
+}
+
+/// Builds a targeted single-rule verification command for agent output and generated batch scripts.
+#[must_use]
+pub(crate) fn rule_verify_cmd(rule_id: &str) -> String {
+    format!("unsloppy check --rule {rule_id} --format agent --verbose")
 }
 
 fn lang_verify_cmd(lang: Lang) -> String {
@@ -290,6 +342,7 @@ pub(crate) fn build_batch_hints(findings: &[Finding]) -> Vec<BatchEditHint> {
                 "targeted-edit"
             };
             let patch_kind = classify_patch_kind(rule_id);
+            let action = classify_wave_action(rule_id, patch_kind, file_count, acc.count);
             let parallel_safe = patch_kind != "structural-split";
             let targets: Vec<RuleFileTarget> = acc
                 .by_file
@@ -316,6 +369,7 @@ pub(crate) fn build_batch_hints(findings: &[Finding]) -> Vec<BatchEditHint> {
                 priority_reason: acc.priority_reason,
                 count: acc.count,
                 strategy,
+                action,
                 patch_kind,
                 parallel_safe,
                 fix: acc.fix.to_string(),
@@ -382,11 +436,13 @@ pub(crate) fn batch_hints_to_json(hints: &[BatchEditHint]) -> Value {
                     "priority_reason": h.priority_reason,
                     "count": h.count,
                     "strategy": h.strategy,
+                    "action": h.action,
                     "patch_kind": h.patch_kind,
                     "parallel_safe": h.parallel_safe,
                     "fix": h.fix,
                     "targets": targets,
                     "tool_recipes": tool_recipes_json(h),
+                    "rule_verify_cmd": rule_verify_cmd(&h.rule_id),
                     "verify_cmd": h.verify_cmd,
                 })
             })

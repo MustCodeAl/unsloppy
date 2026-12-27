@@ -20,6 +20,7 @@ path = "src/lib.rs"
 all-features = true
 
 [dependencies]
+bumpalo.workspace = true
 core-contract.workspace = true
 core-io.workspace = true
 core-ratchet.workspace = true

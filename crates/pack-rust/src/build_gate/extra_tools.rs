@@ -1,5 +1,5 @@
-//! Deep Rust security, unsafe-audit, coverage, UB-checking, and mutation-testing gate steps
-//! (`cargo-audit`, `cargo-geiger`, `cargo-llvm-cov`, `cargo-careful`, `cargo-mutants`).
+//! Deep Rust security, dependency-freshness, unsafe-audit, coverage, UB-checking, and mutation-testing gate steps
+//! (`cargo-audit`, `cargo-outdated`, `cargo-geiger`, `cargo-llvm-cov`, `cargo-careful`, `cargo-mutants`).
 
 use std::path::Path;
 
@@ -29,6 +29,18 @@ pub(super) fn run_extra_rust_steps(
             sub,
             "rust_audit",
             || run_audit_step(target_root),
+            steps,
+        )
+    {
+        return true;
+    }
+
+    if wanted("outdated")
+        && push_step(
+            ctx,
+            sub,
+            "rust_outdated",
+            || run_outdated_step(target_root),
             steps,
         )
     {
@@ -166,6 +178,37 @@ fn run_audit_step(root: &Path) -> StepResult {
         root,
         "cargo-audit found zero known RustSec vulnerabilities in Cargo.lock",
         "cargo-audit detected one or more RustSec security advisories in Cargo.lock.",
+    )
+}
+
+fn run_outdated_step(root: &Path) -> StepResult {
+    if !root.join("Cargo.lock").is_file() {
+        return StepResult {
+            name: "rust_outdated".to_string(),
+            layer: Layer::BuildD1,
+            status: Status::Degraded,
+            duration_ms: 0,
+            summary: "No `Cargo.lock` found; cargo-outdated requires a lockfile to compare dependency versions.".to_string(),
+            details: vec!["Run `cargo generate-lockfile` first.".to_string()],
+            test_counts: None,
+        };
+    }
+    if probe_tool("cargo-outdated", "--version", root).is_none() {
+        return missing_tool_step("rust_outdated", "cargo install cargo-outdated --locked");
+    }
+    run_bounded_step(
+        "rust_outdated",
+        "cargo",
+        &[
+            "outdated",
+            "--workspace",
+            "--root-deps-only",
+            "--exit-code",
+            "1",
+        ],
+        root,
+        "cargo-outdated confirmed all root dependencies are up to date",
+        "cargo-outdated reported outdated root dependencies (run `cargo update` or document retained versions).",
     )
 }
 

@@ -1,6 +1,7 @@
 //! Orchestration engine dispatching check, gate, doctor, and init across language packs.
 
 mod companion_antislop;
+mod companion_cache;
 mod companion_deep_tools;
 pub mod companion_deslop_please;
 mod companion_findings;

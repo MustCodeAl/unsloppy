@@ -1,11 +1,10 @@
 //! Symlink-safe atomic file writes, path normalization, and terminal control stripping.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+use tempfile::NamedTempFile;
 
 fn ensure_not_symlink(path: &Path, role: &str) -> io::Result<()> {
     if let Ok(meta) = fs::symlink_metadata(path)
@@ -31,60 +30,30 @@ pub fn atomic_write(target: &Path, contents: &[u8]) -> io::Result<()> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
     ensure_not_symlink(parent, "directory")?;
-    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let file_name = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("file");
-    let tmp_path = parent.join(format!(".{file_name}.tmp.{pid}.{seq}"));
-    let write_res = (|| -> io::Result<()> {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&tmp_path)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err);
-    }
-    if let Err(err) = fs::rename(&tmp_path, target) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err);
-    }
+    let mut tmp = NamedTempFile::new_in(parent)?;
+    tmp.write_all(contents)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(target).map_err(|err| err.error)?;
     Ok(())
 }
 
-/// Strips ANSI CSI/OSC escape sequences and Unicode bidirectional control characters from untrusted text.
+/// Strips ANSI CSI/OSC/DCS escape sequences (via `anstream`) and Unicode bidirectional control characters from untrusted text.
 #[must_use]
 pub fn sanitize_terminal_text(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\x1B' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                for next in chars.by_ref() {
-                    if ('\x40'..='\x7E').contains(&next) {
-                        break;
-                    }
-                }
+    for chunk in anstream::adapter::strip_str(raw) {
+        for ch in chunk.chars() {
+            if matches!(
+                ch,
+                '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            ) {
+                continue;
             }
-            continue;
-        }
-        if matches!(
-            ch,
-            '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        ) {
-            continue;
-        }
-        if ch.is_control() && ch != '\t' {
-            out.push(' ');
-        } else {
-            out.push(ch);
+            if ch.is_control() && ch != '\t' {
+                out.push(' ');
+            } else {
+                out.push(ch);
+            }
         }
     }
     out
@@ -94,20 +63,26 @@ pub fn sanitize_terminal_text(raw: &str) -> String {
 #[must_use]
 pub fn normalize_rel_path(root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok().unwrap_or(path);
-    let mut parts = Vec::new();
+    let mut out = String::with_capacity(rel.as_os_str().len());
     for comp in rel.components() {
         match comp {
-            std::path::Component::Normal(seg) => parts.push(seg.to_str()?.to_string()),
+            std::path::Component::Normal(seg) => {
+                let part = seg.to_str()?;
+                if !out.is_empty() {
+                    out.push('/');
+                }
+                out.push_str(part);
+            }
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir
             | std::path::Component::RootDir
             | std::path::Component::Prefix(_) => return None,
         }
     }
-    if parts.is_empty() {
+    if out.is_empty() {
         Some(".".to_string())
     } else {
-        Some(parts.join("/"))
+        Some(out)
     }
 }
 
@@ -119,6 +94,14 @@ mod tests {
     fn sanitize_strips_ansi_and_bidi() {
         let dirty = "\x1b[31merror\x1b[0m \u{202E}txt.rs";
         assert_eq!(sanitize_terminal_text(dirty), "error txt.rs");
+    }
+
+    #[test]
+    fn sanitize_strips_osc_hyperlinks_and_titles() {
+        let osc_link = "\x1b]8;;https://example.com\x07click\x1b]8;;\x07";
+        assert_eq!(sanitize_terminal_text(osc_link), "click");
+        let osc_title = "\x1b]0;malicious title\x07clean";
+        assert_eq!(sanitize_terminal_text(osc_title), "clean");
     }
 
     #[test]

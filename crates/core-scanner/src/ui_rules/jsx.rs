@@ -7,8 +7,7 @@ use core_contract::types::Finding;
 
 use crate::walker::ScannedFile;
 
-use super::html::{find_ai_copy_phrase, find_decorative_emoji};
-use super::ui_finding;
+use super::shared::{find_ai_copy_phrase, find_decorative_emoji, ui_finding};
 
 /// Scans JSX/TSX/Vue/Svelte/Astro component files for Tailwind/markup accessibility,
 /// visual defaults, copy clichés, and decorative emojis.

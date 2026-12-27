@@ -4,34 +4,20 @@
 //! and `RUST_PUBLIC_RESULT_NO_ERRORS_DOC`.
 
 use core_contract::types::Finding;
+use core_ratchet::reason::validate_reason;
+use core_scanner::rules::extract_reason_attr;
 use core_scanner::walker::ScannedFile;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, Expr, ExprCall, ExprMethodCall, File, FnArg, GenericArgument, ImplItemFn, ItemFn,
     ItemImpl, ItemMacro, ItemTrait, Lit, Macro, Meta, PathArguments, ReturnType, Signature, Stmt,
-    TraitItemFn, Type, Visibility,
+    TraitItemFn, Type,
 };
 
-use crate::ast::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
-use crate::ast::rust_idioms::TargetKind;
+use super::common::{ApiVisibility, TargetKind, line_is_in_test, push_ast_finding, unwrap_paren};
+use super::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
 use crate::strip::StrippedLine;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ApiVisibility {
-    Public,
-    NonPublic,
-}
-
-impl ApiVisibility {
-    fn from_syn(vis: &Visibility) -> Self {
-        if matches!(vis, Visibility::Public(_)) {
-            Self::Public
-        } else {
-            Self::NonPublic
-        }
-    }
-}
 
 /// Evaluates Rust API Guidelines (R1–R50 delta) AST rules on a parsed `syn::File` for production code.
 pub(crate) fn collect_api_guidelines_findings(
@@ -53,10 +39,11 @@ pub(crate) fn collect_api_guidelines_findings(
         trait_vis: ApiVisibility::NonPublic,
         trait_impl_depth: 0,
         builder_impl_depth: 0,
+        expected_disallowed_depth: 0,
         macro_depth: 0,
         findings,
     };
-    visitor.visit_file(ast_file);
+    visit::visit_file(&mut visitor, ast_file);
 }
 
 struct ApiGuidelinesVisitor<'a> {
@@ -67,17 +54,18 @@ struct ApiGuidelinesVisitor<'a> {
     trait_vis: ApiVisibility,
     trait_impl_depth: usize,
     builder_impl_depth: usize,
+    expected_disallowed_depth: usize,
     macro_depth: u8,
     findings: &'a mut Vec<Finding>,
 }
 
 impl ApiGuidelinesVisitor<'_> {
     fn in_test_line(&self, line_no: usize) -> bool {
-        super::line_is_in_test(self.stripped, line_no)
+        line_is_in_test(self.stripped, line_no)
     }
 
     fn push_rule(&mut self, rule_id: &str, line_no: usize) {
-        super::push_ast_finding(
+        push_ast_finding(
             self.findings,
             self.file,
             self.raw_lines,
@@ -145,12 +133,26 @@ impl<'ast> Visit<'ast> for ApiGuidelinesVisitor<'_> {
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
         self.check_pub_fn(&node.attrs, &node.sig, ApiVisibility::from_syn(&node.vis));
+        let expected = has_justified_expect_disallowed(&node.attrs);
+        if expected {
+            self.expected_disallowed_depth += 1;
+        }
         visit::visit_item_fn(self, node);
+        if expected {
+            self.expected_disallowed_depth -= 1;
+        }
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
         self.check_pub_fn(&node.attrs, &node.sig, ApiVisibility::from_syn(&node.vis));
+        let expected = has_justified_expect_disallowed(&node.attrs);
+        if expected {
+            self.expected_disallowed_depth += 1;
+        }
         visit::visit_impl_item_fn(self, node);
+        if expected {
+            self.expected_disallowed_depth -= 1;
+        }
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
@@ -163,7 +165,7 @@ impl<'ast> Visit<'ast> for ApiGuidelinesVisitor<'_> {
             let line_no = node.span().start().line;
             if is_process_exit_call(&node.func) {
                 self.push_rule("RUST_PROCESS_EXIT_IN_LIB", line_no);
-            } else if is_catch_unwind_call(&node.func) {
+            } else if is_catch_unwind_call(&node.func) && self.expected_disallowed_depth == 0 {
                 self.push_rule("RUST_CATCH_UNWIND_IN_LIB", line_no);
             }
         }
@@ -188,11 +190,18 @@ impl<'ast> Visit<'ast> for ApiGuidelinesVisitor<'_> {
     }
 }
 
-fn unwrap_paren(mut ty: &Type) -> &Type {
-    while let Type::Paren(p) = ty {
-        ty = &p.elem;
-    }
-    ty
+fn has_justified_expect_disallowed(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if !attr.path().is_ident("expect") {
+            return false;
+        }
+        let Meta::List(list) = &attr.meta else {
+            return false;
+        };
+        let text = list.tokens.to_string();
+        text.contains("disallowed_methods")
+            && extract_reason_attr(&text).is_some_and(|r| validate_reason(&r).is_ok())
+    })
 }
 
 fn type_is_builder(ty: &Type) -> bool {

@@ -1,5 +1,5 @@
-//! Structured finding collectors & parsers for Rust ecosystem security, build, and verification
-//! tools: `cargo-audit`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, and `cargo-anneal`.
+//! Structured finding collectors & parsers for Rust ecosystem security, dependency, build, and verification
+//! tools: `cargo-audit`, `cargo-outdated`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, and `cargo-anneal`.
 
 use std::fs;
 use std::path::Path;
@@ -22,10 +22,108 @@ pub(crate) fn collect_rust_ecosystem_findings(root: &Path) -> Vec<Finding> {
     }
     let mut out = Vec::new();
     out.extend(collect_cargo_audit_findings(root));
+    out.extend(collect_cargo_outdated_findings(root));
     out.extend(collect_cargo_vet_findings(root));
     out.extend(collect_cargo_hakari_findings(root));
     out.extend(collect_cargo_geiger_findings(root));
     out.extend(collect_cargo_anneal_findings(root));
+    out
+}
+
+fn collect_cargo_outdated_findings(root: &Path) -> Vec<Finding> {
+    if !root.join("Cargo.lock").is_file() {
+        return Vec::new();
+    }
+    if let Some((_, p)) = resolve_state_file(root, "cargo-outdated.json")
+        && let Ok(raw) = fs::read_to_string(p)
+    {
+        return parse_cargo_outdated_json(&raw);
+    }
+    if !env_flag_with_legacy("DEEP_FINDINGS")
+        || probe_tool("cargo-outdated", "--version", root).is_none()
+    {
+        return Vec::new();
+    }
+    let Ok(out) = run_command_bounded(
+        "cargo",
+        &[
+            "outdated",
+            "--workspace",
+            "--root-deps-only",
+            "--format",
+            "json",
+        ],
+        root,
+        FAST_TOOL_TIMEOUT_MS,
+    ) else {
+        return Vec::new();
+    };
+    if out.timed_out || out.stdout.trim().is_empty() {
+        return Vec::new();
+    }
+    parse_cargo_outdated_json(&out.stdout)
+}
+
+/// Parses `cargo outdated --format json` output (single or multi-JSON-document workspace output)
+/// into `CARGO_OUTDATED_COMPAT` and `CARGO_OUTDATED_LATEST` findings.
+#[must_use]
+pub(crate) fn parse_cargo_outdated_json(stdout: &str) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let stream = serde_json::Deserializer::from_str(stdout).into_iter::<Value>();
+    for item in stream.flatten() {
+        let crate_name = item
+            .get("crate_name")
+            .and_then(Value::as_str)
+            .unwrap_or("workspace");
+        let Some(deps) = item.get("dependencies").and_then(Value::as_array) else {
+            continue;
+        };
+        for dep in deps {
+            let name = dep.get("name").and_then(Value::as_str).unwrap_or("unknown");
+            let project = dep.get("project").and_then(Value::as_str).unwrap_or("?");
+            let compat = dep.get("compat").and_then(Value::as_str).unwrap_or("---");
+            let latest = dep.get("latest").and_then(Value::as_str).unwrap_or("---");
+            let has_compat = !matches!(compat, "---" | "Removed" | "") && compat != project;
+            let has_latest = !matches!(latest, "---" | "Removed" | "") && latest != project;
+            if !has_compat && !has_latest {
+                continue;
+            }
+            let (rule_id, what, fix) = if has_compat {
+                (
+                    "CARGO_OUTDATED_COMPAT".to_string(),
+                    format!(
+                        "Dependency `{name}` in `{crate_name}` is outdated (`{project}` -> compatible `{compat}`, latest `{latest}`)."
+                    ),
+                    format!(
+                        "Run `cargo update -p {name}` to adopt compatible release `{compat}` (or justify retaining `{project}`)."
+                    ),
+                )
+            } else {
+                (
+                    "CARGO_OUTDATED_LATEST".to_string(),
+                    format!(
+                        "Dependency `{name}` in `{crate_name}` has newer major/latest release `{latest}` (currently `{project}`)."
+                    ),
+                    format!(
+                        "Upgrade `{name}` in `Cargo.toml` to `{latest}` or document why `{project}` is retained."
+                    ),
+                )
+            };
+            out.push(Finding {
+                rule_id,
+                lang: Lang::Rust,
+                layer: Layer::BuildD1,
+                severity: Severity::Warning,
+                file: "Cargo.toml".to_string(),
+                line: 1,
+                what,
+                why: "Outdated dependencies miss security patches, soundness fixes, and compiler compatibility updates (ANSSI Rust Guide)."
+                    .to_string(),
+                fix,
+                snippet: format!("{name} = \"{project}\" (compat: {compat}, latest: {latest})"),
+            });
+        }
+    }
     out
 }
 
@@ -480,5 +578,11 @@ mod tests {
         assert_eq!(anf.len(), 1);
         assert_eq!(anf[0].rule_id, "CARGO_ANNEAL_PROOF_FAILED");
         assert_eq!(anf[0].line, 42);
+
+        let outdated = r#"{"crate_name":"app","dependencies":[{"name":"serde","project":"1.0.200","compat":"1.0.230","latest":"1.0.230"},{"name":"syn","project":"2.0.90","compat":"---","latest":"3.0.10"}]}"#;
+        let of = parse_cargo_outdated_json(outdated);
+        assert_eq!(of.len(), 2);
+        assert_eq!(of[0].rule_id, "CARGO_OUTDATED_COMPAT");
+        assert_eq!(of[1].rule_id, "CARGO_OUTDATED_LATEST");
     }
 }

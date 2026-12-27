@@ -30,7 +30,7 @@
       "title": "Copy verification agent prompt",
       "description": "Paste into Antigravity, Claude Code, Codex, Cursor, or Gemini CLI.",
       "icon": "sparkles",
-      "copy": "Use unsloppy (v0.8.0, 121 native deterministic rules + integrated companions) as the single verification gate in this repository. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict` and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts, and never bypass waivers (waivers are human-only via CLI)."
+      "copy": "Use unsloppy (v0.8.1, 129 native deterministic rules including 62 BeautifulRust/Rust checks + cached companions) as the single verification gate in this repository. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts or cache files, and never bypass waivers (waivers are human-only via CLI)."
     },
     {
       "title": "Open llms.txt",

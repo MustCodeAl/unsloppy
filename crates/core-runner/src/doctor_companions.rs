@@ -192,49 +192,25 @@ fn probe_fast_anything(root: &Path) -> DoctorCheck {
 }
 
 pub(crate) fn merge_with_steps(target: &mut Vec<String>, extra: &[String]) -> Result<(), String> {
-    const ALL: &[&str] = &[
-        "audit",
-        "geiger",
-        "llvm-cov",
-        "careful",
-        "mutants",
-        "anneal",
-        "hakari",
-        "vet",
-        "rust-anything",
-        "fast-anything",
-    ];
+    let all = core_contract::tools::all_deep_check_keys();
     for raw in extra {
         let norm = raw.trim().to_ascii_lowercase();
         if norm.is_empty() {
             continue;
         }
         if norm == "all" {
-            for &name in ALL {
+            for &name in &all {
                 if !target.iter().any(|existing| existing == name) {
                     target.push(name.to_string());
                 }
             }
             continue;
         }
-        let canonical = match norm.as_str() {
-            "audit" | "cargo-audit" | "rust_audit" => "audit",
-            "geiger" | "cargo-geiger" | "rust_geiger" => "geiger",
-            "llvm-cov" | "llvm_cov" | "cargo-llvm-cov" | "rust_llvm_cov" | "cov" | "coverage" => {
-                "llvm-cov"
-            }
-            "careful" | "cargo-careful" | "rust_careful" => "careful",
-            "mutants" | "cargo-mutants" | "rust_mutants" => "mutants",
-            "anneal" | "cargo-anneal" | "rust_anneal" => "anneal",
-            "hakari" | "cargo-hakari" | "cargo_hakari" | "rust_hakari" => "hakari",
-            "vet" | "cargo-vet" | "rust_vet" => "vet",
-            "rust-anything" | "rust_anything" => "rust-anything",
-            "fast-anything" | "fast_anything" => "fast-anything",
-            _ => {
-                return Err(format!(
-                    "Unknown `--with` tool '{raw}'. Supported: audit, geiger, llvm-cov, careful, mutants, anneal, hakari, vet, rust-anything, fast-anything, all."
-                ));
-            }
+        let Some(canonical) = core_contract::tools::resolve_deep_check_key(&norm) else {
+            return Err(format!(
+                "Unknown `--with` tool '{raw}'. Supported: {}, all.",
+                all.join(", ")
+            ));
         };
         if !target.iter().any(|existing| existing == canonical) {
             target.push(canonical.to_string());

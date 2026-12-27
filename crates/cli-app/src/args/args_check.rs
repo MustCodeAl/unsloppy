@@ -31,10 +31,12 @@ impl VerbosityGroup {
     }
 }
 
-/// Mutually exclusive shorthand output-format switches (`--json`, `--jsonl`, `--md`, `--tsv`, `--compact`, `--sarif`, `--github`).
+/// Mutually exclusive shorthand output-format switches (`--agent`, `--json`, `--jsonl`, `--md`, `--tsv`, `--compact`, `--sarif`, `--github`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ArgGroup)]
 #[usage(name = "output_format")]
 pub(crate) enum CheckFormatGroup {
+    /// Shorthand for `--format agent` (zero-ANSI rule-deduplicated brief with snippets, waves, and next actions).
+    Agent,
     /// Shorthand for `--format json`.
     Json,
     /// Shorthand for `--format jsonl` (1 JSON finding per line).
@@ -55,6 +57,7 @@ pub(crate) enum CheckFormatGroup {
 impl CheckFormatGroup {
     pub(crate) const fn into_format(self) -> OutputFormat {
         match self {
+            Self::Agent => OutputFormat::Agent,
             Self::Json => OutputFormat::Json,
             Self::Jsonl => OutputFormat::Jsonl,
             Self::Md => OutputFormat::Markdown,

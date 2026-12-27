@@ -4,8 +4,7 @@ use core_contract::types::{Finding, OutputFormat};
 use core_io::{Style, Tone};
 use serde_json::{Map, Value, json};
 
-use crate::batch_hints::finding_priority;
-use crate::organize::{GroupBy, classify_finding};
+use crate::organize::{GroupBy, classify_finding, finding_priority};
 
 /// Controls how much detail check output includes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -144,11 +143,12 @@ pub fn shape_top_level_json(root: Value, opts: &RenderOptions) -> Value {
     root
 }
 
-/// Parses an output format name or file extension alias (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`).
+/// Parses an output format name or file extension alias (`human`, `agent`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`).
 #[must_use]
 pub fn parse_output_format(raw: &str) -> Option<OutputFormat> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "human" | "text" => Some(OutputFormat::Human),
+        "agent" | "llm" | "ai" => Some(OutputFormat::Agent),
         "json" => Some(OutputFormat::Json),
         "jsonl" | "ndjson" => Some(OutputFormat::Jsonl),
         "md" | "markdown" => Some(OutputFormat::Markdown),

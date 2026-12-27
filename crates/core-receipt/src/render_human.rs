@@ -2,15 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::batch_hints::finding_priority;
-use crate::organize::{GroupBy, classify_finding};
+use crate::organize::{GroupBy, classify_finding, finding_priority};
 use crate::render_batch::render_batch_plan;
 use crate::render_human_helpers::{
     LocMode, clean_finding_what, format_counts, group_findings_sorted, render_check_quiet,
     render_compact_file_locations, render_pass_line, strip_redundant_file_prefix,
 };
 use crate::render_opts::{RenderOptions, Verbosity, priority_tone, score_colored, score_meter_bar};
-use crate::render_verbose::render_verbose_group;
+use crate::render_verbose::{VerboseOverflow, render_verbose_group};
 use core_contract::types::{AuditSummary, Finding, Severity};
 use core_io::{Style, Tone, sanitize_terminal_text};
 
@@ -85,8 +84,15 @@ pub(crate) fn render_check_human(
         legend_parts.join(&sep),
     ));
 
+    let distinct_rules: BTreeSet<&str> = findings.iter().map(|f| f.rule_id.as_str()).collect();
+    let verbose_overflow = if distinct_rules.len() > 1 {
+        VerboseOverflow::CapPerRule
+    } else {
+        VerboseOverflow::ShowAll
+    };
+
     if opts.group_by == GroupBy::Rule {
-        render_rule_grouped_human(&mut out, style, findings, opts.verbosity);
+        render_rule_grouped_human(&mut out, style, findings, opts.verbosity, verbose_overflow);
     } else {
         let grouped = group_findings_sorted(findings, opts.group_by);
         let loc_mode = if opts.group_by == GroupBy::File {
@@ -106,7 +112,14 @@ pub(crate) fn render_check_human(
                 style.paint(Tone::BlueBold, "▸"),
                 style.paint(Tone::CyanBold, &sanitize_terminal_text(&bucket)),
             ));
-            render_bucket_rules(&mut out, style, &items, loc_mode, opts.verbosity);
+            render_bucket_rules(
+                &mut out,
+                style,
+                &items,
+                loc_mode,
+                opts.verbosity,
+                verbose_overflow,
+            );
             out.push_str("\n\n");
         }
     }
@@ -197,6 +210,7 @@ fn render_rule_grouped_human(
     style: Style,
     findings: &[Finding],
     verbosity: Verbosity,
+    verbose_overflow: VerboseOverflow,
 ) {
     let mut by_rule: BTreeMap<(&str, &str), Vec<&Finding>> = BTreeMap::new();
     for f in findings {
@@ -221,7 +235,15 @@ fn render_rule_grouped_human(
         if idx > 0 {
             out.push_str("\n\n");
         }
-        render_rule_entry(out, style, group, LocMode::FileAndLine, "", verbosity);
+        render_rule_entry(
+            out,
+            style,
+            group,
+            LocMode::FileAndLine,
+            "",
+            verbosity,
+            verbose_overflow,
+        );
     }
     out.push_str("\n\n");
 }
@@ -233,6 +255,7 @@ fn render_bucket_rules(
     items: &[&Finding],
     loc_mode: LocMode,
     verbosity: Verbosity,
+    verbose_overflow: VerboseOverflow,
 ) {
     let mut by_rule: Vec<(&str, Vec<&Finding>)> = Vec::new();
     for f in items {
@@ -247,7 +270,15 @@ fn render_bucket_rules(
         if idx > 0 {
             out.push('\n');
         }
-        render_rule_entry(out, style, group, loc_mode, "  ", verbosity);
+        render_rule_entry(
+            out,
+            style,
+            group,
+            loc_mode,
+            "  ",
+            verbosity,
+            verbose_overflow,
+        );
     }
 }
 
@@ -258,9 +289,10 @@ fn render_rule_entry(
     loc_mode: LocMode,
     indent: &str,
     verbosity: Verbosity,
+    verbose_overflow: VerboseOverflow,
 ) {
     if verbosity == Verbosity::Verbose {
-        render_verbose_group(out, style, group, indent);
+        render_verbose_group(out, style, group, indent, verbose_overflow);
         return;
     }
     let first = group[0];

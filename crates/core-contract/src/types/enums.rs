@@ -30,7 +30,7 @@ impl Phase {
 }
 
 /// Verification mechanism tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Layer {
     /// Pure static deterministic pattern and structure checks (< 500ms, zero AI).
     StaticD0,
@@ -56,7 +56,7 @@ impl Layer {
 }
 
 /// Target language or cross-boundary pack.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Lang {
     /// Language-agnostic repository rules.
     Agnostic,
@@ -98,7 +98,7 @@ impl Lang {
 }
 
 /// Severity of an audit finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Severity {
     /// Blocks passing the check or gate immediately.
     Error,
@@ -169,6 +169,8 @@ impl Status {
 pub enum OutputFormat {
     /// Self-explanatory grouped terminal report.
     Human,
+    /// Structured, rule-deduplicated zero-ANSI brief built for AI coding agents (`--agent`).
+    Agent,
     /// Structured JSON with facets, organized groups, batch hints, and concurrency plan.
     Json,
     /// Newline-delimited JSON (1 finding per line; streamable, zero outer wrapper).

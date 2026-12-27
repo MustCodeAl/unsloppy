@@ -220,3 +220,158 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     let _ = server_task.await;
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
+    let seq = MCP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("unsloppy-rmcp-async-{}-{seq}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join(".unsloppy")).unwrap();
+
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[features]\nasync_io = []\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"syn\"\nversion = \"2.0.1\"\n\n[[package]]\nname = \"syn\"\nversion = \"2.0.2\"\n",
+    )
+    .unwrap();
+    let timing_html = dir.join("cargo-timing-sample.html");
+    fs::write(
+        &timing_html,
+        r#"<html><script>const UNIT_DATA = [{"name":"syn","target":"lib","duration":1.5}];</script></html>"#,
+    )
+    .unwrap();
+
+    let base_receipt = core_receipt::builder::build_receipt(core_receipt::builder::ReceiptInput {
+        generated_at: "2026-01-01T00:00:00Z".to_string(),
+        git_head: None,
+        git_dirty: core_receipt::builder::GitDirtyState::Clean,
+        toolchain_versions: std::collections::BTreeMap::new(),
+        lockfile_hashes: std::collections::BTreeMap::new(),
+        steps: Vec::new(),
+        skipped_steps: Vec::new(),
+        assumptions: core_contract::types::CodeAssumptions::default(),
+        audit: core_contract::types::AuditSummary::default(),
+    });
+    let receipt_json = core_receipt::builder::receipt_to_json(&base_receipt).unwrap();
+    fs::write(dir.join(".unsloppy/receipt.json"), &receipt_json).unwrap();
+    fs::write(dir.join(".unsloppy/base.json"), &receipt_json).unwrap();
+
+    let (client_stream, server_stream) = tokio::io::duplex(256 * 1024);
+    let (server_read, server_write) = tokio::io::split(server_stream);
+    let (client_read, mut client_write) = tokio::io::split(client_stream);
+    let mut reader = BufReader::new(client_read);
+
+    let server = UnsloppyMcpServer::new(ALL_PACKS, sample_helps());
+    let server_task =
+        tokio::spawn(async move { serve_on(server, (server_read, server_write)).await });
+
+    let _init = send_and_recv(
+        &mut client_write,
+        &mut reader,
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}"#,
+    )
+    .await
+    .unwrap();
+    client_write
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        .await
+        .unwrap();
+    client_write.flush().await.unwrap();
+
+    let deps_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": { "name": "unsloppy_deps", "arguments": { "cwd": dir.to_string_lossy() } }
+    })
+    .to_string();
+    let deps_resp = send_and_recv(&mut client_write, &mut reader, &deps_req)
+        .await
+        .unwrap();
+    assert!(deps_resp["result"]["isError"] != Value::Bool(true));
+    assert_eq!(
+        deps_resp["result"]["structuredContent"]["total_packages"],
+        2
+    );
+    assert!(
+        deps_resp["result"]["structuredContent"]["declared_features"]["demo"]
+            .as_array()
+            .is_some_and(|f| f.iter().any(|v| v == "async_io"))
+    );
+
+    let timings_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+            "name": "unsloppy_timings",
+            "arguments": {
+                "cwd": dir.to_string_lossy(),
+                "file": timing_html.to_string_lossy()
+            }
+        }
+    })
+    .to_string();
+    let timings_resp = send_and_recv(&mut client_write, &mut reader, &timings_req)
+        .await
+        .unwrap();
+    assert!(timings_resp["result"]["isError"] != Value::Bool(true));
+    assert_eq!(
+        timings_resp["result"]["structuredContent"]["slowest_units"][0]["name"],
+        "syn"
+    );
+    assert_eq!(
+        timings_resp["result"]["structuredContent"]["slowest_units"][0]["is_duplicate_in_lock"],
+        Value::Bool(true)
+    );
+
+    let inspect_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": { "name": "unsloppy_inspect", "arguments": { "cwd": dir.to_string_lossy() } }
+    })
+    .to_string();
+    let inspect_resp = send_and_recv(&mut client_write, &mut reader, &inspect_req)
+        .await
+        .unwrap();
+    assert!(inspect_resp["result"]["isError"] != Value::Bool(true));
+    assert_eq!(
+        inspect_resp["result"]["structuredContent"]["mode"],
+        "single"
+    );
+
+    let diff_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": {
+            "name": "unsloppy_inspect",
+            "arguments": {
+                "cwd": dir.to_string_lossy(),
+                "base": ".unsloppy/base.json",
+                "head": ".unsloppy/receipt.json"
+            }
+        }
+    })
+    .to_string();
+    let diff_resp = send_and_recv(&mut client_write, &mut reader, &diff_req)
+        .await
+        .unwrap();
+    assert!(diff_resp["result"]["isError"] != Value::Bool(true));
+    assert_eq!(diff_resp["result"]["structuredContent"]["mode"], "diff");
+    assert_eq!(
+        diff_resp["result"]["structuredContent"]["regressed"],
+        Value::Bool(false)
+    );
+
+    drop(client_write);
+    drop(reader);
+    let _ = server_task.await;
+    let _ = fs::remove_dir_all(&dir);
+}

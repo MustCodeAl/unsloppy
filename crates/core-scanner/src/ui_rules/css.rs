@@ -10,7 +10,7 @@ use cssparser::{Parser, Token};
 
 use crate::walker::ScannedFile;
 
-use super::ui_finding;
+use super::shared::ui_finding;
 
 const WCAG_AA_NORMAL_TEXT: f64 = 4.5;
 const GLASSMORPHISM_DOSE_CAP: usize = 3;

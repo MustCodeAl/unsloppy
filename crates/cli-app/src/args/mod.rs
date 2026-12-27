@@ -48,7 +48,7 @@ pub(crate) use self::args_types::{Command, CrateContextMode, PlanScriptConfig};
     bin = "unsloppy",
     version = env!("CARGO_PKG_VERSION"),
     about = "Fast multi-language static verification, architectural layering, and honest receipt engine",
-    long_about = "Catches soundness bugs, error-handling gaps, API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, and incomplete verification before they land in git history. Runs 121 native static D0 checks plus optional external CLI companions (deslop-please, cargo-deslopfy, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.",
+    long_about = "Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.",
     config = UnsloppySettings,
     unknown_flags = "error",
     args_override_self = false,

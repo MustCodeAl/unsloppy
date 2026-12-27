@@ -1,12 +1,11 @@
-//! Agent-efficient output format renderers: Markdown, JSONL, TSV, and Compact pipe-delimited.
+//! Compact structured output format renderers: Markdown, JSONL, TSV, and Compact pipe-delimited.
 
 use std::collections::BTreeMap;
 
 use core_contract::types::{AuditSummary, Finding, Severity};
 use core_io::sanitize_terminal_text;
 
-use crate::batch_hints::finding_priority;
-use crate::organize::{classify_finding, group_key};
+use crate::organize::{classify_finding, finding_priority, group_key};
 use crate::render_opts::{RenderOptions, Verbosity, finding_to_json};
 
 /// Renders findings as clean, grouped GitHub-flavored Markdown tables with same-rule collapsing.
@@ -26,7 +25,7 @@ pub(crate) fn render_check_markdown(
     };
     let counts = plain_counts(summary.errors, summary.warnings);
     out.push_str(&format!(
-        "## deslop {verdict} — {counts} · score {}/100 ({} files · {}ms)\n\n",
+        "## unsloppy {verdict} — {counts} · score {}/100 ({} files · {}ms)\n\n",
         summary.score, summary.files_scanned, summary.duration_ms
     ));
     if findings.is_empty() {

@@ -110,18 +110,7 @@ impl WorkspaceRoots {
     }
 }
 
-/// Returns `true` if `rel_path` matches a slash-separated glob (`*` = 1 segment, `**` = 0+ segments).
-#[must_use]
-pub fn path_glob_matches(pattern: &str, rel_path: &str) -> bool {
-    let pat = normalize_glob(pattern);
-    let cand = normalize_glob(rel_path);
-    if pat == cand {
-        return true;
-    }
-    let pat_segs: Vec<&str> = pat.split('/').filter(|s| !s.is_empty()).collect();
-    let cand_segs: Vec<&str> = cand.split('/').filter(|s| !s.is_empty()).collect();
-    seg_match(&pat_segs, &cand_segs)
-}
+pub use core_contract::glob::path_glob_matches;
 
 #[expect(
     clippy::too_many_arguments,
@@ -220,61 +209,6 @@ fn dir_prefix(rel_path: &str) -> &str {
 
 fn file_name_of(rel_path: &str) -> &str {
     rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name)
-}
-
-fn normalize_glob(raw: &str) -> &str {
-    let trimmed = raw.trim().trim_matches('/');
-    if trimmed == "." { "" } else { trimmed }
-}
-
-fn seg_match(pat: &[&str], cand: &[&str]) -> bool {
-    if pat.is_empty() {
-        return cand.is_empty();
-    }
-    if pat[0] == "**" {
-        if pat.len() == 1 {
-            return true;
-        }
-        return (0..=cand.len()).any(|i| seg_match(&pat[1..], &cand[i..]));
-    }
-    if cand.is_empty() {
-        return false;
-    }
-    if pat[0] == "*" || segment_wildcard(pat[0], cand[0]) {
-        return seg_match(&pat[1..], &cand[1..]);
-    }
-    false
-}
-
-fn segment_wildcard(pat: &str, text: &str) -> bool {
-    if !pat.contains('*') {
-        return pat == text;
-    }
-    let parts: Vec<&str> = pat.split('*').collect();
-    let Some(first) = parts.first() else {
-        return false;
-    };
-    let Some(last) = parts.last() else {
-        return false;
-    };
-    if !text.starts_with(first) || !text.ends_with(last) {
-        return false;
-    }
-    let mut pos = first.len();
-    let limit = text.len().saturating_sub(last.len());
-    if pos > limit {
-        return false;
-    }
-    for mid in &parts[1..parts.len().saturating_sub(1)] {
-        if mid.is_empty() {
-            continue;
-        }
-        let Some(found) = text.get(pos..limit).and_then(|slice| slice.find(mid)) else {
-            return false;
-        };
-        pos += found + mid.len();
-    }
-    true
 }
 
 #[cfg(test)]

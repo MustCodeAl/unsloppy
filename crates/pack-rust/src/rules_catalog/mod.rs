@@ -1,5 +1,6 @@
-//! Canonical catalog of all 54 Rust static D0 rules with self-explanatory descriptions.
+//! Canonical catalog of all 66 Rust static D0 rules with self-explanatory descriptions.
 
+mod idiom_probes;
 mod idiom_rules;
 mod probes;
 pub use probes::RUST_PROBES;
@@ -9,9 +10,9 @@ use core_scanner::walker::ScannedFile;
 
 use idiom_rules::{IDIOM_RULES, concat_arrays};
 
-const ALL_RUST_RULES: [RuleSpec; 54] = concat_arrays(&BASE_RUST_RULES, &IDIOM_RULES);
+const ALL_RUST_RULES: [RuleSpec; 66] = concat_arrays(&BASE_RUST_RULES, &IDIOM_RULES);
 
-/// All 54 Rust D0 rules (49 native source AST/lexical rules + 5 `Cargo.toml` manifest rules).
+/// All 66 Rust D0 rules (61 native source AST/lexical rules + 5 `Cargo.toml` manifest rules).
 pub const RUST_RULES: &[RuleSpec] = &ALL_RUST_RULES;
 
 const BASE_RUST_RULES: [RuleSpec; 39] = [
@@ -137,9 +138,9 @@ const BASE_RUST_RULES: [RuleSpec; 39] = [
         lang: Lang::Rust,
         layer: Layer::StaticD0,
         default_severity: Severity::Warning,
-        summary: "Synchronous blocking call (`std::thread::sleep` or `std::fs::`) inside an `async fn`.",
+        summary: "Synchronous blocking call (`std::fs::*`, `std::thread::sleep`, or `std::process::Command`) inside an `async fn`.",
         why: "Blocking OS threads inside async tasks stalls unrelated concurrent tasks and triggers latency spikes.",
-        fix: "Use async timer/filesystem APIs or offload blocking work via `spawn_blocking`.",
+        fix: "Use `tokio::fs`, `tokio::time::sleep`, or `tokio::process::Command`, or offload blocking work via `tokio::task::spawn_blocking`.",
     },
     RuleSpec {
         id: "RUST_SILENT_ERROR_DROP",
@@ -411,7 +412,7 @@ mod tests {
 
     #[test]
     fn all_rust_rules_have_unique_ids_and_self_explanatory_copy() {
-        assert_eq!(RUST_RULES.len(), 54);
+        assert_eq!(RUST_RULES.len(), 66);
         let mut seen = BTreeSet::new();
         for rule in RUST_RULES {
             assert!(seen.insert(rule.id), "duplicate rule id: {}", rule.id);

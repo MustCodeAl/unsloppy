@@ -7,15 +7,12 @@ use ai_harness::review_packet::build_copy_review_packet;
 use ai_harness::sync::{SyncMode, sync_harnesses};
 use core_contract::types::{Lang, OutputFormat, Phase, Severity, Status};
 use core_receipt::batch_hints::check_triage_json;
-use core_receipt::builder::{receipt_from_json, receipt_to_json};
+use core_receipt::builder::receipt_to_json;
 use core_receipt::concurrency::build_concurrency_plan_json;
-use core_receipt::diff::{diff_receipts, diff_to_json};
 use core_receipt::organize::{
     FalsePositiveFilter, FindingFilter, GroupBy, build_facets_summary_json, build_organized_json,
 };
-use core_receipt::render::{
-    render_check_with_options, render_diff_human, render_gate_human, render_receipt_human,
-};
+use core_receipt::render::{render_check_with_options, render_gate_human};
 use core_receipt::render_opts::{
     RenderOptions, Verbosity, finding_to_json, parse_output_format, shape_top_level_json,
 };
@@ -33,6 +30,7 @@ use crate::params::{
 };
 pub use crate::tools_extra::ToolCallResult;
 use crate::tools_extra::{
+    parse_and_render_inspect_diff, parse_and_render_inspect_single, render_deps_report,
     run_batch_script_tool, run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool,
     run_timings_tool,
 };
@@ -217,12 +215,32 @@ pub(crate) fn run_check_tool(
                 .map(|f| finding_to_json(f, &render))
                 .collect();
             let (by_file_json, batch_hints_json) = check_triage_json(&rep.findings);
+            let mut next_actions = Vec::new();
+            if rep.summary.errors > 0 || rep.summary.warnings > 0 {
+                next_actions.push(
+                    "Fix reported findings bottom-up per file and re-run `unsloppy_check(changed=true, strict=true)`."
+                        .to_string(),
+                );
+                if batch_hints_json
+                    .as_array()
+                    .is_some_and(|arr| !arr.is_empty())
+                {
+                    next_actions.push(
+                        "Call `unsloppy_batch_script` for multi-file mechanical cleanup waves."
+                            .to_string(),
+                    );
+                }
+            } else {
+                next_actions
+                    .push("Clean static audit; proceed to `unsloppy_gate` before PR.".to_string());
+            }
             let raw_structured = json!({
                 "files_scanned": rep.summary.files_scanned,
                 "errors": rep.summary.errors,
                 "warnings": rep.summary.warnings,
                 "waived_count": rep.summary.waived_count,
                 "score": rep.summary.score,
+                "duration_ms": rep.summary.duration_ms,
                 "total_findings": total_findings,
                 "shown_findings": shown_slice.len(),
                 "truncated": truncated,
@@ -233,6 +251,7 @@ pub(crate) fn run_check_tool(
                 "batch_hints": batch_hints_json,
                 "concurrency_plan": build_concurrency_plan_json(&rep.findings),
                 "findings": finding_vals,
+                "next_actions": next_actions,
             });
 
             ToolCallResult {
@@ -260,7 +279,7 @@ fn resolve_check_query(
         Some(raw) => Verbosity::parse(raw).ok_or_else(|| {
             format!("Unknown `verbosity` value '{raw}'. Supported: quiet, normal, verbose.")
         })?,
-        None => Verbosity::Normal,
+        None => Verbosity::Verbose,
     };
     let severity = match p.severity.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
@@ -287,10 +306,10 @@ fn resolve_check_query(
     let format = match p.format.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(raw) => parse_output_format(raw).ok_or_else(|| {
             format!(
-                "Unknown `format` value '{raw}'. Supported: human, json, jsonl, md, tsv, compact, sarif, github."
+                "Unknown `format` value '{raw}'. Supported: agent, human, json, jsonl, md, tsv, compact, sarif, github."
             )
         })?,
-        None => OutputFormat::Human,
+        None => OutputFormat::Agent,
     };
     let clean = |v: &Option<String>| {
         v.as_deref()
@@ -386,26 +405,7 @@ pub(crate) fn run_inspect_tool(root: &Path, params: InspectParams) -> ToolCallRe
                     ));
                 }
             };
-            match (receipt_from_json(&base_raw), receipt_from_json(&head_raw)) {
-                (Ok(br), Ok(hr)) => {
-                    let d = diff_receipts(&br, &hr);
-                    let dj = diff_to_json(&d);
-                    let mut structured = Map::new();
-                    structured.insert("mode".to_string(), json!("diff"));
-                    structured.insert("regressed".to_string(), json!(d.regressed));
-                    if let Ok(parsed) = serde_json::from_str::<Value>(&dj) {
-                        structured.insert("diff".to_string(), parsed);
-                    }
-                    ToolCallResult {
-                        text: format!("{}\n{dj}", render_diff_human(&d)),
-                        is_error: d.regressed,
-                        structured: Some(Value::Object(structured)),
-                    }
-                }
-                (Err(e), _) | (_, Err(e)) => err_result(format!(
-                    "Malformed receipt JSON: {e} Generate a valid receipt first with `unsloppy_gate` (`receipt` parameter)."
-                )),
-            }
+            parse_and_render_inspect_diff(&base_raw, &head_raw)
         }
         (Some(_), None) | (None, Some(_)) => err_result(
             "Both `base` and `head` receipt paths are required to diff receipts; omit both to inspect a single `receipt`."
@@ -425,23 +425,8 @@ pub(crate) fn run_inspect_tool(root: &Path, params: InspectParams) -> ToolCallRe
                     }
                 });
             let rel = resolved_rel.as_str();
-            match fs::read_to_string(root.join(rel)).and_then(|s| {
-                receipt_from_json(&s)
-                    .map(|r| (r, s))
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-            }) {
-                Ok((rec, raw)) => {
-                    let mut structured = Map::new();
-                    structured.insert("mode".to_string(), json!("single"));
-                    if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
-                        structured.insert("receipt".to_string(), parsed);
-                    }
-                    ToolCallResult {
-                        text: render_receipt_human(&rec),
-                        is_error: false,
-                        structured: Some(Value::Object(structured)),
-                    }
-                }
+            match fs::read_to_string(root.join(rel)) {
+                Ok(raw) => parse_and_render_inspect_single(rel, &raw),
                 Err(err) => err_result(format!(
                     "Could not inspect receipt '{rel}': {err}. Generate a receipt first with `unsloppy_gate` (`receipt` parameter)."
                 )),
@@ -452,14 +437,7 @@ pub(crate) fn run_inspect_tool(root: &Path, params: InspectParams) -> ToolCallRe
 
 pub(crate) fn run_deps_tool(root: &Path) -> ToolCallResult {
     match analyze_cargo_lock(root) {
-        Ok(rep) => {
-            let val = rep.into_json_value();
-            ToolCallResult {
-                text: format!("{val:#}\n"),
-                is_error: false,
-                structured: Some(val),
-            }
-        }
+        Ok(rep) => render_deps_report(rep),
         Err(err) => err_result(err),
     }
 }

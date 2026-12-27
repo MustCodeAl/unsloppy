@@ -55,23 +55,15 @@ const EXTRA_LANG_MANIFESTS: &[&str] = &[
     "meson.build",
 ];
 
-/// Parses the first `MAJOR.MINOR.PATCH` semver triple from tool `--version` output.
+/// Parses the first `MAJOR.MINOR.PATCH` semver triple from tool `--version` output via `semver`.
 #[must_use]
 pub fn parse_semver_triple(version_text: &str) -> Option<(u64, u64, u64)> {
     for raw_token in version_text.split_whitespace() {
         let token = raw_token
             .trim_matches(|c: char| matches!(c, '(' | ')' | ',' | ';'))
             .trim_start_matches('v');
-        let core = token.split(['-', '+']).next().unwrap_or(token);
-        let mut parts = core.split('.');
-        let (Some(maj), Some(min), Some(pat), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            continue;
-        };
-        if let (Ok(a), Ok(b), Ok(c)) = (maj.parse::<u64>(), min.parse::<u64>(), pat.parse::<u64>())
-        {
-            return Some((a, b, c));
+        if let Ok(ver) = semver::Version::parse(token) {
+            return Some((ver.major, ver.minor, ver.patch));
         }
     }
     None
