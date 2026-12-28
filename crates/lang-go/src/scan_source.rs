@@ -108,7 +108,19 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
     let mut findings = Vec::new();
     let mut pipe_line: Option<(usize, String)> = None;
     let mut ticker_line: Option<(usize, String)> = None;
-    let has_max_bytes_reader = full_code.contains("http.MaxBytesReader(");
+    let line_ctx = GoLineScanCtx {
+        rel_path: &file.rel_path,
+        pkg: if is_main_pkg {
+            GoPackageKind::Main
+        } else {
+            GoPackageKind::Library
+        },
+        http_body: if full_code.contains("http.MaxBytesReader(") {
+            HttpBodyPolicy::Bounded
+        } else {
+            HttpBodyPolicy::Unbounded
+        },
+    };
     let ui_reactive = full_code.contains("NewSignal")
         || full_code.contains("Signal[")
         || full_code.contains("PostUI");
@@ -121,100 +133,10 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
         let trimmed = code.trim();
         let raw_line = raw_lines.get(idx).copied().unwrap_or("").trim();
 
-        if has_ignored_assign(trimmed) {
-            findings.push(build_go_finding(
-                "GO_IGNORED_ERROR",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if !is_main_pkg && has_go_word(code, "panic") && code.contains("panic(") {
-            findings.push(build_go_finding(
-                "GO_PROD_PANIC",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if line.in_http_handler && code.contains("context.Background(") {
-            findings.push(build_go_finding(
-                "GO_BG_CONTEXT_IN_HANDLER",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if code.contains("http.Get(")
-            || code.contains("http.Post(")
-            || code.contains("http.Head(")
-            || code.contains("http.DefaultClient")
-        {
-            findings.push(build_go_finding(
-                "GO_HTTP_DEFAULT_CLIENT",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if has_sql_concat(code) {
-            findings.push(build_go_finding(
-                "GO_SQL_STRING_CONCAT",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
         if (code.contains(".StdoutPipe()") || code.contains(".StderrPipe()")) && pipe_line.is_none()
         {
             pipe_line = Some((line_no, raw_line.to_string()));
         }
-
-        if line.in_for_loop && has_go_word(trimmed, "defer") {
-            findings.push(build_go_finding(
-                "GO_DEFER_IN_LOOP",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if code.contains("exec.Command(") {
-            findings.push(build_go_finding(
-                "GO_UNBOUNDED_EXEC_COMMAND",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if code.contains("http.Client{") && !code.contains("Timeout:") {
-            findings.push(build_go_finding(
-                "GO_HTTP_CLIENT_NO_TIMEOUT",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if code.contains("io.ReadAll(")
-            && code.contains(".Body")
-            && !code.contains("LimitReader")
-            && !has_max_bytes_reader
-        {
-            findings.push(build_go_finding(
-                "GO_UNBOUNDED_HTTP_READ",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
         if code.contains("time.NewTicker(")
             && !trimmed.starts_with("return ")
             && !code.contains(".t =")
@@ -222,78 +144,19 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
         {
             ticker_line = Some((line_no, raw_line.to_string()));
         }
-
-        if line.in_for_loop && code.contains("time.After(") {
-            findings.push(build_go_finding(
-                "GO_TIME_AFTER_IN_LOOP",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if !is_main_pkg
-            && (code.contains("os.Exit(")
-                || code.contains("log.Fatal(")
-                || code.contains("log.Fatalf(")
-                || code.contains("log.Fatalln("))
-        {
-            findings.push(build_go_finding(
-                "GO_OS_EXIT_IN_LIB",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
-        if code.contains("fmt.Errorf(")
-            && !raw_line.contains("%w")
-            && (raw_line.contains("%v") || raw_line.contains("%s"))
-            && (code.contains(", err") || code.contains(".Error()"))
-        {
-            findings.push(build_go_finding(
-                "GO_ERRORF_NO_WRAP",
-                &file.rel_path,
-                line_no,
-                raw_line,
-            ));
-        }
-
         if ui_reactive {
-            if trimmed.starts_with("go func(") {
-                in_goroutine = true;
-                goroutine_depth = 0;
-            }
-            if in_goroutine {
-                goroutine_depth += isize::try_from(code.bytes().filter(|&b| b == b'{').count())
-                    .unwrap_or(0)
-                    - isize::try_from(code.bytes().filter(|&b| b == b'}').count()).unwrap_or(0);
-                if (code.contains(".Set(") || code.contains(".Update("))
-                    && !(code.contains("PostUI(")
-                        || code.contains("postUI(")
-                        || code.contains("post_ui("))
-                {
-                    findings.push(build_go_finding(
-                        "GO_BG_UI_MUTATION",
-                        &file.rel_path,
-                        line_no,
-                        raw_line,
-                    ));
-                }
-                if goroutine_depth <= 0 && code.contains('}') {
-                    in_goroutine = false;
-                }
-            }
-        }
-
-        if is_silent_recover(code) {
-            findings.push(build_go_finding(
-                "GO_SILENT_RECOVER",
+            scan_go_reactive_ui_line(
                 &file.rel_path,
                 line_no,
+                code,
+                trimmed,
                 raw_line,
-            ));
+                &mut in_goroutine,
+                &mut goroutine_depth,
+                &mut findings,
+            );
         }
+        scan_go_line_rules(&line_ctx, line_no, line, raw_line, &mut findings);
     }
 
     if let Some((line_no, snip)) = pipe_line
@@ -320,6 +183,211 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
     }
 
     findings
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Helper tracks goroutine brace state across lines inside scan_go_content"
+)]
+fn scan_go_reactive_ui_line(
+    rel_path: &str,
+    line_no: usize,
+    code: &str,
+    trimmed: &str,
+    raw_line: &str,
+    in_goroutine: &mut bool,
+    goroutine_depth: &mut isize,
+    findings: &mut Vec<Finding>,
+) {
+    if trimmed.starts_with("go func(") {
+        *in_goroutine = true;
+        *goroutine_depth = 0;
+    }
+    if *in_goroutine {
+        *goroutine_depth += isize::try_from(code.bytes().filter(|&b| b == b'{').count())
+            .unwrap_or(0)
+            - isize::try_from(code.bytes().filter(|&b| b == b'}').count()).unwrap_or(0);
+        if (code.contains(".Set(") || code.contains(".Update("))
+            && !(code.contains("PostUI(") || code.contains("postUI(") || code.contains("post_ui("))
+        {
+            findings.push(build_go_finding(
+                "GO_BG_UI_MUTATION",
+                rel_path,
+                line_no,
+                raw_line,
+            ));
+        }
+        if *goroutine_depth <= 0 && code.contains('}') {
+            *in_goroutine = false;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GoPackageKind {
+    Main,
+    Library,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HttpBodyPolicy {
+    Bounded,
+    Unbounded,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct GoLineScanCtx<'a> {
+    rel_path: &'a str,
+    pkg: GoPackageKind,
+    http_body: HttpBodyPolicy,
+}
+
+fn scan_go_line_rules(
+    ctx: &GoLineScanCtx<'_>,
+    line_no: usize,
+    line: &crate::strip::GoStrippedLine,
+    raw_line: &str,
+    findings: &mut Vec<Finding>,
+) {
+    let rel_path = ctx.rel_path;
+    let is_main_pkg = ctx.pkg == GoPackageKind::Main;
+    let has_max_bytes_reader = ctx.http_body == HttpBodyPolicy::Bounded;
+    let code = line.code.as_str();
+    let trimmed = code.trim();
+
+    if has_ignored_assign(trimmed) {
+        findings.push(build_go_finding(
+            "GO_IGNORED_ERROR",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if !is_main_pkg && has_go_word(code, "panic") && code.contains("panic(") {
+        findings.push(build_go_finding(
+            "GO_PROD_PANIC",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if line.in_http_handler && code.contains("context.Background(") {
+        findings.push(build_go_finding(
+            "GO_BG_CONTEXT_IN_HANDLER",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if code.contains("http.Get(")
+        || code.contains("http.Post(")
+        || code.contains("http.Head(")
+        || code.contains("http.DefaultClient")
+    {
+        findings.push(build_go_finding(
+            "GO_HTTP_DEFAULT_CLIENT",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if has_sql_concat(code) {
+        findings.push(build_go_finding(
+            "GO_SQL_STRING_CONCAT",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if line.in_for_loop && has_go_word(trimmed, "defer") {
+        findings.push(build_go_finding(
+            "GO_DEFER_IN_LOOP",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if code.contains("exec.Command(") {
+        findings.push(build_go_finding(
+            "GO_UNBOUNDED_EXEC_COMMAND",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if code.contains("http.Client{") && !code.contains("Timeout:") {
+        findings.push(build_go_finding(
+            "GO_HTTP_CLIENT_NO_TIMEOUT",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if code.contains("io.ReadAll(")
+        && code.contains(".Body")
+        && !code.contains("LimitReader")
+        && !has_max_bytes_reader
+    {
+        findings.push(build_go_finding(
+            "GO_UNBOUNDED_HTTP_READ",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if line.in_for_loop && code.contains("time.After(") {
+        findings.push(build_go_finding(
+            "GO_TIME_AFTER_IN_LOOP",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if !is_main_pkg
+        && (code.contains("os.Exit(")
+            || code.contains("log.Fatal(")
+            || code.contains("log.Fatalf(")
+            || code.contains("log.Fatalln("))
+    {
+        findings.push(build_go_finding(
+            "GO_OS_EXIT_IN_LIB",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if code.contains("fmt.Errorf(")
+        && !raw_line.contains("%w")
+        && (raw_line.contains("%v") || raw_line.contains("%s"))
+        && (code.contains(", err") || code.contains(".Error()"))
+    {
+        findings.push(build_go_finding(
+            "GO_ERRORF_NO_WRAP",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
+
+    if is_silent_recover(code) {
+        findings.push(build_go_finding(
+            "GO_SILENT_RECOVER",
+            rel_path,
+            line_no,
+            raw_line,
+        ));
+    }
 }
 
 fn has_ignored_assign(trimmed: &str) -> bool {

@@ -2,7 +2,7 @@ name unsloppy
 bin unsloppy
 version "0.9.0"
 about "Fast multi-language static verification, architectural layering, and honest receipt engine"
-long_about "Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
+long_about "Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 135 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
 unknown_flags error
 args_override_self #false
 flagset check-triage-args {
@@ -917,6 +917,8 @@ config {
     file "unsloppy.toml" findup=#true
     prop "languages" type="option<list<string>>" optional=#true help="Enabled language packs (`rust`, `go`, `typescript`, `wire`)."
     prop "max_prod_file_lines" type="option<uint>" optional=#true help="Default line cap for production source files."
+    prop "max_fn_lines" type="option<uint>" optional=#true help="Default logical line cap for a single production function."
+    prop "max_dir_files" type="option<uint>" optional=#true help="Default cap for direct production source files per directory."
     prop "layer_order" type="option<list<string>>" optional=#true help="Enforced architectural layer ordering."
     prop "crate_order" type="option<list<string>>" optional=#true help="Enforced topological crate ordering for `unsloppy dsm`."
     prop "ts_layer_order" type="option<list<string>>" optional=#true help="Enforced TypeScript module layer ordering."

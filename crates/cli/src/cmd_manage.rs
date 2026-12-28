@@ -461,6 +461,8 @@ pub(crate) fn handle_config(cwd: &Path, output: CliOutput) -> i32 {
         "resolved": {
             "languages": languages,
             "max_prod_file_lines": cfg.max_prod_file_lines,
+            "max_fn_lines": cfg.max_fn_lines,
+            "max_dir_files": cfg.max_dir_files,
             "layer_order": cfg.layer_order,
             "crate_order": cfg.crate_order,
             "ts_layer_order": cfg.ts_layer_order,
@@ -492,8 +494,10 @@ pub(crate) fn handle_config(cwd: &Path, output: CliOutput) -> i32 {
             }
         }
         write_out(&format!(
-            "\nmax_prod_file_lines: {}\nexcluded_dirs: {}\ndisabled_rules: {}\ncrate_order: {}\nrust_deep_checks: {}\n",
+            "\nmax_prod_file_lines: {}\nmax_fn_lines: {}\nmax_dir_files: {}\nexcluded_dirs: {}\ndisabled_rules: {}\ncrate_order: {}\nrust_deep_checks: {}\n",
             cfg.max_prod_file_lines,
+            cfg.max_fn_lines,
+            cfg.max_dir_files,
             if cfg.exclude_dirs.is_empty() {
                 "(none)".to_string()
             } else {

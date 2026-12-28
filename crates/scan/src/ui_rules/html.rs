@@ -200,6 +200,17 @@ pub(crate) fn scan_html_document(
         }
     }
 
+    scan_html_headings_and_tabindex(file, content, &doc, disabled, findings);
+    scan_html_styles_and_copy(file, content, &doc, disabled, findings);
+}
+
+fn scan_html_headings_and_tabindex(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
     if !disabled.contains("UI_SKIPPED_HEADING_LEVEL") {
         static SEL_HEADINGS: OnceLock<Option<Selector>> = OnceLock::new();
         if let Some(h_sel) = cached_selector(&SEL_HEADINGS, "h1, h2, h3, h4, h5, h6") {
@@ -261,7 +272,15 @@ pub(crate) fn scan_html_document(
             }
         }
     }
+}
 
+fn scan_html_styles_and_copy(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
     // Analyze embedded `<style>` blocks using `cssparser` + `csscolorparser`.
     static SEL_STYLE: OnceLock<Option<Selector>> = OnceLock::new();
     if let Some(style_sel) = cached_selector(&SEL_STYLE, "style") {

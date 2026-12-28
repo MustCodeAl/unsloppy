@@ -1,6 +1,7 @@
 //! Language-agnostic D0 rules: secrets, file size, inline waivers, atomic writes, cryptic error copy, custom project rules, and crate DAG.
 
 mod catalog;
+mod limits;
 mod predicates;
 pub use catalog::CORE_RULES;
 pub use predicates::{extract_reason_attr, parse_inline_waiver_comment};
@@ -71,6 +72,10 @@ pub fn scan_core_filtered(
         }
         merged
     };
+
+    if !disabled.contains("CORE_WIDE_DIRECTORY") {
+        limits::scan_wide_directories(files, config.max_dir_files, lang_filter, &mut out.findings);
+    }
 
     if !disabled.contains("CORE_BOUNDARY_DAG")
         && matches!(lang_filter, None | Some(Lang::Agnostic | Lang::Rust))
@@ -179,7 +184,12 @@ fn scan_single_core_file(
     };
 
     let max_lines = config.max_lines_for(file.lang);
+    let max_fn_lines = config.max_fn_lines_for(file.lang);
     let check_large_file = !disabled.contains("CORE_LARGE_FILE")
+        && file.scope == FileScope::Production
+        && !file.is_manifest
+        && file.lang != Lang::Agnostic;
+    let check_long_fn = !disabled.contains("CORE_FUNCTION_TOO_LONG")
         && file.scope == FileScope::Production
         && !file.is_manifest
         && file.lang != Lang::Agnostic;
@@ -193,6 +203,9 @@ fn scan_single_core_file(
         }
         let lines = collect_lines_in_bump(content, bump);
         let line_count = scan_file_lines(file, content, &lines, disabled, &active_custom, &mut out);
+        if check_long_fn {
+            limits::scan_long_functions(file, &lines, max_fn_lines, &mut out.findings);
+        }
         let is_generated = check_large_file
             && line_count > max_lines
             && is_generated_artifact(&file.rel_path, &lines);

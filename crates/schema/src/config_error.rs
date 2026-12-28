@@ -3,7 +3,7 @@
 use std::num::ParseIntError;
 use std::path::PathBuf;
 
-pub(crate) const ALLOWED_KEYS: &str = "languages, max_prod_file_lines, max_prod_file_lines_by_lang, layer_order, crate_order, ts_layer_order, ts_tla_specs, exclude_dirs, disabled_rules, exceptions, wire_dto_types, wire_client_dirs, rust_features, rust_all_features, rust_no_default_features, rust_target, rust_deep_checks, rust_min_coverage_lines, custom_rules";
+pub(crate) const ALLOWED_KEYS: &str = "languages, max_prod_file_lines, max_prod_file_lines_by_lang, max_fn_lines, max_fn_lines_by_lang, max_dir_files, layer_order, crate_order, ts_layer_order, ts_tla_specs, exclude_dirs, disabled_rules, exceptions, wire_dto_types, wire_client_dirs, rust_features, rust_all_features, rust_no_default_features, rust_target, rust_deep_checks, rust_min_coverage_lines, custom_rules";
 
 /// Error returned when discovering, reading, parsing, or validating `unsloppy` configuration.
 #[derive(Debug, thiserror::Error)]

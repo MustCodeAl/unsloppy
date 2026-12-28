@@ -8,9 +8,9 @@ use serde::Deserialize;
 
 pub use crate::config_error::ConfigError;
 use crate::config_validate::{
-    RawRuleException, build_feature_selection, parse_languages, parse_max_lines_by_lang,
-    parse_rule_exceptions, parse_rust_deep_checks, validate_max_lines, validate_min_coverage_lines,
-    validate_rust_target,
+    RawRuleException, build_feature_selection, parse_lang_limits, parse_languages,
+    parse_rule_exceptions, parse_rust_deep_checks, validate_min_coverage_lines,
+    validate_positive_limit, validate_rust_target,
 };
 use crate::custom_rule::{RawCustomRule, parse_custom_rules};
 use crate::types::RepoConfig;
@@ -21,6 +21,9 @@ struct RawRepoConfig {
     languages: Option<Vec<String>>,
     max_prod_file_lines: Option<usize>,
     max_prod_file_lines_by_lang: BTreeMap<String, usize>,
+    max_fn_lines: Option<usize>,
+    max_fn_lines_by_lang: BTreeMap<String, usize>,
+    max_dir_files: Option<usize>,
     layer_order: Option<Vec<String>>,
     crate_order: Option<Vec<String>>,
     ts_layer_order: Option<Vec<String>>,
@@ -215,12 +218,26 @@ fn apply_raw_config(
     if let Some(langs) = parsed.languages.take() {
         cfg.languages = parse_languages(&langs)?;
     }
-    cfg.max_prod_file_lines =
-        validate_max_lines(parsed.max_prod_file_lines, cfg.max_prod_file_lines)?;
+    cfg.max_prod_file_lines = validate_positive_limit(
+        "max_prod_file_lines",
+        parsed.max_prod_file_lines,
+        cfg.max_prod_file_lines,
+    )?;
     if !parsed.max_prod_file_lines_by_lang.is_empty() {
-        let overlay = parse_max_lines_by_lang(&parsed.max_prod_file_lines_by_lang)?;
+        let overlay = parse_lang_limits(
+            "max_prod_file_lines_by_lang",
+            &parsed.max_prod_file_lines_by_lang,
+        )?;
         cfg.max_prod_file_lines_by_lang.extend(overlay);
     }
+    cfg.max_fn_lines =
+        validate_positive_limit("max_fn_lines", parsed.max_fn_lines, cfg.max_fn_lines)?;
+    if !parsed.max_fn_lines_by_lang.is_empty() {
+        let overlay = parse_lang_limits("max_fn_lines_by_lang", &parsed.max_fn_lines_by_lang)?;
+        cfg.max_fn_lines_by_lang.extend(overlay);
+    }
+    cfg.max_dir_files =
+        validate_positive_limit("max_dir_files", parsed.max_dir_files, cfg.max_dir_files)?;
     if let Some(v) = parsed.layer_order.take() {
         cfg.layer_order = v;
     }
@@ -372,7 +389,37 @@ where
                     expected: "positive integer",
                     source: parse_err,
                 })?;
-        cfg.max_prod_file_lines = validate_max_lines(Some(parsed), cfg.max_prod_file_lines)?;
+        cfg.max_prod_file_lines =
+            validate_positive_limit("max_prod_file_lines", Some(parsed), cfg.max_prod_file_lines)?;
+        touched = true;
+    }
+    if let Some(raw) = get("MAX_FN_LINES") {
+        let parsed: usize =
+            raw.trim()
+                .parse()
+                .map_err(|parse_err| ConfigError::InvalidIntOverride {
+                    source_label: source.to_owned(),
+                    key: "MAX_FN_LINES",
+                    raw: raw.clone(),
+                    expected: "positive integer",
+                    source: parse_err,
+                })?;
+        cfg.max_fn_lines = validate_positive_limit("max_fn_lines", Some(parsed), cfg.max_fn_lines)?;
+        touched = true;
+    }
+    if let Some(raw) = get("MAX_DIR_FILES") {
+        let parsed: usize =
+            raw.trim()
+                .parse()
+                .map_err(|parse_err| ConfigError::InvalidIntOverride {
+                    source_label: source.to_owned(),
+                    key: "MAX_DIR_FILES",
+                    raw: raw.clone(),
+                    expected: "positive integer",
+                    source: parse_err,
+                })?;
+        cfg.max_dir_files =
+            validate_positive_limit("max_dir_files", Some(parsed), cfg.max_dir_files)?;
         touched = true;
     }
     if let Some(raw) = get("EXCLUDE_DIRS") {
@@ -452,6 +499,18 @@ disabled_rules = []
         .unwrap();
         assert_eq!(poly.max_lines_for(Lang::Rust), 800);
         assert_eq!(poly.max_lines_for(Lang::Go), 450);
+        assert_eq!(poly.max_fn_lines_for(Lang::Rust), 200);
+        assert_eq!(poly.max_dir_files, 25);
+
+        let custom = parse_repo_config(
+            "max_fn_lines = 90\nmax_dir_files = 12\n[max_fn_lines_by_lang]\ngo = 60\n",
+        )
+        .unwrap();
+        assert_eq!(custom.max_fn_lines_for(Lang::Rust), 90);
+        assert_eq!(custom.max_fn_lines_for(Lang::Go), 60);
+        assert_eq!(custom.max_dir_files, 12);
+        assert!(parse_repo_config("max_fn_lines = 0\n").is_err());
+        assert!(parse_repo_config("max_dir_files = 0\n").is_err());
     }
 
     #[test]

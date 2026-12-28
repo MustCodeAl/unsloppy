@@ -789,3 +789,46 @@ fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
         "expected zero ANSI codes in stderr under `--json`, got: {json_stderr:?}"
     );
 }
+
+#[test]
+fn cli_complete_word_returns_subcommands_for_zsh_and_config_reports_limits() {
+    let comp = Command::new(bin_path())
+        .args(["__complete_word__", "--shell", "zsh", "--line", "unsloppy "])
+        .output()
+        .unwrap();
+    assert_eq!(
+        comp.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&comp.stderr)
+    );
+    let out = String::from_utf8_lossy(&comp.stdout);
+    assert!(
+        out.contains("check"),
+        "expected `check` in completions: {out}"
+    );
+    assert!(
+        out.contains("doctor"),
+        "expected `doctor` in completions: {out}"
+    );
+
+    let temp_dir = temp_repo("config-limits");
+    let dir = temp_dir.path();
+    fs::write(
+        dir.join("unsloppy.toml"),
+        "max_prod_file_lines = 500\nmax_fn_lines = 95\nmax_dir_files = 14\n",
+    )
+    .unwrap();
+    let cfg_out = Command::new(bin_path())
+        .args(["config", "--json", "--cwd", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(cfg_out.status.code(), Some(0));
+    let cfg_json = String::from_utf8_lossy(&cfg_out.stdout);
+    assert!(
+        cfg_json.contains("\"max_prod_file_lines\": 500"),
+        "{cfg_json}"
+    );
+    assert!(cfg_json.contains("\"max_fn_lines\": 95"), "{cfg_json}");
+    assert!(cfg_json.contains("\"max_dir_files\": 14"), "{cfg_json}");
+}
