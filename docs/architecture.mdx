@@ -23,7 +23,7 @@ keywords:
 ## Foundational invariants
 
 1. **Strict vertical layering**: Domain schemas, configuration loaders, policy ratchets, report renderers, Turso persistence, and parallel scanning live in language-agnostic core crates (`unsloppy-schema` through `unsloppy-engine`). Language-specific AST scanners and toolchain drivers implement `unsloppy_engine::pack::LanguagePack`, while delivery transports (`unsloppy-mcp`, `unsloppy-cli`) stay thin adapters at the top of the DAG.
-2. **Able to fail**: Every static rule (`CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), build-gate check, and receipt regression probe ships with both a deliberately broken negative fixture proving it catches defective code and a clean positive fixture proving it stays silent on valid code (`136/136` in `unsloppy selftest`).
+2. **Able to fail**: Every static rule (`CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), build-gate check, and receipt regression probe ships with both a deliberately broken negative fixture proving it catches defective code and a clean positive fixture proving it stays silent on valid code (`138/138` in `unsloppy selftest`).
 3. **Self-explanatory diagnostics**: Every `RuleSpec`, `Finding` (`what` / `why` / `fix`), CLI help page, error diagnostic, and receipt summary states what failed, why it matters, and the exact command or edit that resolves it.
 4. **Honest verification**: Skipped checks, missing optional tools, active or expired waivers, dirty git trees, and production `unsafe`/FFI/inline assembly are never concealed behind a green pass. `VerificationReceipt` marks the run `TAINTED` with explicit `taint_reasons`.
 

@@ -96,6 +96,42 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
         ],
     },
     PlantedFixture {
+        id: "core-function-too-long",
+        lang: Lang::Agnostic,
+        expected_rule: "CORE_FUNCTION_TOO_LONG",
+        bad_files: &[
+            ("Cargo.toml", DEMO_CARGO),
+            ("unsloppy.toml", "max_fn_lines = 3\n"),
+            (
+                "src/lib.rs",
+                "pub fn verbose() {\n    let a = 1;\n    let b = 2;\n    let c = a + b;\n    let _ = c;\n}\n",
+            ),
+        ],
+        good_files: &[
+            ("Cargo.toml", DEMO_CARGO),
+            ("unsloppy.toml", "max_fn_lines = 3\n"),
+            ("src/lib.rs", "pub fn concise() -> u32 {\n    42\n}\n"),
+        ],
+    },
+    PlantedFixture {
+        id: "core-wide-directory",
+        lang: Lang::Agnostic,
+        expected_rule: "CORE_WIDE_DIRECTORY",
+        bad_files: &[
+            ("Cargo.toml", DEMO_CARGO),
+            ("unsloppy.toml", "max_dir_files = 2\n"),
+            ("src/lib.rs", "pub mod a; pub mod b;\n"),
+            ("src/a.rs", "pub fn a() {}\n"),
+            ("src/b.rs", "pub fn b() {}\n"),
+        ],
+        good_files: &[
+            ("Cargo.toml", DEMO_CARGO),
+            ("unsloppy.toml", "max_dir_files = 2\n"),
+            ("src/lib.rs", "pub mod a;\n"),
+            ("src/a.rs", "pub fn a() {}\n"),
+        ],
+    },
+    PlantedFixture {
         id: "core-trivial-waiver",
         lang: Lang::Agnostic,
         expected_rule: "CORE_TRIVIAL_WAIVER",

@@ -252,6 +252,12 @@ pub struct RepoConfig {
     pub max_prod_file_lines: usize,
     /// Optional per-language overrides for `max_prod_file_lines` (e.g. `go = 450`).
     pub max_prod_file_lines_by_lang: BTreeMap<Lang, usize>,
+    /// Maximum allowed logical lines for a single production function (default: 200).
+    pub max_fn_lines: usize,
+    /// Optional per-language overrides for `max_fn_lines` (e.g. `go = 100`).
+    pub max_fn_lines_by_lang: BTreeMap<Lang, usize>,
+    /// Maximum allowed production source files directly in one directory (default: 25).
+    pub max_dir_files: usize,
     /// Expected strictly lower-triangular crate prefix order (e.g. `["core", "pack", "ai", "mcp", "cli"]`).
     pub layer_order: Vec<String>,
     /// Optional explicit crate order enforcing a strictly lower-triangular DSM within and across layers.
@@ -291,6 +297,15 @@ impl RepoConfig {
             .copied()
             .unwrap_or(self.max_prod_file_lines)
     }
+
+    /// Returns the effective production function line limit for `lang`.
+    #[must_use]
+    pub fn max_fn_lines_for(&self, lang: Lang) -> usize {
+        self.max_fn_lines_by_lang
+            .get(&lang)
+            .copied()
+            .unwrap_or(self.max_fn_lines)
+    }
 }
 
 impl Default for RepoConfig {
@@ -299,6 +314,9 @@ impl Default for RepoConfig {
             languages: Vec::new(),
             max_prod_file_lines: 800,
             max_prod_file_lines_by_lang: BTreeMap::new(),
+            max_fn_lines: 200,
+            max_fn_lines_by_lang: BTreeMap::new(),
+            max_dir_files: 25,
             layer_order: Vec::new(),
             crate_order: Vec::new(),
             exclude_dirs: Vec::new(),

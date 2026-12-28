@@ -54,7 +54,17 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
 
     let packs = ALL_PACKS;
 
-    match cmd {
+    match dispatch_primary(cmd, packs) {
+        Ok(code) => code,
+        Err(other) => dispatch_governance_and_tools(*other, packs),
+    }
+}
+
+fn dispatch_primary(
+    cmd: Command,
+    packs: &'static [&'static dyn LanguagePack],
+) -> Result<i32, Box<Command>> {
+    Ok(match cmd {
         Command::Help(rendered) => {
             write_out(&rendered);
             0
@@ -172,6 +182,12 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             format,
         } => handle_rules_list(lang, query.as_deref(), format, packs),
         Command::RulesShow { rule_id, output } => handle_rules_show(&rule_id, output, packs),
+        other => return Err(Box::new(other)),
+    })
+}
+
+fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn LanguagePack]) -> i32 {
+    match cmd {
         Command::WaiversList { root, output } => handle_waivers(&root, WaiversMode::List, output),
         Command::WaiversCheck { root, output } => handle_waivers(&root, WaiversMode::Check, output),
         Command::Gate {
@@ -260,6 +276,7 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
             write_out(&usage_spec_kdl());
             0
         }
+        _ => 1,
     }
 }
 

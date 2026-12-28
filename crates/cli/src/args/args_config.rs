@@ -14,6 +14,10 @@ pub(crate) struct UnsloppySettings {
     pub(crate) languages: Option<Vec<String>>,
     /// Default line cap for production source files.
     pub(crate) max_prod_file_lines: Option<u64>,
+    /// Default logical line cap for a single production function.
+    pub(crate) max_fn_lines: Option<u64>,
+    /// Default cap for direct production source files per directory.
+    pub(crate) max_dir_files: Option<u64>,
     /// Enforced architectural layer ordering.
     pub(crate) layer_order: Option<Vec<String>>,
     /// Enforced topological crate ordering for `unsloppy dsm`.

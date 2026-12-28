@@ -74,7 +74,7 @@ unsloppy config --json
   </Tab>
 </Tabs>
 
-## `unsloppy.toml` key reference (19 keys)
+## `unsloppy.toml` key reference (22 keys)
 
 <ParamField body="languages" type="string[]" default="[] (auto-detect)">
   Explicit language packs to enable instead of auto-detecting from manifests. Accepts `"rust"` (`"rs"`), `"go"` (`"golang"`), `"typescript"` (`"ts"`), `"wire"` (`"cross-wire"`), and `"agnostic"` (`"core"`).
@@ -86,6 +86,18 @@ unsloppy config --json
 
 <ParamField body="max_prod_file_lines_by_lang" type="table<string, integer>" default="{}">
   Per-language overrides for `max_prod_file_lines` keyed by `rust`, `go`, `typescript`, `wire`, or `agnostic`.
+</ParamField>
+
+<ParamField body="max_fn_lines" type="integer" default="200">
+  Maximum logical line count inside a single production function before `CORE_FUNCTION_TOO_LONG` warns (`>= 1`). Ignores blank lines, comments, multi-line raw strings, and Rust `#[cfg(test)]` blocks.
+</ParamField>
+
+<ParamField body="max_fn_lines_by_lang" type="table<string, integer>" default="{}">
+  Per-language overrides for `max_fn_lines` keyed by `rust`, `go`, or `typescript`.
+</ParamField>
+
+<ParamField body="max_dir_files" type="integer" default="25">
+  Maximum direct production source files inside one directory before `CORE_WIDE_DIRECTORY` warns (`>= 1`).
 </ParamField>
 
 <ParamField body="layer_order" type="string[]" default="[]">
@@ -230,7 +242,7 @@ UNSLOPPY_GATE_TIMEOUT_SECS = "900"
 ## Environment variables (`UNSLOPPY_*`)
 
 <AccordionGroup>
-  <Accordion title="All 17 UNSLOPPY_* environment variables" icon="terminal" defaultOpen>
+  <Accordion title="All 19 UNSLOPPY_* environment variables" icon="terminal" defaultOpen>
     Boolean flags accept `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` (case-insensitive).
 
     | Variable | Type | Effect |
@@ -238,6 +250,8 @@ UNSLOPPY_GATE_TIMEOUT_SECS = "900"
     | `UNSLOPPY_CONFIG` | Path | Explicit config file path bypassing project file discovery |
     | `UNSLOPPY_LANGUAGES` | CSV | Overrides `languages` (for example `rust,typescript`) |
     | `UNSLOPPY_MAX_PROD_FILE_LINES` | Integer | Overrides `max_prod_file_lines` |
+    | `UNSLOPPY_MAX_FN_LINES` | Integer | Overrides `max_fn_lines` |
+    | `UNSLOPPY_MAX_DIR_FILES` | Integer | Overrides `max_dir_files` |
     | `UNSLOPPY_EXCLUDE_DIRS` | CSV | Overrides `exclude_dirs` |
     | `UNSLOPPY_DISABLED_RULES` | CSV | Overrides `disabled_rules` |
     | `UNSLOPPY_RUST_ALL_FEATURES` | Boolean | Sets `rust_all_features` |

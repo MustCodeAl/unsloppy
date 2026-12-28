@@ -85,7 +85,8 @@ pub(crate) fn parse_rule_exceptions(
     Ok(out)
 }
 
-pub(crate) fn validate_max_lines(
+pub(crate) fn validate_positive_limit(
+    field_name: &str,
     explicit: Option<usize>,
     default_val: usize,
 ) -> Result<usize, ConfigError> {
@@ -93,26 +94,27 @@ pub(crate) fn validate_max_lines(
         return Ok(default_val);
     };
     if limit == 0 {
-        return Err(ConfigError::Validation(
-            "Invalid unsloppy config: `max_prod_file_lines` must be at least 1.".to_string(),
-        ));
+        return Err(ConfigError::Validation(format!(
+            "Invalid unsloppy config: `{field_name}` must be at least 1."
+        )));
     }
     Ok(limit)
 }
 
-pub(crate) fn parse_max_lines_by_lang(
+pub(crate) fn parse_lang_limits(
+    field_name: &str,
     raw: &BTreeMap<String, usize>,
 ) -> Result<BTreeMap<Lang, usize>, ConfigError> {
     let mut out = BTreeMap::new();
     for (lang_key, &limit) in raw {
         let lang = Lang::parse(lang_key).ok_or_else(|| {
             ConfigError::Validation(format!(
-                "Invalid unsloppy config: unknown language '{lang_key}' in `max_prod_file_lines_by_lang`. Supported values are rust, go, typescript."
+                "Invalid unsloppy config: unknown language '{lang_key}' in `{field_name}`. Supported values are rust, go, typescript."
             ))
         })?;
         if limit == 0 {
             return Err(ConfigError::Validation(format!(
-                "Invalid unsloppy config: `max_prod_file_lines_by_lang.{lang_key}` must be at least 1."
+                "Invalid unsloppy config: `{field_name}.{lang_key}` must be at least 1."
             )));
         }
         out.insert(lang, limit);

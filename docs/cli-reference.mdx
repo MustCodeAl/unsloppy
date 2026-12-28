@@ -12,7 +12,7 @@ Generated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_C
 # `unsloppy`
 - **Version:** 0.9.0
 
-Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 133 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.
+Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 135 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.
 
 
 - **Usage:** `unsloppy [--color <COLOR>] [SUBCOMMAND]`
@@ -862,6 +862,20 @@ Enabled language packs (`rust`, `go`, `typescript`, `wire`).
 - **Optional:** true
 
 Enforced architectural layer ordering.
+
+### `max_dir_files`
+
+- **Type:** `option<uint>`
+- **Optional:** true
+
+Default cap for direct production source files per directory.
+
+### `max_fn_lines`
+
+- **Type:** `option<uint>`
+- **Optional:** true
+
+Default logical line cap for a single production function.
 
 ### `max_prod_file_lines`
 
