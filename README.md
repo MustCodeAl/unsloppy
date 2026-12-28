@@ -1,5 +1,7 @@
 # `unsloppy`
 
+[![MCP Badge](https://lobehub.com/badge/mcp/mustcodeal-unsloppy?style=flat)](https://lobehub.com/mcp/mustcodeal-unsloppy)
+
 A lean Rust engineering harness that catches AI-generated code slop, API guideline regressions, architectural drift, security hazards, and dishonest verification across **Rust**, **Go**, **TypeScript**, and cross-language backend/frontend contracts.
 
 ## What Makes It Different
@@ -148,7 +150,7 @@ unsloppy mcp                                          # run the rmcp 3.17 MCP se
 | [`docs/library-api.mdx`](docs/library-api.mdx) | Programmatic Rust library API (`crates/unsloppy`): `Unsloppy`, `CheckRequest`, `CheckOutcome`, `GateRequest`, `UnsloppyError`, DSM/deps/timings/crate-context, and re-exported types. |
 | [`docs/mcp-server.mdx`](docs/mcp-server.mdx) | Stdio `rmcp 3.17` MCP server reference: all 15 `unsloppy_*` tools (schemas & annotations), 6 guided prompts, waiver blocking, 46 AI clients via `mcp-dock-lib-rs`, and `tokensave` pairing. |
 | [`docs/cli-reference.mdx`](docs/cli-reference.mdx) | Complete command-by-command reference auto-generated from `usage-rs` (`completions/unsloppy.usage.kdl` + `man/man1/unsloppy.1`). |
-| [`docs/integrations.mdx`](docs/integrations.mdx) | Deep-dive configuration and diagnostics for `deslop-please` (v0.3.0+), `deslopfy` (v0.5.0+), `mr-boxington` (`mbx`) & `mise`, `tokensave`, `anti-slop`, `mcp-dock-lib-rs` (`0.4.3`), and `usage-rs` (`7.7`). |
+| [`docs/integrations.mdx`](docs/integrations.mdx) | Deep-dive configuration and diagnostics for `deslop-please` (v0.3.0+), `deslopfy` (v0.5.0+), `mr-boxington` (`mbx`) & `mise`, `tokensave`, `anti-slop`, `mcp-dock-lib-rs` (`0.5.0`), and `usage-rs` (`7.7`). |
 | [`docs/antigravity.mdx`](docs/antigravity.mdx) | Dedicated Google Antigravity guide: `.agents/rules/`, `.agents/skills.json`, `.agents/agents.json`, `~/.gemini/config/mcp_config.json`, `agy plugin`, policy allowlists, and pairing with `tokensave`. |
 | [`docs/receipts-and-ci.mdx`](docs/receipts-and-ci.mdx) | Verification receipts, `TAINTED` triggers, `inspect --diff` regression blocking, GitHub Actions & SARIF recipes, score meter, Gate Summary, and terminal-native styling. |
 | [`docs/architecture.mdx`](docs/architecture.mdx) | Four verification layers, lower-triangular 15-crate DSM (`crate_order`), programmatic library crate, dependency policy, and foundational invariants. |
