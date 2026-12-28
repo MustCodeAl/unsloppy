@@ -59,7 +59,7 @@ Waivers (`unsloppy waive`) are strictly human-only CLI governance and are intent
 
 `unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp 3.17`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **15 advertised `unsloppy_*` tools** (with `unsloppy_waive` intercepted and rejected), and **6 guided prompts**. `unsloppy_check` defaults to `format: "agent"` and `verbosity: "verbose"` and returns `duration_ms` and `next_actions` in `structuredContent`.
 
-Client discovery, installation, drift detection, and snippet generation are powered by [`mcp-dock-lib-rs`](https://crates.io/crates/mcp-dock-lib-rs) `0.4.3` across **46 AI clients**.
+Client discovery, installation, drift detection, and snippet generation are powered by [`mcp-dock-lib-rs`](https://crates.io/crates/mcp-dock-lib-rs) `0.5.0` across **46 AI clients**.
 
 ## Setup & client management
 
