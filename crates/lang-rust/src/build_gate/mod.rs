@@ -92,7 +92,8 @@ fn run_target_parallel_tracks(
         ("rust_deslopfy", run_deslopfy_step),
     ];
 
-    let (non_compile_map, compile_steps) = std::thread::scope(|scope| {
+    let extra_non_compile = extra_tools::non_compile_extra_rust_specs(ctx, target_root);
+    let (mut non_compile_map, compile_steps) = std::thread::scope(|scope| {
         let mut nc_handles = Vec::new();
         for &(name, func) in non_compile_specs {
             let qualified = qualify_step_name(name, sub);
@@ -101,6 +102,18 @@ fn run_target_parallel_tracks(
             }
             let h = scope.spawn(move || {
                 let mut res = func(target_root, ctx.config);
+                res.name = qualified;
+                (name, res)
+            });
+            nc_handles.push(h);
+        }
+        for &(name, func) in &extra_non_compile {
+            let qualified = qualify_step_name(name, sub);
+            if should_skip_step(ctx.skip_steps, name, &qualified) {
+                continue;
+            }
+            let h = scope.spawn(move || {
+                let mut res = func(target_root);
                 res.name = qualified;
                 (name, res)
             });
@@ -119,29 +132,63 @@ fn run_target_parallel_tracks(
         (nc_results, c_res)
     });
 
-    if let Some(fmt_res) = non_compile_map.get("rust_fmt") {
-        out.push(fmt_res.clone());
+    if let Some(fmt_res) = non_compile_map.remove("rust_fmt") {
+        out.push(fmt_res);
     }
-    let mut deferred_compile = Vec::new();
+    let mut compile_by_base = std::collections::BTreeMap::new();
+    let mut other_compile = Vec::new();
     for step in compile_steps {
-        let base = step.name.split('(').next().unwrap_or(step.name.as_str());
-        if matches!(base, "rust_clippy" | "rust_test" | "rust_doc") {
-            out.push(step);
+        let base = step
+            .name
+            .split('(')
+            .next()
+            .unwrap_or(step.name.as_str())
+            .to_string();
+        if matches!(
+            base.as_str(),
+            "rust_clippy"
+                | "rust_test"
+                | "rust_doc"
+                | "rust_kani"
+                | "rust_semver_checks"
+                | "rust_geiger"
+                | "rust_llvm_cov"
+                | "rust_careful"
+                | "rust_mutants"
+                | "rust_anneal"
+        ) {
+            compile_by_base.insert(base, step);
         } else {
-            deferred_compile.push(step);
+            other_compile.push(step);
         }
     }
     for base in [
+        "rust_clippy",
+        "rust_test",
+        "rust_doc",
         "rust_deny",
         "rust_machete",
         "rust_deslop_please",
         "rust_deslopfy",
+        "rust_kani",
+        "rust_semver_checks",
+        "rust_audit",
+        "rust_outdated",
+        "rust_geiger",
+        "rust_llvm_cov",
+        "rust_careful",
+        "rust_mutants",
+        "rust_hakari",
+        "rust_vet",
+        "rust_anneal",
     ] {
-        if let Some(res) = non_compile_map.get(base) {
-            out.push(res.clone());
+        if let Some(res) = compile_by_base.remove(base) {
+            out.push(res);
+        } else if let Some(res) = non_compile_map.remove(base) {
+            out.push(res);
         }
     }
-    out.extend(deferred_compile);
+    out.extend(other_compile);
 }
 
 fn run_compile_track(ctx: &GateContext<'_>, sub: &str, target_root: &Path) -> Vec<StepResult> {
@@ -228,7 +275,7 @@ fn run_compile_track(ctx: &GateContext<'_>, sub: &str, target_root: &Path) -> Ve
     }
 
     if compile_blocker.is_none() {
-        let _ = extra_tools::run_extra_rust_steps(ctx, sub, target_root, &mut steps);
+        let _ = extra_tools::run_compile_extra_rust_steps(ctx, sub, target_root, &mut steps);
     }
     steps
 }

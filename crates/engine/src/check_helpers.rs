@@ -24,10 +24,21 @@ pub(crate) fn normalize_filter_path(raw: &str) -> String {
         .to_owned()
 }
 
+/// Selected file indices for native D0 scanning together with optional hunk and companion filters.
+pub(crate) struct CheckSelection {
+    /// Indices into `all_files` scanned by native D0 rules (may include unmodified manifests for workspace context).
+    pub(crate) indices: Vec<usize>,
+    /// Optional git diff changed-line hunks when `HunkFilter::ChangedHunksOnly` is active.
+    pub(crate) changed_hunks: Option<BTreeMap<String, FileChangedLines>>,
+    /// True scoped changed/explicit paths without auto-injected unmodified manifests (`None` = full repo).
+    pub(crate) companion_changed_files: Option<BTreeSet<String>>,
+}
+
 /// Selects indices into `all` to scan according to `scope`, explicit `explicit_files`, and `hunk_filter`.
 ///
 /// Keeping `all` intact allows per-file pack caches to hash consistent full-workspace topology
-/// across `--changed`, explicit `files`, and full-repository runs.
+/// across `--changed`, explicit `files`, and full-repository runs, while keeping auto-injected
+/// unmodified manifests out of `companion_changed_files`.
 #[must_use]
 pub(crate) fn select_check_indices(
     root: &Path,
@@ -35,7 +46,7 @@ pub(crate) fn select_check_indices(
     explicit_files: &[String],
     hunk_filter: HunkFilter,
     all: &[ScannedFile],
-) -> (Vec<usize>, Option<BTreeMap<String, FileChangedLines>>) {
+) -> CheckSelection {
     let hunks = if hunk_filter == HunkFilter::ChangedHunksOnly {
         git_changed_hunks(root)
     } else {
@@ -48,24 +59,38 @@ pub(crate) fn select_check_indices(
             .map(|p| normalize_filter_path(p))
             .filter(|p| !p.is_empty())
             .collect();
-        let indices = all
+        let indices: Vec<usize> = all
             .iter()
             .enumerate()
             .filter_map(|(i, f)| wanted.contains(&f.rel_path).then_some(i))
             .collect();
-        return (indices, hunks);
+        let companion_changed_files =
+            Some(indices.iter().map(|&i| all[i].rel_path.clone()).collect());
+        return CheckSelection {
+            indices,
+            changed_hunks: hunks,
+            companion_changed_files,
+        };
     }
 
     if scope == ScanScope::ChangedOnly {
         let Some(changed) = git_changed_files(root) else {
-            return ((0..all.len()).collect(), hunks);
+            return CheckSelection {
+                indices: (0..all.len()).collect(),
+                changed_hunks: hunks,
+                companion_changed_files: None,
+            };
         };
         let indices = all
             .iter()
             .enumerate()
             .filter_map(|(i, f)| (changed.contains(&f.rel_path) || f.is_manifest).then_some(i))
             .collect();
-        return (indices, hunks);
+        return CheckSelection {
+            indices,
+            changed_hunks: hunks,
+            companion_changed_files: Some(changed),
+        };
     }
 
     if let Some(ref hunk_map) = hunks {
@@ -74,10 +99,19 @@ pub(crate) fn select_check_indices(
             .enumerate()
             .filter_map(|(i, f)| hunk_map.contains_key(&f.rel_path).then_some(i))
             .collect();
-        return (indices, hunks);
+        let companion_changed_files = Some(hunk_map.keys().cloned().collect());
+        return CheckSelection {
+            indices,
+            changed_hunks: hunks,
+            companion_changed_files,
+        };
     }
 
-    ((0..all.len()).collect(), hunks)
+    CheckSelection {
+        indices: (0..all.len()).collect(),
+        changed_hunks: hunks,
+        companion_changed_files: None,
+    }
 }
 
 /// Filters `findings` to lines touched by `hunks`, returning how many pre-existing findings were skipped.

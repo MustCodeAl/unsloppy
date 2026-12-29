@@ -78,7 +78,7 @@ impl UnsloppyStore {
             return Ok(());
         }
         let updated_at = now_utc_iso8601();
-        let mut conn = self.connect()?;
+        let mut conn = self.connect_configured().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -113,7 +113,7 @@ impl UnsloppyStore {
         bucket: &str,
         keep_paths: &BTreeSet<String>,
     ) -> Result<(), StoreError> {
-        let mut conn = self.connect()?;
+        let mut conn = self.connect_configured().await?;
         let mut rows = conn
             .query(
                 "SELECT rel_path FROM file_scan_cache WHERE bucket = ?1",
@@ -182,7 +182,7 @@ impl UnsloppyStore {
             return Ok(());
         }
         let updated_at = now_utc_iso8601();
-        let mut conn = self.connect()?;
+        let mut conn = self.connect_configured().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -199,6 +199,47 @@ impl UnsloppyStore {
                     binary_fingerprint.as_str(),
                     version_text.as_str(),
                     updated_at.as_str(),
+                ],
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Atomically upserts multiple companion tool cache entries inside a single immediate transaction.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if serializing findings or executing/committing the SQL transaction fails.
+    pub async fn upsert_companion_entries(
+        &self,
+        entries: &[(&str, &str, &[Finding])],
+    ) -> Result<(), StoreError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut serialized = Vec::with_capacity(entries.len());
+        for &(tool, fingerprint, findings) in entries {
+            serialized.push((tool, fingerprint, serde_json::to_string(findings)?));
+        }
+        let updated_at = now_utc_iso8601();
+        let mut conn = self.connect_configured().await?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .await?;
+        for (tool, fingerprint, findings_json) in serialized {
+            tx.execute(
+                "INSERT INTO companion_cache (tool, fingerprint, findings_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(tool) DO UPDATE SET
+                     fingerprint = excluded.fingerprint,
+                     findings_json = excluded.findings_json,
+                     updated_at = excluded.updated_at",
+                vec![
+                    Value::Text(tool.to_owned()),
+                    Value::Text(fingerprint.to_owned()),
+                    Value::Text(findings_json),
+                    Value::Text(updated_at.clone()),
                 ],
             )
             .await?;

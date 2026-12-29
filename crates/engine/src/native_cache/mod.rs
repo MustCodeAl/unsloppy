@@ -19,6 +19,8 @@ use unsloppy_schema::types::{CodeAssumptions, Lang, RepoConfig};
 use unsloppy_store::{SyncStore, repo_db_path};
 use unsloppy_sys::{probe_tool, resolve_binary_on_path};
 
+mod tags;
+pub use self::tags::resolve_cached_file_tags;
 use crate::pack::{LanguagePack, PackScan, ScanContext};
 
 /// Controls whether `run_check` reads and updates the Turso per-file D0 scan cache.
@@ -363,7 +365,7 @@ pub(crate) fn scan_pack_cached(
 
     let misses = missed_indices.len();
     if !missed_indices.is_empty() {
-        let fresh = pack.scan_static_subset(full_ctx, &missed_indices);
+        let fresh = pack.scan_static_subset_with_salt(full_ctx, &missed_indices, &salt);
         let mut upserts = Vec::with_capacity(fresh.len());
         for (rel_path, scan) in fresh {
             if let Some(fp) = missed_fps.get(&rel_path)

@@ -1,27 +1,28 @@
 //! Top-level workflows for `check`, `gate`, `doctor`, and `init`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use unsloppy_report::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
-use unsloppy_scan::walker::{ScannedFile, discover_files, git_head_and_dirty};
+use unsloppy_scan::walker::{ScannedFile, discover_files};
 use unsloppy_schema::config::{env_flag, load_repo_config};
 use unsloppy_schema::time::{now_utc_iso8601, today_ymd};
 use unsloppy_schema::types::{
-    AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Status, StepResult,
+    AuditSummary, CodeAssumptions, Finding, Lang, Phase, RepoConfig, StepResult,
     VerificationReceipt,
 };
+use unsloppy_store::SyncStore;
 use unsloppy_sys::atomic_write;
 
 use crate::check_helpers::{
     FinalizeInput, RatchetScope, finalize_check_findings, select_check_indices,
 };
-use crate::companion_cache::{CompanionFingerprints, persist_check_run, persist_gate_receipt};
+use crate::companion_cache::{CompanionFingerprints, persist_check_run};
 use crate::companion_findings::{CompanionRequest, collect_companion_findings};
+use crate::companion_select::CompanionMask;
 use crate::companion_util::WorkspaceFiles;
-use crate::doctor_companions::{merge_with_steps, run_companion_gate_steps};
+pub use crate::gate_runner::run_gate;
 pub use crate::native_cache::{CachePolicy, CacheStats};
 use crate::native_cache::{
     PrunePolicy, RepoLevelScope, compute_engine_epoch, open_cache_store, scan_core_cached,
@@ -29,9 +30,8 @@ use crate::native_cache::{
 };
 pub use crate::pack::{CompanionMode, HunkFilter, ScanScope};
 use crate::pack::{
-    DoctorCheck, FailFastMode, GateContext, InitAction, InitExecutable, LanguagePack, ScanContext,
+    DoctorCheck, FailFastMode, InitAction, InitExecutable, LanguagePack, PackScan, ScanContext,
 };
-use crate::step_exec::{repo_has_gha_workflows, run_gha_zizmor_step};
 
 /// Apply mode for `unsloppy init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,8 @@ pub struct CheckOptions {
     pub companion_mode: CompanionMode,
     /// Controls whether Turso per-file D0 caching is active.
     pub cache_mode: CachePolicy,
+    /// Optional `--tool` filter pushed down to skip or narrow external companion execution.
+    pub tool_filter: Option<String>,
 }
 
 impl CheckOptions {
@@ -73,6 +75,7 @@ impl CheckOptions {
             hunk_filter: HunkFilter::AllLines,
             companion_mode: CompanionMode::Full,
             cache_mode: CachePolicy::Auto,
+            tool_filter: None,
         }
     }
 }
@@ -150,12 +153,29 @@ pub fn run_check(
     opts: &CheckOptions,
     packs: &[&dyn LanguagePack],
 ) -> Result<CheckReport, String> {
+    run_check_internal(root, opts, packs, CompanionMask::NONE, None)
+}
+
+pub(crate) fn run_check_internal(
+    root: &Path,
+    opts: &CheckOptions,
+    packs: &[&dyn LanguagePack],
+    cached_only_companions: CompanionMask,
+    shared_store: Option<&SyncStore>,
+) -> Result<CheckReport, String> {
     let start = Instant::now();
     let config = load_engine_config(root)?;
     let all_files = discover_files(root, &config);
     let existing_files: BTreeSet<String> = all_files.iter().map(|f| f.rel_path.clone()).collect();
     let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
-    let companion_fps = if opts.companion_mode == CompanionMode::Skip {
+    let companion_selection = CompanionMask::from_tool_filter(opts.tool_filter.as_deref());
+    let effective_companion_mode =
+        if opts.companion_mode == CompanionMode::Skip || companion_selection.is_empty() {
+            CompanionMode::Skip
+        } else {
+            opts.companion_mode
+        };
+    let companion_fps = if effective_companion_mode == CompanionMode::Skip {
         CompanionFingerprints::default()
     } else {
         CompanionFingerprints::compute(
@@ -165,11 +185,14 @@ pub fn run_check(
             opts.scope,
             opts.lang_filter,
             &disabled,
+            companion_selection,
         )
     };
 
-    let (selected_indices, changed_hunks) =
+    let selection =
         select_check_indices(root, opts.scope, &opts.files, opts.hunk_filter, &all_files);
+    let selected_indices = selection.indices;
+    let changed_hunks = selection.changed_hunks;
     let selected_files: Vec<ScannedFile> = if selected_indices.len() == all_files.len() {
         all_files.clone()
     } else {
@@ -191,7 +214,12 @@ pub fn run_check(
         config: &config,
     };
 
-    let store = open_cache_store(root, opts.cache_mode);
+    let owned_store = if shared_store.is_some() {
+        None
+    } else {
+        open_cache_store(root, opts.cache_mode)
+    };
+    let active_store = shared_store.or(owned_store.as_ref());
     let engine_epoch = compute_engine_epoch(&config);
     let prune = if opts.scope == ScanScope::FullRepo
         && opts.files.is_empty()
@@ -214,32 +242,33 @@ pub fn run_check(
     } else {
         WorkspaceFiles::HasSources
     };
-    let changed_set: Option<BTreeSet<&str>> = if opts.scope == ScanScope::ChangedOnly
-        || !opts.files.is_empty()
-        || changed_hunks.is_some()
-    {
-        Some(selected_files.iter().map(|f| f.rel_path.as_str()).collect())
-    } else {
-        None
-    };
+    let changed_set: Option<BTreeSet<&str>> = selection
+        .companion_changed_files
+        .as_ref()
+        .map(|set| set.iter().map(String::as_str).collect());
 
     let ((core_out, core_stats), pack_scans, companion_findings) = std::thread::scope(|scope| {
-        let comp_req = CompanionRequest {
-            root,
-            workspace_files,
-            changed_files: changed_set.as_ref(),
-            config: &config,
-            lang_filter: opts.lang_filter,
-            disabled_rules: &disabled,
-            fingerprints: &companion_fps,
-            mode: opts.companion_mode,
-        };
-        let h_comp = scope.spawn(move || collect_companion_findings(&comp_req));
+        let h_comp = (effective_companion_mode != CompanionMode::Skip).then(|| {
+            let comp_req = CompanionRequest {
+                root,
+                workspace_files,
+                changed_files: changed_set.as_ref(),
+                config: &config,
+                lang_filter: opts.lang_filter,
+                disabled_rules: &disabled,
+                fingerprints: &companion_fps,
+                mode: effective_companion_mode,
+                selection: companion_selection,
+                cached_only_mask: cached_only_companions,
+                store: active_store,
+            };
+            scope.spawn(move || collect_companion_findings(&comp_req))
+        });
         let h_core = scope.spawn(|| {
             scan_core_cached(
                 &selected_ctx,
                 opts.lang_filter,
-                store.as_ref(),
+                active_store,
                 &engine_epoch,
                 prune,
                 repo_level,
@@ -254,7 +283,7 @@ pub fn run_check(
                         &full_ctx,
                         &selected_ctx,
                         &selected_indices,
-                        store.as_ref(),
+                        active_store,
                         &engine_epoch,
                         prune,
                     )
@@ -268,30 +297,21 @@ pub fn run_check(
             }
         }
         let core_res = h_core.join().unwrap_or_default();
-        let comp_res = h_comp.join().unwrap_or_default();
+        let comp_res = h_comp
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
         (core_res, scans, comp_res)
     });
 
     let mut cache_stats = core_stats;
     let mut raw_findings = core_out.findings;
-    for (scan, pack_stats) in pack_scans {
-        cache_stats.merge(pack_stats);
-        raw_findings.extend(
-            scan.findings
-                .into_iter()
-                .filter(|f| !disabled.contains(f.rule_id.as_str())),
-        );
-        assumptions.allow_attributes += scan.assumptions.allow_attributes;
-        assumptions.unsafe_blocks += scan.assumptions.unsafe_blocks;
-        assumptions.ffi_externs += scan.assumptions.ffi_externs;
-        assumptions.inline_asm += scan.assumptions.inline_asm;
-        for (cap, count) in scan.assumptions.capabilities {
-            if count > 0 {
-                let entry = assumptions.capabilities.entry(cap).or_insert(0);
-                *entry = entry.saturating_add(count);
-            }
-        }
-    }
+    merge_pack_scan_results(
+        pack_scans,
+        &disabled,
+        &mut cache_stats,
+        &mut raw_findings,
+        &mut assumptions,
+    );
     raw_findings.extend(companion_findings);
 
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -317,10 +337,17 @@ pub fn run_check(
 
     if opts.cache_mode == CachePolicy::Auto
         && opts.files.is_empty()
+        && opts.tool_filter.is_none()
         && !env_flag("NO_CACHE")
         && root.join(".git").exists()
     {
-        persist_check_run(root, opts.scope, &finalized.summary, &finalized.findings);
+        persist_check_run(
+            root,
+            active_store,
+            opts.scope,
+            &finalized.summary,
+            &finalized.findings,
+        );
     }
 
     Ok(CheckReport {
@@ -332,165 +359,6 @@ pub fn run_check(
     })
 }
 
-/// Runs the staged verification gate and writes `.unsloppy/receipt.json` if requested.
-///
-/// # Errors
-/// Returns a clear error message if repository configuration fails or writing the receipt fails.
-pub fn run_gate(
-    root: &Path,
-    opts: GateOptions,
-    packs: &[&dyn LanguagePack],
-) -> Result<GateReport, String> {
-    let mut config = load_engine_config(root)?;
-    merge_with_steps(&mut config.rust_deep_checks, &opts.with_steps)?;
-    let check_opts = CheckOptions {
-        scope: ScanScope::FullRepo,
-        lang_filter: opts.lang_filter,
-        today_ymd: opts.today_ymd,
-        ..CheckOptions::default_now()
-    };
-    let check = run_check(root, &check_opts, packs)?;
-    let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
-
-    let mut steps = Vec::new();
-    let static_skipped = opts.skip_steps.iter().any(|s| s == "static_audit");
-    if !static_skipped {
-        let status = if check.summary.errors > 0 {
-            Status::Fail
-        } else {
-            Status::Pass
-        };
-        steps.push(StepResult {
-            name: "static_audit".to_string(),
-            layer: Layer::StaticD0,
-            status,
-            duration_ms: check.summary.duration_ms,
-            summary: format!(
-                "{} error(s), {} warning(s) across {} files (score {}/100)",
-                check.summary.errors,
-                check.summary.warnings,
-                check.summary.files_scanned,
-                check.summary.score
-            ),
-            details: Vec::new(),
-            test_counts: None,
-        });
-    }
-
-    let mut failed_already = steps.iter().any(|s| s.status == Status::Fail);
-    if opts.phase != Phase::PreCommit
-        && !(opts.fail_fast == FailFastMode::StopOnFailure && failed_already)
-    {
-        let gate_ctx = GateContext {
-            root,
-            phase: opts.phase,
-            skip_steps: &opts.skip_steps,
-            fail_fast: opts.fail_fast,
-            config: &config,
-        };
-        if opts.fail_fast == FailFastMode::RunAll && enabled_packs.len() > 1 {
-            let batches: Vec<Vec<StepResult>> = std::thread::scope(|scope| {
-                let handles: Vec<_> = enabled_packs
-                    .iter()
-                    .map(|pack| scope.spawn(|| pack.run_build_steps(&gate_ctx)))
-                    .collect();
-                handles.into_iter().filter_map(|h| h.join().ok()).collect()
-            });
-            for pack_steps in batches {
-                if pack_steps.iter().any(|s| s.status == Status::Fail) {
-                    failed_already = true;
-                }
-                steps.extend(pack_steps);
-            }
-        } else {
-            for pack in &enabled_packs {
-                if opts.fail_fast == FailFastMode::StopOnFailure && failed_already {
-                    break;
-                }
-                let pack_steps = pack.run_build_steps(&gate_ctx);
-                if pack_steps.iter().any(|s| s.status == Status::Fail) {
-                    failed_already = true;
-                }
-                steps.extend(pack_steps);
-            }
-        }
-        if !(opts.fail_fast == FailFastMode::StopOnFailure && failed_already)
-            && run_companion_gate_steps(
-                root,
-                opts.phase,
-                &opts.skip_steps,
-                opts.fail_fast,
-                &config,
-                &mut steps,
-            )
-        {
-            failed_already = true;
-        }
-        if opts.phase == Phase::PrePr
-            && !(opts.fail_fast == FailFastMode::StopOnFailure && failed_already)
-            && !opts.skip_steps.iter().any(|s| s == "gha_zizmor")
-            && repo_has_gha_workflows(root)
-        {
-            steps.push(run_gha_zizmor_step(root));
-        }
-    }
-
-    let (git_head, dirty_flag) = git_head_and_dirty(root);
-    let git_dirty = if dirty_flag {
-        GitDirtyState::Dirty
-    } else {
-        GitDirtyState::Clean
-    };
-
-    let mut toolchain_versions = BTreeMap::new();
-    let mut lockfile_hashes = BTreeMap::new();
-    let prov_batches: Vec<(BTreeMap<String, String>, BTreeMap<String, String>)> =
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = enabled_packs
-                .iter()
-                .map(|pack| scope.spawn(|| pack.collect_provenance(root)))
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect()
-        });
-    for (tools, locks) in prov_batches {
-        toolchain_versions.extend(tools);
-        lockfile_hashes.extend(locks);
-    }
-
-    let receipt = build_receipt(ReceiptInput {
-        generated_at: opts.generated_at,
-        git_head,
-        git_dirty,
-        toolchain_versions,
-        lockfile_hashes,
-        steps: steps.clone(),
-        skipped_steps: opts.skip_steps,
-        assumptions: check.assumptions.clone(),
-        audit: check.summary.clone(),
-    });
-
-    if let Some(ref rel_or_abs) = opts.receipt_path {
-        let target = root.join(rel_or_abs);
-        let json = receipt_to_json(&receipt)?;
-        atomic_write(&target, json.as_bytes()).map_err(|err| {
-            format!(
-                "Verification finished, but writing receipt to '{}' failed: {err}.",
-                target.display()
-            )
-        })?;
-    }
-
-    if !env_flag("NO_CACHE") && root.join(".git").exists() {
-        persist_gate_receipt(root, &receipt);
-    }
-
-    Ok(GateReport {
-        check,
-        steps,
-        receipt,
-    })
-}
-
 /// Runs environment and toolchain diagnostic probes concurrently via `std::thread::scope`.
 #[must_use]
 pub fn run_doctor(root: &Path, packs: &[&dyn LanguagePack]) -> Vec<DoctorCheck> {
@@ -498,6 +366,7 @@ pub fn run_doctor(root: &Path, packs: &[&dyn LanguagePack]) -> Vec<DoctorCheck> 
     let enabled = select_packs(root, &config, None, packs);
     let mut all_checks = Vec::new();
     std::thread::scope(|scope| {
+        let h_comp = scope.spawn(|| crate::doctor_companions::probe_companions(root));
         let handles: Vec<_> = enabled
             .iter()
             .map(|pack| scope.spawn(move || pack.doctor_probes(root)))
@@ -507,8 +376,10 @@ pub fn run_doctor(root: &Path, packs: &[&dyn LanguagePack]) -> Vec<DoctorCheck> 
                 all_checks.extend(list);
             }
         }
+        if let Ok(comp) = h_comp.join() {
+            all_checks.extend(comp);
+        }
     });
-    all_checks.extend(crate::doctor_companions::probe_companions(root));
     crate::doctor_companions::dedup_doctor_checks(&mut all_checks);
     all_checks
 }
@@ -560,14 +431,41 @@ pub fn run_init(
     Ok(actions)
 }
 
-fn load_engine_config(root: &Path) -> Result<RepoConfig, String> {
+fn merge_pack_scan_results(
+    pack_scans: Vec<(PackScan, CacheStats)>,
+    disabled: &BTreeSet<&str>,
+    cache_stats: &mut CacheStats,
+    raw_findings: &mut Vec<Finding>,
+    assumptions: &mut CodeAssumptions,
+) {
+    for (scan, pack_stats) in pack_scans {
+        cache_stats.merge(pack_stats);
+        raw_findings.extend(
+            scan.findings
+                .into_iter()
+                .filter(|f| !disabled.contains(f.rule_id.as_str())),
+        );
+        assumptions.allow_attributes += scan.assumptions.allow_attributes;
+        assumptions.unsafe_blocks += scan.assumptions.unsafe_blocks;
+        assumptions.ffi_externs += scan.assumptions.ffi_externs;
+        assumptions.inline_asm += scan.assumptions.inline_asm;
+        for (cap, count) in scan.assumptions.capabilities {
+            if count > 0 {
+                let entry = assumptions.capabilities.entry(cap).or_insert(0);
+                *entry = entry.saturating_add(count);
+            }
+        }
+    }
+}
+
+pub(crate) fn load_engine_config(root: &Path) -> Result<RepoConfig, String> {
     match load_repo_config(root) {
         Ok(cfg) => Ok(cfg),
         Err(err) => Err(err.to_string()),
     }
 }
 
-fn select_packs<'a>(
+pub(crate) fn select_packs<'a>(
     root: &Path,
     config: &RepoConfig,
     lang_filter: Option<Lang>,

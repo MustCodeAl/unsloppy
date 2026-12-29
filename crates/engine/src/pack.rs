@@ -188,6 +188,17 @@ pub trait LanguagePack: Send + Sync {
             .collect()
     }
 
+    /// Variant of [`Self::scan_static_subset`] receiving the `extra_cache_salt` already computed
+    /// for this scan pass so packs can reuse precomputed workspace topology without re-reading files.
+    fn scan_static_subset_with_salt(
+        &self,
+        ctx: &ScanContext<'_>,
+        target_indices: &[usize],
+        _salt: &str,
+    ) -> Vec<(String, PackScan)> {
+        self.scan_static_subset(ctx, target_indices)
+    }
+
     /// Discovers lockfile hashes and compiler toolchain versions for receipt attribution.
     fn collect_provenance(
         &self,

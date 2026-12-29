@@ -137,6 +137,7 @@ impl Unsloppy {
         let mut opts = CheckOptions::default_now();
         opts.scope = request.scope;
         opts.lang_filter = request.lang;
+        opts.tool_filter.clone_from(&request.filter.tool);
         let mut report = unsloppy_engine::runner::run_check(&self.root, &opts, ALL_PACKS)
             .map_err(UnsloppyError::Check)?;
         if !request.filter.is_empty() {

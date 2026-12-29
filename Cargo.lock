@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "tempfile",
  "thiserror",
@@ -3665,7 +3665,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-cli"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "color-eyre",
  "mcp-dock-lib-rs",
@@ -3694,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-engine"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "rayon",
  "semver",
@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-harnesses"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3721,7 +3721,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-lang-go"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "rayon",
  "tree-sitter",
@@ -3734,7 +3734,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-lang-rust"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "bumpalo",
  "proc-macro2",
@@ -3752,7 +3752,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-lang-ts"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -3770,7 +3770,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-lang-wire"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "rayon",
  "unsloppy-engine",
@@ -3780,7 +3780,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-mcp"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "rmcp",
  "serde",
@@ -3803,7 +3803,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-policy"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3813,7 +3813,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-report"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "serde_json",
  "unsloppy-schema",
@@ -3822,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-scan"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aho-corasick",
  "bumpalo",
@@ -3842,7 +3842,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-schema"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "dirs",
  "globset",
@@ -3855,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-store"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "dirs",
  "jiff",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "unsloppy-sys"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anstream",
  "anstyle",

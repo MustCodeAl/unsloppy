@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rayon::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 use unsloppy_schema::types::{Lang, RuleProbe};
@@ -88,20 +89,26 @@ pub fn run_selftest(packs: &[&dyn LanguagePack], keep: SelftestKeepMode) -> Self
     let _ = fs::remove_dir_all(&scratch);
     let _ = fs::create_dir_all(&scratch);
 
-    let mut rows = Vec::new();
-    for fixture in PLANTED_FIXTURES {
-        let pack_available =
-            fixture.lang == Lang::Agnostic || packs.iter().any(|p| p.lang() == fixture.lang);
-        if !pack_available {
-            continue;
-        }
-        rows.push(run_planted_fixture(&scratch, fixture, packs));
-    }
-    for pack in packs {
-        for probe in pack.rule_probes() {
-            rows.push(run_pack_probe(&scratch, *pack, probe, packs));
-        }
-    }
+    let active_fixtures: Vec<&PlantedFixture> = PLANTED_FIXTURES
+        .iter()
+        .filter(|fixture| {
+            fixture.lang == Lang::Agnostic || packs.iter().any(|p| p.lang() == fixture.lang)
+        })
+        .collect();
+    let pack_probes: Vec<(&dyn LanguagePack, &RuleProbe)> = packs
+        .iter()
+        .flat_map(|pack| pack.rule_probes().iter().map(move |probe| (*pack, probe)))
+        .collect();
+
+    let mut rows: Vec<SelftestRow> = active_fixtures
+        .par_iter()
+        .map(|fixture| run_planted_fixture(&scratch, fixture, packs))
+        .collect();
+    rows.par_extend(
+        pack_probes
+            .par_iter()
+            .map(|(pack, probe)| run_pack_probe(&scratch, *pack, probe, packs)),
+    );
     rows.push(run_receipt_regression_probe());
     rows.push(run_test_shrink_probe());
     rows.push(run_capability_creep_probe());

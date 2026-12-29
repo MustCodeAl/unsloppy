@@ -58,6 +58,35 @@ where
     }
 }
 
+fn is_non_control_flow_macro(mac: &Macro, last_ident: &str) -> bool {
+    if mac.path.segments.len() >= 2
+        && let Some(first) = mac.path.segments.first()
+        && (first.ident == "tracing" || first.ident == "log")
+    {
+        return true;
+    }
+    matches!(
+        last_ident,
+        "format"
+            | "format_args"
+            | "vec"
+            | "json"
+            | "println"
+            | "print"
+            | "eprintln"
+            | "eprint"
+            | "write"
+            | "writeln"
+            | "concat"
+            | "stringify"
+            | "env"
+            | "option_env"
+            | "matches"
+    ) || last_ident.starts_with("assert")
+        || last_ident.starts_with("debug_assert")
+        || last_ident.starts_with("include_")
+}
+
 /// Best-effort parse of macro arguments into structured AST nodes while preserving original spans.
 pub(crate) fn parse_macro_body(mac: &Macro) -> Option<ParsedMacroBody> {
     if is_macro_definition(mac) || mac.tokens.is_empty() {
@@ -69,6 +98,9 @@ pub(crate) fn parse_macro_body(mac: &Macro) -> Option<ParsedMacroBody> {
         .last()
         .map(|seg| seg.ident.to_string())
         .unwrap_or_default();
+    if is_non_control_flow_macro(mac, &last_ident) {
+        return None;
+    }
 
     if last_ident == "cfg_if"
         && let Ok(file) = parse_cfg_if.parse2(mac.tokens.clone())
@@ -229,17 +261,21 @@ mod tests {
     use super::*;
 
     fn first_macro(src: &str) -> Macro {
-        let file = syn::parse_file(src).unwrap();
+        let file = syn::parse_file(src).expect("valid Rust test snippet");
         let mac = match file.items.into_iter().next() {
             Some(Item::Macro(m)) => Some(m.mac),
             Some(Item::Fn(f)) => match f.block.stmts.into_iter().next() {
                 Some(Stmt::Macro(m)) => Some(m.mac),
                 Some(Stmt::Expr(Expr::Macro(m), _)) => Some(m.mac),
+                Some(Stmt::Local(local)) => match local.init.map(|init| *init.expr) {
+                    Some(Expr::Macro(m)) => Some(m.mac),
+                    _ => None,
+                },
                 _ => None,
             },
             _ => None,
         };
-        mac.unwrap()
+        mac.expect("test source should start with a macro")
     }
 
     struct DepthCheckVisitor {
@@ -346,5 +382,27 @@ mod tests {
         let within = syn::parse_file("m1!(m2!(leaf_ok()));\n").unwrap();
         visit::visit_file(&mut depth_vis, &within);
         assert_eq!(depth_vis.calls, 1);
+
+        for skipped in [
+            "fn g() { let _ = format!(\"{}\", x()); }",
+            "fn g() { let _ = vec![x(), y()]; }",
+            "fn g() { let _ = serde_json::json!({ \"a\": 1 }); }",
+            "fn g() { println!(\"{}\", x()); }",
+            "fn g() { assert_eq!(a(), b()); }",
+            "fn g() { tracing::info!(val = ?x(), \"hi\"); }",
+            "fn g() { log::warn!(\"{}\", x()); }",
+            "fn g() { let _ = writeln!(buf, \"{}\", x()); }",
+            "fn g() { let _ = concat!(\"a\", \"b\"); }",
+            "fn g() { let _ = stringify!(foo); }",
+            "fn g() { let _ = include_str!(\"README.md\"); }",
+            "fn g() { let _ = env!(\"CARGO_PKG_VERSION\"); }",
+            "fn g() { let _ = matches!(x(), Some(_)); }",
+        ] {
+            let mac = first_macro(skipped);
+            assert!(
+                parse_macro_body(&mac).is_none(),
+                "expected non-control-flow macro to be skipped: {skipped}"
+            );
+        }
     }
 }

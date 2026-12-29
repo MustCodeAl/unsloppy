@@ -10,10 +10,11 @@ use turso::transaction::TransactionBehavior;
 use turso::{Builder, Connection, Database, Row, Value};
 use unsloppy_schema::types::{AuditSummary, Finding, Status, VerificationReceipt};
 
+use crate::pool::{get_pooled_db, insert_pooled_db};
 use crate::schema::{
-    MAX_RETAINED_RUNS, col_flag, col_i64, col_optional_text, col_text, col_u32, col_u64, col_usize,
-    now_utc_iso8601, opt_text_value, parse_lang, parse_layer, parse_severity, prepare_schema,
-    u64_to_i64, usize_to_i64,
+    JournalWalMode, MAX_RETAINED_RUNS, apply_connection_pragmas, col_flag, col_i64,
+    col_optional_text, col_text, col_u32, col_u64, col_usize, now_utc_iso8601, opt_text_value,
+    parse_lang, parse_layer, parse_severity, prepare_schema, u64_to_i64, usize_to_i64,
 };
 use crate::{StoreError, repo_db_path};
 
@@ -69,7 +70,12 @@ impl UnsloppyStore {
     /// UTF-8, the database cannot be opened, or the existing schema does not match.
     pub async fn open_for_repo(root: &Path) -> Result<Self, StoreError> {
         let path = repo_db_path(root);
-        Self::open_file(&path).await
+        if let Some(db) = get_pooled_db(&path).await {
+            return Ok(Self { db });
+        }
+        let store = Self::open_file(&path).await?;
+        insert_pooled_db(path, store.db.clone()).await;
+        Ok(store)
     }
 
     /// Opens (creating if absent) a Turso store database at `path`.
@@ -85,7 +91,7 @@ impl UnsloppyStore {
             path: path.to_path_buf(),
         })?;
         let db = Builder::new_local(path_str).build().await?;
-        Self::init(db).await
+        Self::init(db, JournalWalMode::Enable).await
     }
 
     /// Opens an ephemeral in-memory Turso store discarded when all handles are dropped.
@@ -94,19 +100,26 @@ impl UnsloppyStore {
     /// Returns [`StoreError`] if Turso fails to initialize the in-memory database or schema.
     pub async fn open_memory() -> Result<Self, StoreError> {
         let db = Builder::new_local(":memory:").build().await?;
-        Self::init(db).await
+        Self::init(db, JournalWalMode::Skip).await
     }
 
-    async fn init(db: Database) -> Result<Self, StoreError> {
+    async fn init(db: Database, wal_mode: JournalWalMode) -> Result<Self, StoreError> {
         let store = Self { db };
         let conn = store.connect()?;
         prepare_schema(&conn).await?;
+        apply_connection_pragmas(&conn, wal_mode).await?;
         Ok(store)
     }
 
     pub(crate) fn connect(&self) -> Result<Connection, StoreError> {
         let conn = self.db.connect()?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
+        Ok(conn)
+    }
+
+    pub(crate) async fn connect_configured(&self) -> Result<Connection, StoreError> {
+        let conn = self.connect()?;
+        apply_connection_pragmas(&conn, JournalWalMode::Skip).await?;
         Ok(conn)
     }
 
@@ -131,7 +144,7 @@ impl UnsloppyStore {
         };
         let tainted = i64::from(summary.waived_count > 0 || summary.stale_waivers > 0);
 
-        let mut conn = self.connect()?;
+        let mut conn = self.connect_configured().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -202,7 +215,7 @@ impl UnsloppyStore {
             receipt.generated_at.clone()
         };
 
-        let mut conn = self.connect()?;
+        let mut conn = self.connect_configured().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -371,7 +384,7 @@ impl UnsloppyStore {
     ) -> Result<(), StoreError> {
         let findings_json = serde_json::to_string(findings)?;
         let updated_at = now_utc_iso8601();
-        let conn = self.connect()?;
+        let conn = self.connect_configured().await?;
         conn.execute(
             "INSERT INTO companion_cache (tool, fingerprint, findings_json, updated_at)
              VALUES (?1, ?2, ?3, ?4)

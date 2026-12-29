@@ -371,6 +371,7 @@ fn handle_check(
     let mut opts = CheckOptions::default_now();
     opts.scope = scope;
     opts.lang_filter = lang;
+    opts.tool_filter.clone_from(&filter.tool);
     match run_check(root, &opts, packs) {
         Ok(mut rep) => {
             if !filter.is_empty() {

@@ -187,6 +187,7 @@ pub(crate) fn run_check_tool(
     } else {
         CompanionMode::Full
     };
+    opts.tool_filter.clone_from(&filter.tool);
 
     match run_check(root, &opts, packs) {
         Ok(mut rep) => {

@@ -16,10 +16,15 @@ pub mod timings;
 
 pub use scan::{manifest as scan_manifest, source as scan_source};
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+
+thread_local! {
+    static LAST_CFG_TEST_CACHE: RefCell<Option<(String, BTreeSet<String>)>> = const { RefCell::new(None) };
+}
 
 use unsloppy_engine::native_cache::{ToolProbeSpec, probe_tools_for_provenance};
 use unsloppy_engine::pack::{
@@ -66,11 +71,11 @@ impl LanguagePack for RustPack {
     }
 
     fn extra_cache_salt(&self, ctx: &ScanContext<'_>) -> String {
-        let mut buf = String::with_capacity(ctx.files.len().saturating_mul(24));
+        let mut buf = String::with_capacity(ctx.files.len().saturating_mul(16));
         let mut rust_files: Vec<&ScannedFile> = Vec::new();
         for file in ctx.files {
-            let _ = writeln!(buf, "p={}", file.rel_path);
             if file.lang == Lang::Rust {
+                let _ = writeln!(buf, "p={}", file.rel_path);
                 if file.is_manifest {
                     let (is_tauri, has_lib) =
                         file.abs_path.parent().map_or((false, false), |dir| {
@@ -85,10 +90,16 @@ impl LanguagePack for RustPack {
                 }
             }
         }
-        for cfg_test_path in scan::test_mods::collect_cfg_test_module_paths(&rust_files) {
+        let cfg_test_paths =
+            scan::test_mods::collect_cfg_test_module_paths_cached(ctx.root, &rust_files);
+        for cfg_test_path in &cfg_test_paths {
             let _ = writeln!(buf, "t={cfg_test_path}");
         }
-        fnv1a_64_hex(buf.as_bytes())
+        let salt = fnv1a_64_hex(buf.as_bytes());
+        LAST_CFG_TEST_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some((salt.clone(), cfg_test_paths));
+        });
+        salt
     }
 
     fn scan_static_subset(
@@ -96,8 +107,41 @@ impl LanguagePack for RustPack {
         ctx: &ScanContext<'_>,
         target_indices: &[usize],
     ) -> Vec<(String, PackScan)> {
-        let mut results =
-            scan::source::scan_rust_sources_subset(ctx.root, ctx.files, target_indices);
+        self.scan_static_subset_with_salt(ctx, target_indices, "")
+    }
+
+    fn scan_static_subset_with_salt(
+        &self,
+        ctx: &ScanContext<'_>,
+        target_indices: &[usize],
+        salt: &str,
+    ) -> Vec<(String, PackScan)> {
+        let reused_cfg_test = if salt.is_empty() {
+            None
+        } else {
+            LAST_CFG_TEST_CACHE.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if slot.as_ref().is_some_and(|(key, _)| key == salt) {
+                    slot.take().map(|(_, paths)| paths)
+                } else {
+                    None
+                }
+            })
+        };
+        let cfg_test_paths = reused_cfg_test.unwrap_or_else(|| {
+            let rust_files: Vec<&ScannedFile> = ctx
+                .files
+                .iter()
+                .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
+                .collect();
+            scan::test_mods::collect_cfg_test_module_paths_cached(ctx.root, &rust_files)
+        });
+        let mut results = scan::source::scan_rust_sources_subset_with_cfg_test_paths(
+            ctx.root,
+            ctx.files,
+            target_indices,
+            &cfg_test_paths,
+        );
         for &idx in target_indices {
             let Some(file) = ctx.files.get(idx) else {
                 continue;
