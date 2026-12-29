@@ -5,7 +5,7 @@ use unsloppy_policy::reason::validate_reason;
 use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::types::Finding;
 
-use super::checks::{collect_fn_signature, has_box_dyn_error_pub_api, has_raw_bool_param};
+use super::checks::has_box_dyn_error_pub_api;
 use crate::rules_catalog::make_finding;
 use crate::strip::{StrippedLine, has_word};
 
@@ -26,50 +26,16 @@ pub(crate) fn has_deny_warnings_attr(code: &str) -> bool {
     has_word(code, "warnings")
 }
 
-/// Returns true when a function parameter takes `&String`, `&Vec<T>`, or `&Box<T>` (excluding `&mut`).
+/// Returns true when production code intentionally leaks heap memory via `Box::leak` / `Vec::leak` / `String::leak` (ANSSI `MEM-LEAK`).
 #[must_use]
-pub(crate) fn has_borrowed_owned_param(lines: &[StrippedLine], start: usize) -> bool {
-    let Some(sig) = collect_fn_signature(lines, start) else {
-        return false;
-    };
-    let Some(params) = extract_fn_param_slice(&sig) else {
-        return false;
-    };
-    let mut rest = params;
-    while let Some(pos) = rest.find('&') {
-        let after_amp = rest[pos + 1..].trim_start();
-        let after_lt = skip_optional_lifetime(after_amp);
-        if after_lt.starts_with("mut")
-            && after_lt
-                .as_bytes()
-                .get(3)
-                .is_some_and(|b| !b.is_ascii_alphanumeric() && *b != b'_')
-        {
-            rest = after_lt;
-            continue;
-        }
-        if starts_with_ident(after_lt, "String")
-            || starts_with_generic_type(after_lt, "Vec")
-            || starts_with_generic_type(after_lt, "Box")
-        {
-            return true;
-        }
-        rest = after_lt;
-    }
-    false
+pub(crate) fn has_mem_leak(code: &str) -> bool {
+    code.contains("Box::leak(") || code.contains("Vec::leak(") || code.contains("String::leak(")
 }
 
-/// Returns true for non-prelude wildcard imports (`use foo::*;`) in production code.
+/// Returns true when production code invokes deprecated `mem::uninitialized()` (ANSSI `MEM-UNINIT`).
 #[must_use]
-pub(crate) fn is_non_prelude_glob_import(code: &str) -> bool {
-    let trimmed = code.trim();
-    if !trimmed.starts_with("use ") {
-        return false;
-    }
-    if !(trimmed.contains("::*;") || trimmed.contains("::*,") || trimmed.contains("::* ")) {
-        return false;
-    }
-    !(trimmed.contains("self::*") || trimmed.contains("super::*") || trimmed.contains("prelude::*"))
+pub(crate) fn has_mem_uninitialized(code: &str) -> bool {
+    code.contains("mem::uninitialized(")
 }
 
 /// Returns true when a poisoned lock is silently unwrapped via `.into_inner()`.
@@ -147,50 +113,6 @@ pub(crate) fn has_unjustified_ignore_test(raw_line: &str, stripped_code: &str) -
         return true;
     };
     validate_reason(&reason).is_err()
-}
-
-fn extract_fn_param_slice(sig: &str) -> Option<&str> {
-    let open = sig.find('(')?;
-    let mut depth = 0usize;
-    for (idx, ch) in sig[open..].char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(&sig[open + 1..open + idx]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn skip_optional_lifetime(s: &str) -> &str {
-    let Some(rest) = s.strip_prefix('\'') else {
-        return s;
-    };
-    let len = rest
-        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-        .unwrap_or(rest.len());
-    rest[len..].trim_start()
-}
-
-fn starts_with_ident(s: &str, ident: &str) -> bool {
-    let Some(rest) = s.strip_prefix(ident) else {
-        return false;
-    };
-    rest.chars()
-        .next()
-        .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
-}
-
-fn starts_with_generic_type(s: &str, ident: &str) -> bool {
-    let Some(rest) = s.strip_prefix(ident) else {
-        return false;
-    };
-    rest.trim_start().starts_with('<')
 }
 
 fn extract_quoted_ignore_reason(raw: &str) -> Option<String> {
@@ -282,17 +204,6 @@ pub(crate) fn collect_lexical_signature_findings(
         }
         let line_no = idx + 1;
         let raw_line = raw_lines.get(idx).copied().unwrap_or("").trim();
-        if has_borrowed_owned_param(stripped, idx) {
-            findings.push(make_finding(
-                "RUST_BORROWED_OWNED_PARAM",
-                file,
-                line_no,
-                raw_line,
-            ));
-        }
-        if has_raw_bool_param(stripped, idx) {
-            findings.push(make_finding("RUST_RAW_BOOL_PARAM", file, line_no, raw_line));
-        }
         if has_box_dyn_error_pub_api(stripped, idx) {
             findings.push(make_finding(
                 "RUST_BOX_DYN_ERROR_API",

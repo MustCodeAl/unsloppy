@@ -3,21 +3,24 @@ title: "Changelog"
 description: "Dated release notes for unsloppy across architecture, static rules, Turso storage, MCP server, and CLI releases."
 keywords:
   - unsloppy changelog
+  - v0.10.0
   - v0.9.0
   - release notes
 ---
 
 <Panel>
   <GitHub.Repo repo="MustCodeAl/unsloppy" variant="flat" />
-  <Card title="Upgrade to v0.9.0" icon="arrows-rotate" href="/install-and-lifecycle">
-    Run `unsloppy upgrade` or `mise use -g github:MustCodeAl/unsloppy@v0.9.0`.
+  <Card title="Upgrade to v0.10.0" icon="arrows-rotate" href="/install-and-lifecycle">
+    Run `unsloppy upgrade` or `mise use -g github:MustCodeAl/unsloppy@v0.10.0`.
   </Card>
 </Panel>
 
-<Update label="2026-12-27" description="Unreleased" tags={["MCP", "usage-mcp-bridge", "mcp-dock-lib-rs"]}>
-  ### `mcp-dock-lib-rs` `v0.5.0` & `usage-mcp-bridge` Completions
-  - Upgraded `mcp-dock-lib-rs` to `v0.5.0` and migrated `crates/cli/src/cmd_mcp.rs` to `InstallPlan`, `DockAction`, `execute`, `ServerEntry`, and `StdioSpec`.
-  - Added `usage-mcp-bridge = "0.1"` export targets to `unsloppy completions` (`mcp-schema`, `mcp-rmcp`, and `mcp-rust-sdk`) with typed `CompletionRenderError` handling and automated CLI artifact tests.
+<Update label="2026-12-28" description="v0.10.0" tags={["v0.10.0", "BeautifulRust", "Turso", "MCP", "ANSSI"]}>
+  ### BeautifulRust Clippy Delegation, ANSSI Secure Rust & Turso v2 Cache
+  - Delegated 16 Clippy-covered `RUST_*` rules to drop-in `[lints.rust]`/`[lints.clippy]` + `clippy.toml` while adding `RUST_MISSING_CLIPPY_LINTS`, `RUST_MEM_LEAK` (ANSSI `MEM-LEAK`), and `RUST_UNINIT_MEMORY` (ANSSI `MEM-UNINIT`), bringing native D0 rules to `122` (`53` `RUST_*`, `125/125` selftest).
+  - Migrated the embedded Turso SQL store to schema v2 with per-file `file_scan_cache` and binary-fingerprinted `tool_probe_cache`.
+  - Added the 16th MCP tool `unsloppy_history` plus `files`, `hunks_only`, `fast`, and lean default `structuredContent` (opt-in `include_details`) on `unsloppy_check`.
+  - Upgraded batch-script generators (Python, Bun/Node, Shell, Prompt), upgraded `mcp-dock-lib-rs` to `v0.5.0` with `usage-mcp-bridge` completions, and enabled `mold` linking in Linux CI.
 </Update>
 
 <Update label="2026-12-26" description="v0.9.0" tags={["v0.9.0", "Architecture", "Turso", "BeautifulRust", "MCP"]}>

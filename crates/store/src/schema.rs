@@ -15,7 +15,7 @@ use crate::StoreError;
 pub const SCHEMA_KIND: &str = "unsloppy-store";
 
 /// Current schema version stamped in `meta(key = 'version')`.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// Maximum number of recent verification runs retained per repository store.
 pub const MAX_RETAINED_RUNS: usize = 50;
@@ -64,6 +64,23 @@ CREATE TABLE IF NOT EXISTS companion_cache (
 );
 ";
 
+const V2_CACHE_TABLES_DDL: &str = "
+CREATE TABLE IF NOT EXISTS file_scan_cache (
+    bucket TEXT NOT NULL,
+    rel_path TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (bucket, rel_path)
+);
+CREATE TABLE IF NOT EXISTS tool_probe_cache (
+    tool TEXT PRIMARY KEY,
+    binary_fingerprint TEXT NOT NULL,
+    version_text TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+";
+
 /// Returns the per-repository Turso database file path outside the repository working tree.
 ///
 /// Resolves base directory via `$XDG_CACHE_HOME`, falling back to `dirs::cache_dir()`,
@@ -90,7 +107,7 @@ pub fn repo_db_path(root: &Path) -> PathBuf {
         .join(format!("{repo_key}.db"))
 }
 
-/// Initializes a new store database or validates an existing store's `kind` and `version`.
+/// Initializes a new store database or validates/migrates an existing store's `kind` and `version`.
 pub(crate) async fn prepare_schema(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(META_TABLE_DDL).await?;
     match (
@@ -99,6 +116,7 @@ pub(crate) async fn prepare_schema(conn: &Connection) -> Result<(), StoreError> 
     ) {
         (None, None) => {
             conn.execute_batch(SCHEMA_DDL).await?;
+            conn.execute_batch(V2_CACHE_TABLES_DDL).await?;
             conn.execute(
                 "INSERT OR IGNORE INTO meta (key, value) VALUES ('kind', ?1)",
                 [SCHEMA_KIND],
@@ -111,11 +129,35 @@ pub(crate) async fn prepare_schema(conn: &Connection) -> Result<(), StoreError> 
             .await?;
             verify_meta(conn).await
         }
-        (Some(found), Some(stored)) => validate_meta_values(&found, &stored),
+        (Some(found), Some(stored)) => {
+            let version = validate_meta_values(&found, &stored)?;
+            if version < SCHEMA_VERSION {
+                migrate_schema(conn, version).await?;
+                verify_meta(conn).await?;
+            }
+            Ok(())
+        }
         _ => Err(StoreError::SchemaMismatch {
             details: "store metadata table is incomplete (missing kind or version)".to_owned(),
         }),
     }
+}
+
+async fn migrate_schema(conn: &Connection, from_version: i64) -> Result<(), StoreError> {
+    if from_version == 1 {
+        conn.execute_batch(V2_CACHE_TABLES_DDL).await?;
+        conn.execute(
+            "UPDATE meta SET value = ?1 WHERE key = 'version'",
+            [SCHEMA_VERSION.to_string()],
+        )
+        .await?;
+        return Ok(());
+    }
+    Err(StoreError::SchemaMismatch {
+        details: format!(
+            "unsupported store schema migration from version {from_version} to {SCHEMA_VERSION}"
+        ),
+    })
 }
 
 async fn verify_meta(conn: &Connection) -> Result<(), StoreError> {
@@ -123,14 +165,17 @@ async fn verify_meta(conn: &Connection) -> Result<(), StoreError> {
         meta_value(conn, "kind").await?,
         meta_value(conn, "version").await?,
     ) {
-        (Some(found), Some(stored)) => validate_meta_values(&found, &stored),
+        (Some(found), Some(stored)) => {
+            let _version = validate_meta_values(&found, &stored)?;
+            Ok(())
+        }
         _ => Err(StoreError::SchemaMismatch {
             details: "store metadata could not be verified after initialization".to_owned(),
         }),
     }
 }
 
-fn validate_meta_values(found: &str, stored: &str) -> Result<(), StoreError> {
+fn validate_meta_values(found: &str, stored: &str) -> Result<i64, StoreError> {
     if found != SCHEMA_KIND {
         return Err(StoreError::SchemaMismatch {
             details: format!("database kind is '{found}', expected '{SCHEMA_KIND}'"),
@@ -142,6 +187,11 @@ fn validate_meta_values(found: &str, stored: &str) -> Result<(), StoreError> {
             stored: stored.to_owned(),
             source,
         })?;
+    if version < 1 {
+        return Err(StoreError::SchemaMismatch {
+            details: format!("database schema version {version} is invalid"),
+        });
+    }
     if version > SCHEMA_VERSION {
         return Err(StoreError::SchemaMismatch {
             details: format!(
@@ -149,7 +199,7 @@ fn validate_meta_values(found: &str, stored: &str) -> Result<(), StoreError> {
             ),
         });
     }
-    Ok(())
+    Ok(version)
 }
 
 async fn meta_value(conn: &Connection, key: &str) -> Result<Option<String>, StoreError> {

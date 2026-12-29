@@ -1,10 +1,9 @@
-//! AST-backed signature rules (`RUST_BORROWED_OWNED_PARAM`, `RUST_RAW_BOOL_PARAM`,
-//! `RUST_BOX_DYN_ERROR_API`) with transparent lexical fallback when parsing fails.
+//! AST-backed signature rule (`RUST_BOX_DYN_ERROR_API`) with transparent lexical fallback when parsing fails.
 
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
-    File, FnArg, GenericArgument, ImplItemFn, ItemFn, ItemImpl, ItemMacro, ItemTrait, Macro,
+    File, GenericArgument, ImplItemFn, ItemFn, ItemImpl, ItemMacro, ItemTrait, Macro,
     PathArguments, ReturnType, Signature, TraitItemFn, Type, TypeParamBound,
 };
 use unsloppy_scan::walker::ScannedFile;
@@ -67,22 +66,6 @@ impl SignatureVisitor<'_> {
             .unwrap_or("")
             .trim();
 
-        if self.impl_kind != ImplKind::TraitImpl && sig_has_borrowed_owned_param(sig) {
-            self.findings.push(make_finding(
-                "RUST_BORROWED_OWNED_PARAM",
-                self.file,
-                line_no,
-                raw_line,
-            ));
-        }
-        if self.impl_kind != ImplKind::TraitImpl && sig_has_raw_bool_param(sig) {
-            self.findings.push(make_finding(
-                "RUST_RAW_BOOL_PARAM",
-                self.file,
-                line_no,
-                raw_line,
-            ));
-        }
         if api_vis == ApiVisibility::Public && sig_returns_box_dyn_error(sig) {
             self.findings.push(make_finding(
                 "RUST_BOX_DYN_ERROR_API",
@@ -147,82 +130,6 @@ fn unwrap_type_wrappers(mut ty: &Type) -> &Type {
             Type::Paren(p) => ty = &p.elem,
             _ => return ty,
         }
-    }
-}
-
-fn sig_has_borrowed_owned_param(sig: &Signature) -> bool {
-    sig.inputs.iter().any(|arg| match arg {
-        FnArg::Typed(pt) => is_borrowed_owned_type(&pt.ty),
-        FnArg::Receiver(_) => false,
-    })
-}
-
-fn is_borrowed_owned_type(ty: &Type) -> bool {
-    let Type::Reference(r) = unwrap_type_wrappers(ty) else {
-        return false;
-    };
-    if r.mutability.is_some() {
-        return false;
-    }
-    let Type::Path(tp) = unwrap_type_wrappers(&r.elem) else {
-        return false;
-    };
-    let Some(last) = tp.path.segments.last() else {
-        return false;
-    };
-    if last.ident == "String" && matches!(last.arguments, PathArguments::None) {
-        return true;
-    }
-    (last.ident == "Vec" || last.ident == "Box")
-        && matches!(last.arguments, PathArguments::AngleBracketed(_))
-}
-
-fn sig_has_raw_bool_param(sig: &Signature) -> bool {
-    let mut has_receiver = false;
-    let mut typed_count = 0usize;
-    let mut bool_count = 0usize;
-    for arg in &sig.inputs {
-        match arg {
-            FnArg::Receiver(_) => has_receiver = true,
-            FnArg::Typed(pt) => {
-                typed_count += 1;
-                if matches!(
-                    unwrap_type_wrappers(&pt.ty),
-                    Type::Path(tp) if tp.qself.is_none() && tp.path.is_ident("bool")
-                ) {
-                    bool_count += 1;
-                }
-            }
-        }
-    }
-    if bool_count == 0 {
-        return false;
-    }
-    if bool_count >= 2 || typed_count >= 2 {
-        return true;
-    }
-    // Single bool parameter: allow idiomatic fluent builder toggles (`opts.headless(true) -> Self`)
-    // and explicit boolean assertion helpers (`assert_true(val)` / `assert_false(val)`).
-    let name = sig.ident.to_string();
-    if matches!(name.as_str(), "assert_true" | "assert_false") {
-        return false;
-    }
-    if has_receiver && sig_returns_self(&sig.output) {
-        return false;
-    }
-    true
-}
-
-fn sig_returns_self(output: &ReturnType) -> bool {
-    let ReturnType::Type(_, ty) = output else {
-        return false;
-    };
-    match unwrap_type_wrappers(ty) {
-        Type::Path(tp) => tp.qself.is_none() && tp.path.is_ident("Self"),
-        Type::Reference(r) => {
-            matches!(unwrap_type_wrappers(&r.elem), Type::Path(tp) if tp.qself.is_none() && tp.path.is_ident("Self"))
-        }
-        _ => false,
     }
 }
 
@@ -341,14 +248,7 @@ mod tests {
             .iter()
             .map(|f| (f.rule_id.as_str(), f.line))
             .collect();
-        assert_eq!(
-            ids_and_lines,
-            vec![
-                ("RUST_BORROWED_OWNED_PARAM", 1),
-                ("RUST_RAW_BOOL_PARAM", 1),
-                ("RUST_BOX_DYN_ERROR_API", 1),
-            ]
-        );
+        assert_eq!(ids_and_lines, vec![("RUST_BOX_DYN_ERROR_API", 1)]);
     }
 
     #[test]
@@ -376,42 +276,11 @@ impl From<&String> for () { fn from(_: &String) -> Self {} }
         assert_eq!(
             summary,
             vec![
-                ("RUST_BORROWED_OWNED_PARAM", 1),
-                ("RUST_BORROWED_OWNED_PARAM", 2),
-                ("RUST_RAW_BOOL_PARAM", 3),
                 ("RUST_BOX_DYN_ERROR_API", 5),
                 ("RUST_BOX_DYN_ERROR_API", 6),
                 ("RUST_BOX_DYN_ERROR_API", 7),
                 ("RUST_BOX_DYN_ERROR_API", 8),
-                ("RUST_RAW_BOOL_PARAM", 9),
                 ("RUST_BOX_DYN_ERROR_API", 9),
-            ]
-        );
-    }
-
-    #[test]
-    fn raw_bool_exempts_fluent_builder_toggles_and_assert_helpers_but_catches_multi_param_flags() {
-        let src = "\
-pub struct Opts;
-impl Opts {
-    pub fn headless(mut self, on: bool) -> Self { let _ = on; self }
-    pub fn set_pair(mut self, a: bool, b: bool) -> Self { let _ = (a, b); self }
-    pub fn assert_true(&self, value: bool) { let _ = value; }
-    pub fn render(&self, path: &str, color: bool) { let _ = (path, color); }
-}
-pub fn save(force: bool) { let _ = force; }
-";
-        let findings = test_file(src);
-        let summary: Vec<(&str, usize)> = findings
-            .iter()
-            .map(|f| (f.rule_id.as_str(), f.line))
-            .collect();
-        assert_eq!(
-            summary,
-            vec![
-                ("RUST_RAW_BOOL_PARAM", 4),
-                ("RUST_RAW_BOOL_PARAM", 6),
-                ("RUST_RAW_BOOL_PARAM", 8),
             ]
         );
     }
@@ -421,29 +290,26 @@ pub fn save(force: bool) { let _ = force; }
         let src = "\
 cfg_if::cfg_if! {
     if #[cfg(unix)] {
-        pub fn unix_api(s: &String, b: bool) {}
+        pub fn unix_api() -> Result<(), Box<dyn std::error::Error>> { Ok(()) }
     } else if #[cfg(test)] {
-        pub fn test_only_api(s: &String, b: bool) {}
+        pub fn test_only_api() -> Result<(), Box<dyn std::error::Error>> { Ok(()) }
     } else {
         pub fn clean_fallback(s: &str) {}
     }
 }
-macro_rules! ignore_def { () => { pub fn mac_api(s: &String) {} } }
+macro_rules! ignore_def { () => { pub fn mac_api() -> Result<(), Box<dyn std::error::Error>> { Ok(()) } } }
 ";
         let findings = test_file(src);
         let summary: Vec<(&str, usize)> = findings
             .iter()
             .map(|f| (f.rule_id.as_str(), f.line))
             .collect();
-        assert_eq!(
-            summary,
-            vec![("RUST_BORROWED_OWNED_PARAM", 3), ("RUST_RAW_BOOL_PARAM", 3),]
-        );
+        assert_eq!(summary, vec![("RUST_BOX_DYN_ERROR_API", 3)]);
 
-        let siblings = "m1!(fn a() {});\nm2!(fn b() {});\nm3!(fn c() {});\nm4!(fn d() {});\ncfg_if::cfg_if! { if #[cfg(unix)] { pub fn fifth(b: bool) {} } }\n";
+        let siblings = "m1!(fn a() {});\nm2!(fn b() {});\nm3!(fn c() {});\nm4!(fn d() {});\ncfg_if::cfg_if! { if #[cfg(unix)] { pub fn fifth() -> Result<(), Box<dyn std::error::Error>> { Ok(()) } } }\n";
         let sib_hits = test_file(siblings);
         assert_eq!(sib_hits.len(), 1);
-        assert_eq!(sib_hits[0].rule_id, "RUST_RAW_BOOL_PARAM");
+        assert_eq!(sib_hits[0].rule_id, "RUST_BOX_DYN_ERROR_API");
         assert_eq!(sib_hits[0].line, 5);
     }
 }

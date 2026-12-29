@@ -2,14 +2,20 @@
 
 All notable changes to `unsloppy` are documented in this file.
 
-## [Unreleased]
+## [0.10.0] - 2026-12-28
 
 ### Added
 
 - **MCP tool schema & server codegen via `usage-mcp-bridge = "0.1"` (`unsloppy completions mcp-schema|mcp-rmcp|mcp-rust-sdk`)**: Wired `usage-mcp-bridge` into `crates/cli/src/args/` with typed `CompletionRenderError`, bin-prefixed tool descriptors, and `rmcp` / `rust-mcp-sdk` module generation.
+- **Manifest Clippy-lint guard & ANSSI Secure Rust memory rules (`crates/lang-rust/`)**: Added `RUST_MISSING_CLIPPY_LINTS` (verifies root `Cargo.toml` configures `[lints.clippy]` / `[workspace.lints.clippy]`), `RUST_MEM_LEAK` (ANSSI `MEM-LEAK` for `Box::leak`/`Vec::leak`/`String::leak`), and `RUST_UNINIT_MEMORY` (ANSSI `MEM-UNINIT` for `mem::uninitialized()`), plus starter `clippy.toml` (`max-fn-params-bools = 0`) scaffolding in `unsloppy init`, Bevy 0.20 `doctor` guidance, and ANSSI Secure Rust + Microsoft Rust Engineering Practices guidance in `crate_guides.rs` and `ai/skills/rust-review/SKILL.md`.
+- **Turso v2 incremental D0 scan cache & tool-probe cache (`crates/store/src/{schema,cache_ops,sync}.rs`, `crates/engine/src/native_cache.rs`)**: Migrated the embedded Turso store to schema v2 with `file_scan_cache` (per-file content-fingerprinted D0 scan caching across Rust, Go, TypeScript, and core rules with `CachePolicy` / `CacheStats`) and `tool_probe_cache` (binary-metadata-keyed tool version caching).
+- **Enhanced `unsloppy-mcp` server & `unsloppy_history` tool (`crates/mcp/src/{lib,params,tools,tools_extra,tools_history}.rs`, `crates/scan/src/git_hunks.rs`)**: Added the 16th advertised MCP tool `unsloppy_history` (lists recent Turso runs and optionally diffs the latest two runs for score delta, fixed findings, and newly introduced findings), added `files`, `hunks_only` (`git diff --unified=0` + untracked lines), `fast` (D0 + Turso-cached companions), and `include_details` parameters to `unsloppy_check`, and made `unsloppy_check` `structuredContent` lean by default.
 
 ### Changed
 
+- **BeautifulRust Clippy delegation (`crates/lang-rust/`)**: Delegated 16 compiler/Clippy-covered Rust rules (`RUST_DBG_OR_TODO`, `RUST_ALLOW_WITHOUT_REASON`, `RUST_PRINTLN_IN_LIB`, `RUST_RAW_BOOL_PARAM`, `RUST_ALLOW_OVER_EXPECT`, `RUST_BORROWED_OWNED_PARAM`, `RUST_GLOB_IMPORT`, `RUST_UNSAFE_FN_NO_SAFETY_DOC`, `RUST_CHECK_THEN_UNWRAP`, `RUST_LOSSY_MAP_ERR`, `RUST_PUB_REF_OWNED_PARAM`, `RUST_PUBLIC_RESULT_NO_ERRORS_DOC`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, `RUST_PUB_REF_OPTION_PARAM`) to drop-in `[lints.rust]`/`[lints.clippy]` + `clippy.toml`, streamlining `RUST_*` from 66 to 53 (122 native D0 rules total) while enforcing Clippy setup via `RUST_MISSING_CLIPPY_LINTS`.
+- **Upgraded batch-script remediation helpers (`crates/report/src/batch_script/`, `crates/report/src/batch_hints.rs`)**: Updated Python batch templates to leverage `boltons.fileutils.atomic_save`, `ruamel.yaml`, `msgspec`, `tomlkit`, `ast-grep-py`, `tree-sitter-rust`, `filelock`, `pathspec`, `unidiff`, and `rich` (with stdlib fallback); switched Node/TS templates and verify commands to `bun` / `bunx` with optional `@ast-grep/napi`, `write-file-atomic`, `diff`, `picocolors`, and `ignore`; enhanced shell templates with `rg`, `sponge`, and `lockf` acceleration; and aligned prompt toolkit hints.
+- **Faster Linux CI linking with `mold` (`.github/workflows/ci-release.yml`)**: Linux `mbx` CI jobs now install `aqua:rui314/mold@latest` via `mise`, symlink `mold` / `ld.mold` into `$HOME/.local/bin`, and pass `-C link-arg=-fuse-ld=mold` via target-specific Cargo Rustflags.
 - **Upgraded `mcp-dock-lib-rs` to `v0.5.0` (`crates/cli/src/cmd_mcp.rs`)**: Migrated `unsloppy mcp` handlers to the v0.5.0 `InstallPlan`, `DockAction`, `execute`, `ServerEntry`, and `StdioSpec` APIs (pinned to `3c4ea68` until published on crates.io).
 
 ## [0.9.0] - 2026-12-26

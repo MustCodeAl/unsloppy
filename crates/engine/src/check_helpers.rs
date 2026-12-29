@@ -1,0 +1,249 @@
+//! File selection, git diff hunk filtering, waiver/ratchet finalization, and config exception helpers for `run_check`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use unsloppy_policy::reason::validate_reason;
+use unsloppy_policy::waiver::{InlineWaiver, apply_waivers, load_project_waivers};
+use unsloppy_scan::git_hunks::{FileChangedLines, git_changed_hunks};
+use unsloppy_scan::walker::{ScannedFile, git_changed_files};
+use unsloppy_schema::types::{
+    AuditSummary, CodeAssumptions, Finding, Lang, Layer, RepoConfig, Severity, Waiver,
+};
+
+use crate::pack::{HunkFilter, ScanScope};
+use crate::step_exec::{compute_audit_score, evaluate_optional_baseline};
+
+/// Normalizes an explicit repository-relative path filter (`./` stripped, `/` separators).
+#[must_use]
+pub(crate) fn normalize_filter_path(raw: &str) -> String {
+    let normalized = raw.trim().replace('\\', "/");
+    normalized
+        .strip_prefix("./")
+        .unwrap_or(&normalized)
+        .to_owned()
+}
+
+/// Selects indices into `all` to scan according to `scope`, explicit `explicit_files`, and `hunk_filter`.
+///
+/// Keeping `all` intact allows per-file pack caches to hash consistent full-workspace topology
+/// across `--changed`, explicit `files`, and full-repository runs.
+#[must_use]
+pub(crate) fn select_check_indices(
+    root: &Path,
+    scope: ScanScope,
+    explicit_files: &[String],
+    hunk_filter: HunkFilter,
+    all: &[ScannedFile],
+) -> (Vec<usize>, Option<BTreeMap<String, FileChangedLines>>) {
+    let hunks = if hunk_filter == HunkFilter::ChangedHunksOnly {
+        git_changed_hunks(root)
+    } else {
+        None
+    };
+
+    if !explicit_files.is_empty() {
+        let wanted: BTreeSet<String> = explicit_files
+            .iter()
+            .map(|p| normalize_filter_path(p))
+            .filter(|p| !p.is_empty())
+            .collect();
+        let indices = all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| wanted.contains(&f.rel_path).then_some(i))
+            .collect();
+        return (indices, hunks);
+    }
+
+    if scope == ScanScope::ChangedOnly {
+        let Some(changed) = git_changed_files(root) else {
+            return ((0..all.len()).collect(), hunks);
+        };
+        let indices = all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| (changed.contains(&f.rel_path) || f.is_manifest).then_some(i))
+            .collect();
+        return (indices, hunks);
+    }
+
+    if let Some(ref hunk_map) = hunks {
+        let indices = all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| hunk_map.contains_key(&f.rel_path).then_some(i))
+            .collect();
+        return (indices, hunks);
+    }
+
+    ((0..all.len()).collect(), hunks)
+}
+
+/// Filters `findings` to lines touched by `hunks`, returning how many pre-existing findings were skipped.
+#[must_use]
+pub(crate) fn retain_changed_hunk_findings(
+    findings: &mut Vec<Finding>,
+    hunks: &BTreeMap<String, FileChangedLines>,
+) -> usize {
+    let before = findings.len();
+    findings.retain(|f| {
+        hunks
+            .get(&f.file)
+            .is_some_and(|changed| changed.contains_line(f.line))
+    });
+    before.saturating_sub(findings.len())
+}
+
+/// Inputs for finalizing raw check findings into waived, sorted findings and [`AuditSummary`].
+pub(crate) struct FinalizeInput<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) config: &'a RepoConfig,
+    pub(crate) inline_waivers: &'a [InlineWaiver],
+    pub(crate) existing_files: &'a BTreeSet<String>,
+    pub(crate) today_ymd: &'a str,
+    pub(crate) files_scanned: usize,
+    pub(crate) run_ratchet: RatchetScope,
+    pub(crate) changed_hunks: Option<&'a BTreeMap<String, FileChangedLines>>,
+    pub(crate) duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RatchetScope {
+    Evaluate,
+    Skip,
+}
+
+pub(crate) struct FinalizedCheck {
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) summary: AuditSummary,
+    pub(crate) skipped_preexisting_findings: usize,
+}
+
+/// Applies waivers, config exceptions, optional baseline ratchet, hunk filtering, sorting, and scoring.
+pub(crate) fn finalize_check_findings(
+    raw_findings: Vec<Finding>,
+    assumptions: &mut CodeAssumptions,
+    input: &FinalizeInput<'_>,
+) -> Result<FinalizedCheck, String> {
+    let (mut project_waivers, mut waiver_file_findings) = load_project_waivers(input.root);
+    expand_config_exceptions(
+        input.config,
+        &mut project_waivers,
+        &mut waiver_file_findings,
+    );
+    let waiver_outcome = apply_waivers(
+        raw_findings,
+        &project_waivers,
+        input.inline_waivers,
+        input.existing_files,
+        input.today_ymd,
+    );
+
+    waiver_file_findings.extend(waiver_outcome.active_findings);
+    let mut findings = waiver_file_findings;
+
+    if input.run_ratchet == RatchetScope::Evaluate {
+        let ratchet_regressions =
+            evaluate_optional_baseline(input.root, &findings, input.existing_files)?;
+        for reg in ratchet_regressions {
+            findings.push(Finding {
+                rule_id: "CORE_RATCHET_REGRESSION".to_string(),
+                lang: Lang::Agnostic,
+                layer: Layer::StaticD0,
+                severity: Severity::Error,
+                file: ".unsloppy/baseline.json".to_string(),
+                line: 1,
+                what: reg,
+                why: "Debt ratchets prevent legacy violations from creeping back upward."
+                    .to_string(),
+                fix: "Fix the newly introduced violation instead of raising the baseline."
+                    .to_string(),
+                snippet: String::new(),
+            });
+        }
+    }
+
+    let skipped_preexisting_findings = match input.changed_hunks {
+        Some(hunks) => retain_changed_hunk_findings(&mut findings, hunks),
+        None => 0,
+    };
+
+    findings.sort_by(|a, b| {
+        a.severity
+            .cmp(&b.severity)
+            .then_with(|| a.file.cmp(&b.file))
+            .then_with(|| a.line.cmp(&b.line))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
+
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == Severity::Error)
+        .count();
+    let warnings = findings
+        .iter()
+        .filter(|f| f.severity == Severity::Warning)
+        .count();
+    let score = compute_audit_score(errors, warnings, input.files_scanned);
+
+    assumptions.waived_count = waiver_outcome.waived_count;
+    assumptions.expired_waivers = waiver_outcome.expired_waivers;
+    assumptions.project_waivers = waiver_outcome.active_project_waiver_labels;
+
+    let summary = AuditSummary {
+        files_scanned: input.files_scanned,
+        errors,
+        warnings,
+        waived_count: waiver_outcome.waived_count,
+        stale_waivers: waiver_outcome.stale_waivers,
+        score,
+        duration_ms: input.duration_ms,
+    };
+
+    Ok(FinalizedCheck {
+        findings,
+        summary,
+        skipped_preexisting_findings,
+    })
+}
+
+fn expand_config_exceptions(
+    config: &RepoConfig,
+    project_waivers: &mut Vec<Waiver>,
+    waiver_file_findings: &mut Vec<Finding>,
+) {
+    for ex in &config.exceptions {
+        if let Err(why) = validate_reason(&ex.reason) {
+            waiver_file_findings.push(Finding {
+                rule_id: "CORE_TRIVIAL_WAIVER".to_string(),
+                lang: Lang::Agnostic,
+                layer: Layer::StaticD0,
+                severity: Severity::Error,
+                file: "unsloppy.toml".to_string(),
+                line: 1,
+                what: format!(
+                    "Config [[exceptions]] entry for '{}' has an insufficient reason: {why}",
+                    ex.rule
+                ),
+                why: "Exceptions without concrete technical reasons weaken quality gates silently."
+                    .to_string(),
+                fix: format!(
+                    "Update `reason` on the `[[exceptions]]` entry for '{}' in unsloppy.toml to state the real invariant (>= 12 chars).",
+                    ex.rule
+                ),
+                snippet: format!("rule = \"{}\"", ex.rule),
+            });
+            continue;
+        }
+        for path_pat in &ex.paths {
+            project_waivers.push(Waiver {
+                rule: ex.rule.clone(),
+                reason: ex.reason.clone(),
+                file: Some(path_pat.clone()),
+                added_at: "unsloppy.toml".to_string(),
+                expires_on: ex.expires_on.clone(),
+            });
+        }
+    }
+}

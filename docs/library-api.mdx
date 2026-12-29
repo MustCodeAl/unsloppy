@@ -18,7 +18,7 @@ Primary entrypoints: `unsloppy::{Unsloppy, CheckRequest, GateRequest, CheckOutco
   <Card title="15-Crate Architecture" icon="layers" href="/architecture">
     Inspect the lower-triangular DAG and Turso SQL store internals.
   </Card>
-  <Card title="Rules Catalog (133)" icon="scale-balanced" href="/rules-catalog">
+  <Card title="Rules Catalog (122)" icon="scale-balanced" href="/rules-catalog">
     Browse every rule returned by `Unsloppy::rules()`.
   </Card>
 </Panel>
@@ -29,7 +29,7 @@ Primary entrypoints: `unsloppy::{Unsloppy, CheckRequest, GateRequest, CheckOutco
 
 <Steps>
   <Step title="Add unsloppy to Cargo.toml" icon="cube">
-    Pin to a release tag (`tag = "v0.9.0"`) or workspace path targeting Rust `1.101+` (`edition = "2024"`).
+    Pin to a release tag (`tag = "v0.10.0"`) or workspace path targeting Rust `1.101+` (`edition = "2024"`).
   </Step>
   <Step title="Construct a reusable client" icon="code">
     Bind `Unsloppy::new(root)` once (`Send + Sync`, zero per-call allocation on `Unsloppy::rules()`).
@@ -51,7 +51,7 @@ The `unsloppy` facade crate (`crates/unsloppy`) exposes static analysis, staged 
 
 ```toml Cargo.toml
 [dependencies]
-unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.9.0" }
+unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.10.0" }
 ```
 
 ## Quickstart & recipes

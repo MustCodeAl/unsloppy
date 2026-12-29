@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod cache_ops;
 mod error;
 mod schema;
 mod store;

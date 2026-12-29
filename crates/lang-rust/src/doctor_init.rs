@@ -225,8 +225,14 @@ pub fn plan_rust_init(root: &Path) -> Vec<InitAction> {
         ),
         (
             ".unsloppy/rust-lints.toml",
-            "Idiomatic [workspace.lints] starter snippet (paste into Cargo.toml) enforcing #[expect], SAFETY comments, and zero unwrap/transmute.",
+            "BeautifulRust drop-in [workspace.lints] starter snippet (paste into Cargo.toml) delegating 16 static rules to rustc/Clippy with Bevy 0.20 guidance.",
             STARTER_RUST_LINTS_TOML,
+            InitExecutable::Regular,
+        ),
+        (
+            "clippy.toml",
+            "BeautifulRust Clippy config enforcing zero bool params (max-fn-params-bools = 0) while allowing unwrap/print inside tests.",
+            STARTER_CLIPPY_TOML,
             InitExecutable::Regular,
         ),
         (
@@ -266,21 +272,34 @@ fn probe_workspace_lints(root: &Path) -> DoctorCheck {
             action: String::new(),
         };
     };
-    let has_lints = text.contains("[lints.") || text.contains("[workspace.lints.");
-    if has_lints {
+    let has_lints = text.contains("[lints.clippy]") || text.contains("[workspace.lints.clippy]");
+    let has_clippy_toml = root.join("clippy.toml").is_file() || root.join(".clippy.toml").is_file();
+    let uses_bevy = text.contains("bevy") && (text.contains("bevy =") || text.contains("bevy_ecs"));
+    if has_lints && has_clippy_toml {
+        let mut obs = "Cargo.toml defines [lints.clippy] + clippy.toml".to_string();
+        if uses_bevy && !text.contains("needless_pass_by_value") {
+            obs.push_str(" (Bevy detected: add the 4 Bevy 0.20 allows from rust-best-practices/references/bevy.md)");
+        }
         DoctorCheck {
             name: "workspace-lints".to_string(),
             level: ProbeLevel::Healthy,
-            observation: "Cargo.toml defines [lints] / [workspace.lints]".to_string(),
+            observation: obs,
+            action: String::new(),
+        }
+    } else if has_lints {
+        DoctorCheck {
+            name: "workspace-lints".to_string(),
+            level: ProbeLevel::Healthy,
+            observation: "Cargo.toml defines [lints.clippy] (add clippy.toml with max-fn-params-bools = 0 for full BeautifulRust enforcement)".to_string(),
             action: String::new(),
         }
     } else {
         DoctorCheck {
             name: "workspace-lints".to_string(),
             level: ProbeLevel::Degraded,
-            observation: "Cargo.toml has no [lints] or [workspace.lints] table".to_string(),
+            observation: "Cargo.toml has no [lints.clippy] or [workspace.lints.clippy] table".to_string(),
             action:
-                "Run `unsloppy init --apply` and paste `.unsloppy/rust-lints.toml` into Cargo.toml."
+                "Run `unsloppy init --apply`, copy `clippy.toml`, and paste `.unsloppy/rust-lints.toml` into Cargo.toml."
                     .to_string(),
         }
     }
@@ -421,39 +440,66 @@ fn probe_optional(cmd: &str, arg: &str, root: &Path, install: &str) -> DoctorChe
     }
 }
 
+const STARTER_CLIPPY_TOML: &str = "\
+# BeautifulRust drop-in clippy.toml
+max-fn-params-bools = 0
+allow-unwrap-in-tests = true
+allow-print-in-tests = true
+";
+
 const STARTER_RUST_LINTS_TOML: &str = "\
-# unsloppy strict Rust lints starter
-# Paste [lints.*] or [workspace.lints.*] into Cargo.toml (requires rust-version >= 1.81)
+# unsloppy + BeautifulRust drop-in lints (target edition = \"2024\", rust-version >= 1.81)
+# Paste [workspace.lints.*] (with `[lints] workspace = true` in members) or [lints.*] into Cargo.toml.
+# Enforce strictly in CI/gates via: cargo clippy --all-targets --all-features -- -D warnings
 [workspace.lints.rust]
-unsafe_code = \"forbid\"
-unsafe_op_in_unsafe_fn = \"deny\"
+unsafe_op_in_unsafe_fn = \"warn\"
 missing_debug_implementations = \"warn\"
+missing_docs = \"warn\"                    # [lib] drop in pure binaries
 unreachable_pub = \"warn\"
+rust_2018_idioms = { level = \"warn\", priority = -1 }
 
 [workspace.lints.clippy]
-unwrap_used = \"deny\"
-expect_used = \"deny\"
-panic = \"deny\"
-panic_in_result_fn = \"deny\"
-dbg_macro = \"deny\"
-todo = \"deny\"
-unimplemented = \"deny\"
-undocumented_unsafe_blocks = \"deny\"
-allow_attributes = \"deny\"
-allow_attributes_without_reason = \"deny\"
-await_holding_lock = \"deny\"
-fn_params_excessive_bools = \"deny\"
-struct_excessive_bools = \"deny\"
-clone_on_ref_ptr = \"deny\"
-rc_buffer = \"deny\"
-map_err_ignore = \"warn\"
+all = { level = \"warn\", priority = -1 }
+pedantic = { level = \"warn\", priority = -1 }
+
+unwrap_used = \"warn\"
+expect_used = \"warn\"                     # libraries: require #[expect(..., reason = \"...\")]
+panic_in_result_fn = \"warn\"
+missing_panics_doc = \"warn\"              # [lib]
+missing_errors_doc = \"warn\"              # [lib]
 missing_assert_message = \"warn\"
-exhaustive_enums = \"warn\"
-cast_possible_truncation = \"warn\"
-cast_sign_loss = \"warn\"
-cast_possible_wrap = \"warn\"
-cast_precision_loss = \"warn\"
+allow_attributes = \"warn\"
+allow_attributes_without_reason = \"warn\"
+undocumented_unsafe_blocks = \"warn\"
+multiple_unsafe_ops_per_block = \"warn\"
+await_holding_lock = \"warn\"
+fn_params_excessive_bools = \"warn\"       # pairs with clippy.toml max-fn-params-bools = 0
+struct_excessive_bools = \"warn\"
+clone_on_ref_ptr = \"warn\"
+redundant_clone = \"warn\"
+rc_buffer = \"warn\"
+exhaustive_enums = \"warn\"                # [lib]
 string_add = \"warn\"
-missing_errors_doc = \"warn\"
-missing_panics_doc = \"warn\"
+wildcard_imports = \"warn\"
+dbg_macro = \"warn\"
+todo = \"warn\"
+print_stdout = \"warn\"                    # [lib]
+print_stderr = \"warn\"                    # [lib]
+map_err_ignore = \"warn\"
+mem_forget = \"warn\"                       # ANSSI MEM-FORGET-LINT
+as_conversions = \"warn\"                  # ANSSI LANG-ARITH
+cast_possible_truncation = \"warn\"
+cast_possible_wrap = \"warn\"
+cast_sign_loss = \"warn\"
+# Optional stricter ANSSI LANG-ARRINDEXING: indexing_slicing = \"warn\"
+# Microsoft Rust Engineering Practices: add [profile.dev.package.\"*\"] opt-level = 2,
+# use CARGO_ENCODED_RUSTFLAGS in CI (never RUSTFLAGS=-Dwarnings), honor SOURCE_DATE_EPOCH in build.rs.
+module_name_repetitions = \"allow\"
+must_use_candidate = \"allow\"
+module_inception = \"allow\"
+enum_glob_use = \"allow\"
+
+# Bevy 0.20 crates: add these 4 allows (see rust-best-practices/references/bevy.md):
+# [workspace.lints.rust]   -> elided_lifetimes_in_paths = \"allow\"
+# [workspace.lints.clippy] -> needless_pass_by_value = \"allow\", type_complexity = \"allow\", too_many_arguments = \"allow\"
 ";

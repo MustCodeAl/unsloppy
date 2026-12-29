@@ -1,7 +1,7 @@
 //! Integration tests for `unsloppy-store` covering async Turso SQL persistence,
 //! filtering, pruning, schema validation, concurrent companion upserts, and sync/async bridging.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use unsloppy_schema::types::{
@@ -486,6 +486,181 @@ async fn sync_store_works_inside_multi_thread_tokio_and_spawn_blocking() -> Test
     assert_eq!(cache.len(), 2);
     assert_eq!(cache["antislop"].0, "fp-mt-1");
     assert_eq!(cache["deslop_please"].0, "fp-mt-2");
+
+    Ok(())
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "Integration test combines `?` error propagation with standard assert macros"
+)]
+#[tokio::test]
+async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("legacy-v1.db");
+    let db_str = db_path
+        .to_str()
+        .ok_or("temp v1 db path is not valid UTF-8")?;
+
+    let v1_db = turso::Builder::new_local(db_str).build().await?;
+    let v1_conn = v1_db.connect()?;
+    v1_conn
+        .execute_batch(&format!(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta (key, value) VALUES ('kind', '{SCHEMA_KIND}');
+             INSERT INTO meta (key, value) VALUES ('version', '1');
+             CREATE TABLE runs (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 created_at TEXT NOT NULL,
+                 scope TEXT NOT NULL,
+                 verdict TEXT NOT NULL,
+                 score INTEGER NOT NULL,
+                 errors INTEGER NOT NULL,
+                 warnings INTEGER NOT NULL,
+                 waived INTEGER NOT NULL,
+                 files_scanned INTEGER NOT NULL,
+                 duration_ms INTEGER NOT NULL,
+                 git_sha TEXT,
+                 tainted INTEGER NOT NULL,
+                 receipt_json TEXT
+             );
+             CREATE TABLE findings (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 run_id INTEGER NOT NULL,
+                 rule_id TEXT NOT NULL,
+                 lang TEXT NOT NULL,
+                 layer TEXT NOT NULL,
+                 severity TEXT NOT NULL,
+                 file TEXT NOT NULL,
+                 line INTEGER NOT NULL,
+                 what TEXT NOT NULL,
+                 why TEXT NOT NULL,
+                 fix TEXT NOT NULL,
+                 snippet TEXT NOT NULL
+             );
+             CREATE TABLE companion_cache (
+                 tool TEXT PRIMARY KEY,
+                 fingerprint TEXT NOT NULL,
+                 findings_json TEXT NOT NULL,
+                 updated_at TEXT NOT NULL
+             );
+             INSERT INTO runs (created_at, scope, verdict, score, errors, warnings, waived, files_scanned, duration_ms, git_sha, tainted, receipt_json)
+             VALUES ('2026-12-20T00:00:00Z', 'full', 'fail', 80, 1, 0, 0, 12, 42, 'abc123', 0, NULL);
+             INSERT INTO findings (run_id, rule_id, lang, layer, severity, file, line, what, why, fix, snippet)
+             VALUES (1, 'RUST_PROD_UNWRAP', 'rust', 'D0-static', 'error', 'src/lib.rs', 9, 'unwrap', 'panics', 'use ?', 'v.unwrap()');
+             INSERT INTO companion_cache (tool, fingerprint, findings_json, updated_at)
+             VALUES ('deslopfy', 'fp-v1', '[]', '2026-12-20T00:00:00Z');"
+        ))
+        .await?;
+    drop(v1_conn);
+    drop(v1_db);
+
+    let migrated = UnsloppyStore::open_file(&db_path).await?;
+    let runs = migrated.recent_runs(10).await?;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].id, 1);
+    assert_eq!(runs[0].score, 80);
+
+    let run_findings = migrated.findings_for_run(1, 50).await?;
+    assert_eq!(run_findings.len(), 1);
+    assert_eq!(run_findings[0].rule_id, "RUST_PROD_UNWRAP");
+    assert_eq!(run_findings[0].file, "src/lib.rs");
+
+    let comp = migrated.load_companion_cache().await?;
+    assert_eq!(
+        comp.get("deslopfy").map(|(fp, _)| fp.as_str()),
+        Some("fp-v1")
+    );
+
+    migrated
+        .save_file_scan_entries(
+            "core",
+            &[
+                (
+                    "src/lib.rs".to_owned(),
+                    "fp-a".to_owned(),
+                    "{\"findings\":[]}".to_owned(),
+                ),
+                (
+                    "src/old.rs".to_owned(),
+                    "fp-old".to_owned(),
+                    "{\"findings\":[]}".to_owned(),
+                ),
+            ],
+        )
+        .await?;
+    migrated
+        .save_file_scan_entries(
+            "pack:rust",
+            &[(
+                "src/lib.rs".to_owned(),
+                "fp-r1".to_owned(),
+                "{\"findings\":[]}".to_owned(),
+            )],
+        )
+        .await?;
+    let core_before = migrated.load_file_scan_cache("core").await?;
+    assert_eq!(core_before.len(), 2);
+    assert_eq!(core_before["src/lib.rs"].0, "fp-a");
+
+    let keep = BTreeSet::from(["src/lib.rs".to_owned()]);
+    migrated.prune_file_scan_cache("core", &keep).await?;
+    let core_after = migrated.load_file_scan_cache("core").await?;
+    assert_eq!(core_after.len(), 1);
+    assert!(core_after.contains_key("src/lib.rs"));
+    assert!(!core_after.contains_key("src/old.rs"));
+    assert_eq!(migrated.load_file_scan_cache("pack:rust").await?.len(), 1);
+
+    migrated
+        .save_tool_probe_entries(&[
+            (
+                "rustc".to_owned(),
+                "bin-fp-1".to_owned(),
+                "rustc 1.101.0".to_owned(),
+            ),
+            (
+                "cargo".to_owned(),
+                "bin-fp-2".to_owned(),
+                "cargo 1.101.0".to_owned(),
+            ),
+        ])
+        .await?;
+    let probes = migrated.load_tool_probe_cache().await?;
+    assert_eq!(probes.len(), 2);
+    assert_eq!(
+        probes["rustc"],
+        ("bin-fp-1".to_owned(), "rustc 1.101.0".to_owned())
+    );
+
+    // Upsert updates existing entry cleanly and SyncStore mirrors async methods.
+    let sync_path = db_path.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), StoreError> {
+        let sync = SyncStore::open_file(&sync_path)?;
+        assert_eq!(sync.findings_for_run(1, 10)?.len(), 1);
+        sync.save_tool_probe_entries(&[(
+            "rustc".to_owned(),
+            "bin-fp-3".to_owned(),
+            "rustc 1.102.0".to_owned(),
+        )])?;
+        let updated = sync.load_tool_probe_cache()?;
+        assert_eq!(updated["rustc"].1, "rustc 1.102.0");
+        let sync_core = sync.load_file_scan_cache("core")?;
+        assert_eq!(sync_core.len(), 1);
+        Ok(())
+    })
+    .await??;
+
+    drop(migrated);
+    let verify_db = turso::Builder::new_local(db_str).build().await?;
+    let verify_conn = verify_db.connect()?;
+    let mut rows = verify_conn
+        .query("SELECT value FROM meta WHERE key = 'version'", ())
+        .await?;
+    let ver_row = rows.next().await?.ok_or("missing meta version row")?;
+    assert_eq!(
+        ver_row.get_value(0)?,
+        turso::Value::Text(SCHEMA_VERSION.to_string())
+    );
 
     Ok(())
 }

@@ -21,8 +21,8 @@ pub(super) const fn concat_arrays<T: Copy, const A: usize, const B: usize, const
     out
 }
 
-/// The 27 native Rust idiom and BeautifulRust static D0 rules appended to `RUST_RULES`.
-pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
+/// The 18 native Rust idiom and BeautifulRust static D0 rules appended to `RUST_RULES`.
+pub(super) const IDIOM_RULES: [RuleSpec; 18] = [
     RuleSpec {
         id: "RUST_STATIC_MUT",
         lang: Lang::Rust,
@@ -31,15 +31,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         summary: "Production code declares `static mut`, creating global unsynchronized mutable state.",
         why: "`static mut` invites data races and aliasing undefined behavior and is heavily restricted in Rust 2024.",
         fix: "Replace `static mut` with an immutable `static` holding an `Atomic*`, `OnceLock`/`LazyLock`, or `Mutex`/`RwLock`.",
-    },
-    RuleSpec {
-        id: "RUST_UNSAFE_FN_NO_SAFETY_DOC",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Error,
-        summary: "Public `unsafe fn` does not document caller preconditions in a `# Safety` rustdoc section.",
-        why: "Callers cannot uphold safety invariants that are undocumented or hidden inside private `//` comments.",
-        fix: "Add a `/// # Safety` rustdoc section listing every invariant callers must uphold before calling the function.",
     },
     RuleSpec {
         id: "RUST_PUBLIC_GET_PREFIX",
@@ -78,24 +69,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         fix: "Replace `dyn Any` with a typed `enum`, generic `<T: Trait>`, or domain-specific trait object.",
     },
     RuleSpec {
-        id: "RUST_CHECK_THEN_UNWRAP",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Checks `.is_some()` or `.is_ok()` in an `if` condition and then calls `.unwrap()`/`.expect()` on the same value.",
-        why: "Check-then-unwrap duplicates the check, obscures ownership flow, and turns future edits into runtime panics.",
-        fix: "Use pattern matching (`if let Some(v) = x { ... }` or `let Ok(v) = x else { ... };`) to extract the value safely.",
-    },
-    RuleSpec {
-        id: "RUST_LOSSY_MAP_ERR",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Calls `.map_err(|_| ...)` and discards the underlying error value.",
-        why: "Dropping the original error strips file paths, OS error codes, and root causes from diagnostics and error chains.",
-        fix: "Capture the source error (`.map_err(|source| MyError::Io { path, source })`) or preserve it in your error variant.",
-    },
-    RuleSpec {
         id: "RUST_PROCESS_EXIT_IN_LIB",
         lang: Lang::Rust,
         layer: Layer::StaticD0,
@@ -103,15 +76,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         summary: "Library crate calls `std::process::exit` / `process::exit` directly.",
         why: "Calling `process::exit` from library code skips all `Drop` destructors, flushes nothing, and prevents callers from handling errors.",
         fix: "Return a typed `Result::Err` to the binary entrypoint and exit only from `main`.",
-    },
-    RuleSpec {
-        id: "RUST_PUB_REF_OWNED_PARAM",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Public library function accepts `&String`, `&Vec<T>`, `&PathBuf`, or `&Box<T>` instead of a borrowed slice/path.",
-        why: "Requiring references to owned containers forces callers to allocate or double-indirection when `&str`, `&[T]`, `&Path`, or `&T` suffices (R6).",
-        fix: "Accept `&str`, `&[T]`, `&Path` (or `impl AsRef<Path>`), or `&T` so deref coercion works for all callers.",
     },
     RuleSpec {
         id: "RUST_PUBLIC_STRING_ERROR",
@@ -150,15 +114,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         fix: "Propagate with `?`, handle `Err(err)` explicitly, or log the failure instead of calling `.ok();`.",
     },
     RuleSpec {
-        id: "RUST_PUBLIC_RESULT_NO_ERRORS_DOC",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Public library function returning `Result<...>` lacks a `# Errors` rustdoc section.",
-        why: "Callers cannot reliably recover from failures unless the documentation states which conditions return `Err` (R19).",
-        fix: "Add a `/// # Errors` section documenting the concrete error conditions.",
-    },
-    RuleSpec {
         id: "RUST_DERIVABLE_STRUCT_BOUNDS",
         lang: Lang::Rust,
         layer: Layer::StaticD0,
@@ -177,15 +132,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         fix: "Hand-write `PartialEq`, `PartialOrd`, `Ord`, and `Hash` together so they compare and ignore the exact same fields, or derive all of them.",
     },
     RuleSpec {
-        id: "RUST_PUBLIC_MISSING_DEBUG",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Public library `struct` or `enum` does not derive or implement `Debug`.",
-        why: "Downstream crates cannot add `Debug` due to the orphan rule, breaking `dbg!`, `assert_eq!`, and structured diagnostics (BeautifulRust / C-DEBUG).",
-        fix: "Add `#[derive(Debug)]` (or hand-write `impl fmt::Debug` to redact secrets) on the public type.",
-    },
-    RuleSpec {
         id: "RUST_ERROR_ENUM_NO_ERROR_IMPL",
         lang: Lang::Rust,
         layer: Layer::StaticD0,
@@ -202,24 +148,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         summary: "Rustdoc fenced code example calls `.unwrap()` instead of propagating with `?`.",
         why: "Users copy-paste doc examples straight into production code; teaching `.unwrap()` spreads avoidable panics (BeautifulRust).",
         fix: "Replace `.unwrap()` with `?` inside the doc example (using a hidden `# fn main() -> Result<(), Box<dyn std::error::Error>> {` wrapper if needed).",
-    },
-    RuleSpec {
-        id: "RUST_PUB_STD_INTO_IMPL",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Implements `Into<T>` or `TryInto<T>` directly instead of `From<U>` or `TryFrom<U>`.",
-        why: "Implementing `From`/`TryFrom` provides both `From` and `Into` via std blanket impls, whereas implementing `Into` directly omits `From` (BeautifulRust).",
-        fix: "Rewrite `impl Into<Target> for Source` as `impl From<Source> for Target` (or `TryFrom`).",
-    },
-    RuleSpec {
-        id: "RUST_AD_HOC_FROM_STR",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Public inherent `pub fn from_str(&str)` method shadows `std::str::FromStr`.",
-        why: "Implementing `std::str::FromStr` integrates automatically with `str::parse::<T>()` and generic parsers (BeautifulRust).",
-        fix: "Implement `std::str::FromStr` for the type instead of exposing an inherent `from_str(&str)` method.",
     },
     RuleSpec {
         id: "RUST_DROP_BLOCKING",
@@ -247,15 +175,6 @@ pub(super) const IDIOM_RULES: [RuleSpec; 27] = [
         summary: "Production code mutates process-global environment variables via `std::env::set_var` or `remove_var`.",
         why: "Mutating process environment variables while another thread calls `getenv` causes POSIX data races and undefined behavior (marked `unsafe` in Rust 2024).",
         fix: "Pass configuration explicitly via parameters/structs, or set child process variables with `Command::env(k, v)`.",
-    },
-    RuleSpec {
-        id: "RUST_PUB_REF_OPTION_PARAM",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Public library function accepts `&Option<T>` instead of `Option<&T>`.",
-        why: "Requiring `&Option<T>` forces callers to materialize an owned `Option<T>` instead of passing `None` or borrowing an existing `&T` (BeautifulRust).",
-        fix: "Change `&Option<T>` to `Option<&T>` (or `Option<&str>` / `Option<&[T]>`) and have callers pass `opt.as_ref()` / `opt.as_deref()`.",
     },
     RuleSpec {
         id: "RUST_MISMATCHED_SMART_PTR",

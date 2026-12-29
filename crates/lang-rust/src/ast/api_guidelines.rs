@@ -6,9 +6,9 @@
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprCall, ExprMethodCall, File, FnArg, GenericArgument, ImplItemFn, ItemFn,
-    ItemImpl, ItemMacro, ItemTrait, Lit, Macro, Meta, PathArguments, ReturnType, Signature, Stmt,
-    TraitItemFn, Type,
+    Attribute, Expr, ExprCall, ExprMethodCall, File, GenericArgument, ImplItemFn, ItemFn, ItemImpl,
+    ItemMacro, ItemTrait, Macro, Meta, PathArguments, ReturnType, Signature, Stmt, TraitItemFn,
+    Type,
 };
 use unsloppy_policy::reason::validate_reason;
 use unsloppy_scan::rules::extract_reason_attr;
@@ -84,17 +84,12 @@ impl ApiGuidelinesVisitor<'_> {
         {
             return;
         }
-        if sig_has_pub_ref_owned_param(sig) {
-            self.push_rule("RUST_PUB_REF_OWNED_PARAM", line_no);
-        }
+        let _ = attrs;
         if sig_returns_string_error(sig) {
             self.push_rule("RUST_PUBLIC_STRING_ERROR", line_no);
         }
         if self.builder_impl_depth > 0 && sig.ident.to_string().starts_with("with_") {
             self.push_rule("RUST_BUILDER_WITH_PREFIX", line_no);
-        }
-        if sig_returns_result(sig) && !has_doc_section(attrs, "errors") {
-            self.push_rule("RUST_PUBLIC_RESULT_NO_ERRORS_DOC", line_no);
         }
     }
 }
@@ -214,43 +209,6 @@ fn type_is_builder(ty: &Type) -> bool {
         .is_some_and(|seg| seg.ident.to_string().ends_with("Builder"))
 }
 
-fn sig_has_pub_ref_owned_param(sig: &Signature) -> bool {
-    sig.inputs.iter().any(|arg| match arg {
-        FnArg::Typed(pt) => type_is_immutable_ref_owned(&pt.ty),
-        FnArg::Receiver(_) => false,
-    })
-}
-
-fn type_is_immutable_ref_owned(ty: &Type) -> bool {
-    let Type::Reference(r) = unwrap_paren(ty) else {
-        return false;
-    };
-    if r.mutability.is_some() {
-        return false;
-    }
-    let Type::Path(tp) = unwrap_paren(&r.elem) else {
-        return false;
-    };
-    let Some(last) = tp.path.segments.last() else {
-        return false;
-    };
-    let name = last.ident.to_string();
-    matches!(name.as_str(), "String" | "Vec" | "PathBuf" | "Box")
-}
-
-fn sig_returns_result(sig: &Signature) -> bool {
-    let ReturnType::Type(_, ty) = &sig.output else {
-        return false;
-    };
-    let Type::Path(tp) = unwrap_paren(ty) else {
-        return false;
-    };
-    tp.path
-        .segments
-        .last()
-        .is_some_and(|seg| seg.ident == "Result")
-}
-
 fn sig_returns_string_error(sig: &Signature) -> bool {
     let ReturnType::Type(_, ty) = &sig.output else {
         return false;
@@ -285,29 +243,6 @@ fn sig_returns_string_error(sig: &Signature) -> bool {
         .segments
         .last()
         .is_some_and(|seg| seg.ident == "String" && matches!(seg.arguments, PathArguments::None))
-}
-
-fn has_doc_section(attrs: &[Attribute], section_name: &str) -> bool {
-    for attr in attrs {
-        if !attr.path().is_ident("doc") {
-            continue;
-        }
-        if let Meta::NameValue(nv) = &attr.meta
-            && let Expr::Lit(expr_lit) = &nv.value
-            && let Lit::Str(lit_str) = &expr_lit.lit
-        {
-            for line in lit_str.value().lines() {
-                let trimmed = line.trim();
-                if trimmed.starts_with('#') {
-                    let heading = trimmed.trim_start_matches('#').trim();
-                    if heading.eq_ignore_ascii_case(section_name) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
 }
 
 fn is_process_exit_call(func: &Expr) -> bool {

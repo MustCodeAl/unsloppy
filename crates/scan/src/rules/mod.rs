@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use unsloppy_policy::waiver::InlineWaiver;
 use unsloppy_schema::types::{CustomRule, FileScope, Finding, Lang, Layer, RepoConfig, Severity};
 
@@ -23,13 +24,70 @@ use crate::dag::check_workspace_dag;
 use crate::walker::{ScannedFile, read_file_text};
 use crate::workspace_roots::path_glob_matches;
 
-/// Output of scanning a workspace with language-agnostic rules.
-#[derive(Debug, Clone, Default)]
+/// Output of scanning a workspace or single file with language-agnostic rules.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CoreScanOutput {
     /// Active raw core findings (before applying valid waivers).
     pub findings: Vec<Finding>,
     /// Valid inline `unsloppy:allow` waivers discovered in files.
     pub inline_waivers: Vec<InlineWaiver>,
+}
+
+/// Filters `files` to the exact subset eligible for per-file language-agnostic core scanning.
+#[must_use]
+pub fn core_target_files<'a>(
+    files: &'a [ScannedFile],
+    lang_filter: Option<Lang>,
+    custom_rules: &[CustomRule],
+) -> Vec<&'a ScannedFile> {
+    files
+        .iter()
+        .filter(|f| should_scan_core_file(f, lang_filter, custom_rules))
+        .collect()
+}
+
+/// Scans `targets` per file (in parallel via `rayon` when `targets.len() >= 8`), returning one
+/// [`CoreScanOutput`] per input file in matching order.
+#[must_use]
+pub fn scan_core_per_file(targets: &[&ScannedFile], config: &RepoConfig) -> Vec<CoreScanOutput> {
+    let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
+    if targets.len() >= 8 {
+        targets
+            .par_iter()
+            .map(|file| scan_single_core_file(file, &disabled, config))
+            .collect()
+    } else {
+        targets
+            .iter()
+            .map(|file| scan_single_core_file(file, &disabled, config))
+            .collect()
+    }
+}
+
+/// Runs repository-level topology rules (`CORE_WIDE_DIRECTORY` and `CORE_BOUNDARY_DAG`).
+#[must_use]
+pub fn scan_core_repo_level(
+    root: &Path,
+    files: &[ScannedFile],
+    config: &RepoConfig,
+    lang_filter: Option<Lang>,
+) -> Vec<Finding> {
+    let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
+    let mut findings = Vec::new();
+    if !disabled.contains("CORE_WIDE_DIRECTORY") {
+        limits::scan_wide_directories(files, config.max_dir_files, lang_filter, &mut findings);
+    }
+
+    if !disabled.contains("CORE_BOUNDARY_DAG")
+        && matches!(lang_filter, None | Some(Lang::Agnostic | Lang::Rust))
+    {
+        findings.extend(check_workspace_dag(
+            root,
+            &config.layer_order,
+            &config.crate_order,
+        ));
+    }
+    findings
 }
 
 /// Scans discovered files for language-agnostic issues and inline waivers, plus workspace DAG boundaries.
@@ -46,47 +104,14 @@ pub fn scan_core_filtered(
     config: &RepoConfig,
     lang_filter: Option<Lang>,
 ) -> CoreScanOutput {
-    let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
-    let targets: Vec<&ScannedFile> = files
-        .iter()
-        .filter(|f| should_scan_core_file(f, lang_filter, &config.custom_rules))
-        .collect();
-
-    let mut out = if targets.len() >= 8 {
-        let per_file: Vec<CoreScanOutput> = targets
-            .par_iter()
-            .map(|file| scan_single_core_file(file, &disabled, config))
-            .collect();
-        let mut merged = CoreScanOutput::default();
-        for mut item in per_file {
-            merged.findings.append(&mut item.findings);
-            merged.inline_waivers.append(&mut item.inline_waivers);
-        }
-        merged
-    } else {
-        let mut merged = CoreScanOutput::default();
-        for file in targets {
-            let mut item = scan_single_core_file(file, &disabled, config);
-            merged.findings.append(&mut item.findings);
-            merged.inline_waivers.append(&mut item.inline_waivers);
-        }
-        merged
-    };
-
-    if !disabled.contains("CORE_WIDE_DIRECTORY") {
-        limits::scan_wide_directories(files, config.max_dir_files, lang_filter, &mut out.findings);
+    let targets = core_target_files(files, lang_filter, &config.custom_rules);
+    let mut out = CoreScanOutput::default();
+    for mut item in scan_core_per_file(&targets, config) {
+        out.findings.append(&mut item.findings);
+        out.inline_waivers.append(&mut item.inline_waivers);
     }
-
-    if !disabled.contains("CORE_BOUNDARY_DAG")
-        && matches!(lang_filter, None | Some(Lang::Agnostic | Lang::Rust))
-    {
-        out.findings.extend(check_workspace_dag(
-            root,
-            &config.layer_order,
-            &config.crate_order,
-        ));
-    }
-
+    out.findings
+        .extend(scan_core_repo_level(root, files, config, lang_filter));
     out
 }
 

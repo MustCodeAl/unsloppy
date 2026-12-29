@@ -227,7 +227,7 @@ fn lang_verify_cmd(lang: Lang) -> String {
     match lang {
         Lang::Rust => "unsloppy check --changed --strict && cargo check --workspace --all-targets",
         Lang::Go => "unsloppy check --changed --strict && go vet ./...",
-        Lang::TypeScript => "unsloppy check --changed --strict && npx tsc --noEmit",
+        Lang::TypeScript => "unsloppy check --changed --strict && bunx tsc --noEmit",
         Lang::Agnostic | Lang::CrossWire => "unsloppy check --changed --strict",
     }
     .to_string()

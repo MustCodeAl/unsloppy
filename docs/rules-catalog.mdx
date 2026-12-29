@@ -1,6 +1,6 @@
 ---
-title: "Rules Catalog (133 Native Rules)"
-description: "Complete reference for all 133 native deterministic D0 rules (18 CORE_*, 16 UI_*, 66 RUST_* including 12 BeautifulRust rules, 18 GO_*, 11 TS_*, 4 WIRE_*), Twelve-Factor checks, companion rules, custom rules, scoped exceptions, and human-only waivers."
+title: "Rules Catalog (122 Native Rules)"
+description: "Complete reference for all 122 native deterministic D0 rules (18 CORE_*, 16 UI_*, 53 RUST_* including BeautifulRust, ANSSI Secure Rust, and Clippy delegation, 18 GO_*, 11 TS_*, 4 WIRE_*), Twelve-Factor checks, companion rules, custom rules, scoped exceptions, and human-only waivers."
 keywords:
   - rules catalog
   - RUST_PROD_UNWRAP
@@ -9,10 +9,10 @@ keywords:
   - UI_WCAG_LOW_CONTRAST
 ---
 
-<Badge color="blue">v0.9.0</Badge>{" "}
-<Badge color="green">133 Native D0 Rules</Badge>{" "}
+<Badge color="blue">v0.10.0</Badge>{" "}
+<Badge color="green">122 Native D0 Rules</Badge>{" "}
 <Badge color="purple">18 CORE · 16 UI / WCAG</Badge>{" "}
-<Badge color="teal">66 RUST · 18 GO · 11 TS · 4 WIRE</Badge>
+<Badge color="teal">53 RUST · 18 GO · 11 TS · 4 WIRE</Badge>
 
 <Columns cols={2}>
 
@@ -26,12 +26,12 @@ keywords:
 
 </Columns>
 
-`unsloppy check` executes **133 deterministic `D0` static rules** across `CORE_*` (18), `UI_*` (16), `RUST_*` (66), `GO_*` (18), `TS_*` (11), and `WIRE_*` (4) in under 500 ms without invoking a compiler or an LLM. When installed in your workspace, it also ingests Turso-cached findings from `deslop-please` (`v0.3.0+`), `cargo-deslopfy` (`v0.5.0+`), `anti-slop` (`v4.1+`), `tokensave`, and Rust ecosystem tools (`cargo-audit`, `cargo-outdated`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, `cargo-anneal`, `cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`).
+`unsloppy check` executes **122 deterministic `D0` static rules** across `CORE_*` (18), `UI_*` (16), `RUST_*` (53), `GO_*` (18), `TS_*` (11), and `WIRE_*` (4) in under 500 ms without invoking a compiler or an LLM. When installed in your workspace, it also ingests Turso-cached findings from `deslop-please` (`v0.3.0+`), `cargo-deslopfy` (`v0.5.0+`), `anti-slop` (`v4.1+`), `tokensave`, and Rust ecosystem tools (`cargo-audit`, `cargo-outdated`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, `cargo-anneal`, `cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`).
 
 Every finding reports **What failed**, **Why it matters**, and **Exact Fix instructions**, and can be inspected from the CLI or MCP:
 
 ```bash
-unsloppy rules                         # list all 133 native D0 rules
+unsloppy rules                         # list all 122 native D0 rules
 unsloppy rules --lang rust             # filter by rust, go, typescript (ts), wire, or agnostic
 unsloppy rules --query timeout         # search IDs, summaries, rationales, and fixes
 unsloppy rules show RUST_PROD_UNWRAP   # print full summary, why, and fix for one rule

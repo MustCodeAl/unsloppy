@@ -21,6 +21,19 @@ use crate::companion_util::{
     WorkspaceFiles, extract_items_array, first_str, first_usize, nested_str, nested_usize,
     normalize_path, normalize_rule_id, parse_json_value, parse_severity,
 };
+use crate::pack::CompanionMode;
+
+/// Input bundle controlling optional external companion execution during `run_check`.
+pub(crate) struct CompanionRequest<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) workspace_files: WorkspaceFiles,
+    pub(crate) changed_files: Option<&'a BTreeSet<&'a str>>,
+    pub(crate) config: &'a RepoConfig,
+    pub(crate) lang_filter: Option<Lang>,
+    pub(crate) disabled_rules: &'a BTreeSet<&'a str>,
+    pub(crate) fingerprints: &'a CompanionFingerprints,
+    pub(crate) mode: CompanionMode,
+}
 
 const DESLOPFY_TIMEOUT_MS: u64 = 30_000;
 
@@ -37,24 +50,30 @@ const SKIPPED_PATH_PREFIXES: &[&str] = &[
 /// `deslop-please --json`, `tokensave`, and `anti-slop`), honoring `lang_filter`, `changed_files`,
 /// `exclude_dirs`, `disabled_rules`, and deduplication.
 #[must_use]
-pub(crate) fn collect_companion_findings(
-    root: &Path,
-    workspace_files: WorkspaceFiles,
-    changed_files: Option<&BTreeSet<&str>>,
-    config: &RepoConfig,
-    lang_filter: Option<Lang>,
-    disabled_rules: &BTreeSet<&str>,
-    fingerprints: &CompanionFingerprints,
-) -> Vec<Finding> {
-    if env_flag("SKIP_EXTERNAL_FINDINGS") {
+pub(crate) fn collect_companion_findings(req: &CompanionRequest<'_>) -> Vec<Finding> {
+    let CompanionRequest {
+        root,
+        workspace_files,
+        changed_files,
+        config,
+        lang_filter,
+        disabled_rules,
+        fingerprints,
+        mode,
+    } = *req;
+    if env_flag("SKIP_EXTERNAL_FINDINGS") || mode == CompanionMode::Skip {
         return Vec::new();
     }
+    let cached_only = mode == CompanionMode::CachedOnly;
 
     let cached = if fingerprints.is_enabled() {
         load_companion_cache(root)
     } else {
         std::collections::BTreeMap::new()
     };
+    if cached_only && cached.is_empty() {
+        return Vec::new();
+    }
     let lookup_cached = |tool: &str, fp: &str| -> Option<Vec<Finding>> {
         if !fingerprints.is_enabled() || fp.is_empty() {
             return None;
@@ -81,6 +100,9 @@ pub(crate) fn collect_companion_findings(
                 if let Some(hit) = lookup_cached("deslopfy", &fingerprints.deslopfy) {
                     return (None, hit);
                 }
+                if cached_only {
+                    return (None, Vec::new());
+                }
                 let fresh = collect_deslopfy_findings(root, changed_files);
                 let fp = fingerprints
                     .is_enabled()
@@ -94,20 +116,31 @@ pub(crate) fn collect_companion_findings(
                 if let Some(hit) = lookup_cached("rust_eco", &fingerprints.rust_eco) {
                     return (None, hit);
                 }
+                if cached_only {
+                    return (None, Vec::new());
+                }
                 let fresh = collect_rust_ecosystem_findings(root);
                 let fp = fingerprints
                     .is_enabled()
                     .then(|| fingerprints.rust_eco.clone());
                 (fp, fresh)
             });
-            let h_deep = scope
-                .spawn(|| collect_deep_companion_findings(root, config.rust_min_coverage_lines));
+            let h_deep = scope.spawn(|| {
+                if cached_only {
+                    Vec::new()
+                } else {
+                    collect_deep_companion_findings(root, config.rust_min_coverage_lines)
+                }
+            });
             let h_please = scope.spawn(|| {
                 if !run_please {
                     return (None, Vec::new());
                 }
                 if let Some(hit) = lookup_cached("deslop_please", &fingerprints.deslop_please) {
                     return (None, hit);
+                }
+                if cached_only {
+                    return (None, Vec::new());
                 }
                 let fresh =
                     collect_deslop_please_findings(root, lang_filter, config, disabled_rules);
@@ -120,6 +153,9 @@ pub(crate) fn collect_companion_findings(
                 if let Some(hit) = lookup_cached("tokensave", &fingerprints.tokensave) {
                     return (None, hit);
                 }
+                if cached_only {
+                    return (None, Vec::new());
+                }
                 let fresh = collect_tokensave_findings(root, workspace_files);
                 let fp = fingerprints
                     .is_enabled()
@@ -129,6 +165,9 @@ pub(crate) fn collect_companion_findings(
             let h_antislop = scope.spawn(|| {
                 if let Some(hit) = lookup_cached("antislop", &fingerprints.antislop) {
                     return (None, hit);
+                }
+                if cached_only {
+                    return (None, Vec::new());
                 }
                 let fresh = collect_antislop_findings(root);
                 let fp = fingerprints

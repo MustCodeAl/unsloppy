@@ -3,12 +3,12 @@ title: "Getting Started"
 description: "Install unsloppy, run doctor, configure 6-layer settings, and pass your first check and verification gate across Rust, Go, TypeScript, and polyglot repositories."
 ---
 
-<Badge color="blue">v0.9.0</Badge>{" "}
+<Badge color="blue">v0.10.0</Badge>{" "}
 <Badge color="green">5-Minute Setup</Badge>{" "}
 <Badge color="teal">Rust · Go · TS · Wire</Badge>
 
 <Tip>
-Run `unsloppy check --changed --strict --format agent --verbose` after edits for sub-second D0 static verification across all 133 native rules, and `unsloppy plan --script python` to preview and apply wave-ordered multi-file fixes.
+Run `unsloppy check --changed --strict --format agent --verbose` after edits for sub-second D0 static verification across all 122 native rules, and `unsloppy plan --script python` to preview and apply wave-ordered multi-file fixes.
 </Tip>
 
 This guide walks through installing `unsloppy`, diagnosing local toolchains, configuring layered settings, and passing your first check and verification gate.
@@ -65,7 +65,7 @@ This guide walks through installing `unsloppy`, diagnosing local toolchains, con
     ```
 
     ```bash Cargo (from Git)
-    cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
+    cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.10.0 --locked unsloppy-cli
     unsloppy --version && unsloppy selftest
     ```
 
@@ -76,7 +76,7 @@ This guide walks through installing `unsloppy`, diagnosing local toolchains, con
 
     </CodeGroup>
 
-    `scripts/install.sh` honors `UNSLOPPY_METHOD` (`auto`, `mise`), `UNSLOPPY_VERSION` (`latest` or a tag such as `v0.9.0`), and `UNSLOPPY_INSTALL_DIR` (default `~/.local/bin`). See [Install & Lifecycle](/install-and-lifecycle) for upgrades, shell/IDE completions, and removal.
+    `scripts/install.sh` honors `UNSLOPPY_METHOD` (`auto`, `mise`), `UNSLOPPY_VERSION` (`latest` or a tag such as `v0.10.0`), and `UNSLOPPY_INSTALL_DIR` (default `~/.local/bin`). See [Install & Lifecycle](/install-and-lifecycle) for upgrades, shell/IDE completions, and removal.
   </Step>
   <Step title="Wire hooks and MCP registrations" icon="plug">
     Preview everything first with `--dry-run`, then apply across detected Git, Antigravity, Claude Code, Codex, and Cursor setups:
@@ -87,7 +87,7 @@ This guide walks through installing `unsloppy`, diagnosing local toolchains, con
     ```
   </Step>
   <Step title="Install optional companions" icon="wrench">
-    `unsloppy` runs all 133 native D0 rules with zero external dependencies. Install any companions you want orchestrated automatically in `check` and `gate`:
+    `unsloppy` runs all 122 native D0 rules with zero external dependencies. Install any companions you want orchestrated automatically in `check` and `gate`:
 
     ```bash
     # Multi-language structural linter (module-cycle, tangle, field-leak, time-in-test)

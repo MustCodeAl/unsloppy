@@ -86,15 +86,11 @@ pub struct BadShared {
     for expected in [
         "RUST_DOC_EXAMPLE_UNWRAP",
         "RUST_DERIVABLE_STRUCT_BOUNDS",
-        "RUST_PUBLIC_MISSING_DEBUG",
         "RUST_CUSTOM_ORD_DERIVED_EQ",
         "RUST_ERROR_ENUM_NO_ERROR_IMPL",
-        "RUST_PUB_STD_INTO_IMPL",
-        "RUST_AD_HOC_FROM_STR",
         "RUST_DROP_BLOCKING",
         "RUST_SENSITIVE_FIELD_DEBUG",
         "RUST_ENV_MUTATION_IN_PROD",
-        "RUST_PUB_REF_OPTION_PARAM",
         "RUST_MISMATCHED_SMART_PTR",
     ] {
         assert!(rules.contains(expected), "missing {expected} in {hits:?}");

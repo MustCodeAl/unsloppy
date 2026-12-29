@@ -425,7 +425,8 @@ const ANTIGRAVITY_PLUGIN_AGENTS_RULE: &str = "\
 4. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
 5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, or delegate to `unsloppy-auditor`). Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once in the orchestrator after worker edits land.
 6. **Fast multi-worktree Rust builds**: In parallel Rust worktrees or swarms, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
-7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` receipt.
+7. **BeautifulRust + Clippy lints**: Enforce `rust-best-practices` / `rust-review` / `rust-port` (and `references/bevy.md` for Bevy crates) with drop-in `[lints.rust]`/`[lints.clippy]` + `clippy.toml` (`edition = \"2024\"`).
+8. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` receipt.
 ";
 
 const ANTIGRAVITY_RUST_RULE: &str = "\
@@ -438,7 +439,7 @@ description: Enforce unsloppy Rust soundness, API ergonomics, workspace layering
 # Rust Guardrails (`unsloppy`)
 
 - Read `.unsloppy/crate-context.md` (or run `unsloppy ai crate-context --write`) before adding dependencies or editing crate boundaries so you match the repo's exact edition, MSRV, enabled features, and `crate_order`.
-- Follow BeautifulRust rules (`66` native `RUST_*` checks): zero `unwrap()`/`expect()`/`panic!()`/`todo!()`/`unsafe` in library code, semantic enums over raw `bool` params, preserved error sources (`thiserror`, never `Result<_, String>` or `Box<dyn Error>` in libs), `Debug` on public types (redacted for secrets), `#[expect(lint, reason = \"...\")]` over `#[allow]`, no blocking I/O in `async fn` or `Drop`.
+- Apply BeautifulRust (`rust-best-practices`, `rust-review`, `rust-port`, `references/bevy.md`), ANSSI Secure Rust Guidelines (`MEM-LEAK`, `MEM-UNINIT`, `MEM-FORGET`, `FFI-*`, `LANG-ARITH`, `LANG-SYNC-TRAITS`), and Microsoft Rust Engineering Practices (`CARGO_ENCODED_RUSTFLAGS`, `SOURCE_DATE_EPOCH`, `--locked`, `cargo hack`, `cargo-careful`/`miri`/`cargo-llvm-cov`/`cargo-geiger`/`cargo-vet`/`cargo-audit`/`cargo-deny`), enforced jointly by `53` native non-Clippy `RUST_*` checks and drop-in `[lints.rust]`/`[lints.clippy]` + `clippy.toml` (`edition = \"2024\"`, `max-fn-params-bools = 0`).
 - Keep production Rust source files cohesive (`<= 500` lines) and respect lower-triangular crate dependencies (`unsloppy dsm`).
 - Prefer `mbx` (`mr-boxington`) in multi-worktree/swarm Rust sessions to avoid Cargo target lock contention.
 ";
@@ -471,5 +472,6 @@ description: \"Enforce unsloppy verification honesty, fast static checks, swarm/
 4. **Subagent, swarm & workflow coordination**: Parallel subagents and swarm workers should use read-only MCP checks (`unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`) or delegate to `unsloppy-auditor`; run the final `unsloppy gate --receipt` once in the orchestrator after edits merge.
 5. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
 6. **Fast Rust builds across worktrees**: In multi-worktree or swarm Rust sessions, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
-7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed for UI, copy, accessibility, or comment tasks alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` verification receipt.
+7. **BeautifulRust + Clippy lints**: Enforce `rust-best-practices` / `rust-review` / `rust-port` (plus `references/bevy.md` for Bevy crates) via drop-in `[lints.rust]`/`[lints.clippy]` + `clippy.toml` (`edition = \"2024\"`).
+8. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed for UI, copy, accessibility, or comment tasks alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` verification receipt.
 ";

@@ -39,7 +39,7 @@ const ECOSYSTEM_GUIDES: &[GuideSpec] = &[
         triggers: &["bevy", "bevy_ecs", "bevy_app"],
         rationale: "Bevy builds system arguments via dependency injection, so generic Rust rules on imports and parameters misfire unless exempted, while ECS aliasing panics at runtime.",
         rules: &[
-            "Exemptions: keep `use bevy::prelude::*;`, by-value `Res<T>` / `Query<...>` system params, and public fields on plain-data components.",
+            "Exemptions (Bevy 0.20): keep `use bevy::prelude::*;`, by-value `Res<T>` / `Query<...>` system params, public plain-data component fields, and add the 4 Bevy allows (`elided_lifetimes_in_paths`, `needless_pass_by_value`, `type_complexity`, `too_many_arguments`).",
             "Soundness: never place two queries in the same system that can mutably access the same component without `Without<...>` or `ParamSet` (prevents B0001 first-frame panic).",
             "Do not call `.single().unwrap()` when entities can despawn; match `get_single()` cleanly.",
             "Remember `Commands` are deferred until the end of the schedule stage; order dependent systems explicitly.",
@@ -111,7 +111,9 @@ const ECOSYSTEM_GUIDES: &[GuideSpec] = &[
         triggers: &["pyo3", "napi", "napi-derive", "wasm-bindgen"],
         rationale: "Cross-language FFI boundaries must preserve source behavior, panic safety, and memory invariants.",
         rules: &[
-            "Confine `unsafe` to minimal audited FFI shims with concrete `// SAFETY:` invariants and never unwind Rust panics across FFI boundaries.",
+            r#"ANSSI FFI rules: confine `unsafe` to minimal audited shims with `// SAFETY:`, use only `#[repr(C)]`/portable `c_*` types (never Rust enums or `Drop` types across FFI), check foreign pointers/values before deref, mark extern fn pointers `unsafe extern "C"`, and catch panics at every FFI boundary (`FFI-NOPANIC`)."#,
+            "ANSSI memory rules: never use `mem::uninitialized()`, `mem::forget()`, or `Box::leak()`; pair every `into_raw()` with exactly one `from_raw()`; justify every `unsafe impl Send/Sync` (`LANG-SYNC-TRAITS`).",
+            r#"Microsoft Rust Engineering Practices: honor `SOURCE_DATE_EPOCH` in `build.rs`, use `CARGO_ENCODED_RUSTFLAGS` over `RUSTFLAGS` in CI, optimize dev deps (`[profile.dev.package."*"] opt-level = 2`), verify `--no-default-features` / `cargo hack --each-feature`, and audit `unsafe` via `cargo-careful` / `miri` / `cargo-geiger`."#,
             "Validate behavioral parity with recorded differential inputs and error-type checks (`PORTING.md`).",
         ],
     },

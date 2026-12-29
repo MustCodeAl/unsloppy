@@ -14,7 +14,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use rayon::prelude::*;
 use unsloppy_scan::walker::ScannedFile;
@@ -23,6 +22,7 @@ use unsloppy_schema::hash::fnv1a_64_hex;
 use unsloppy_schema::types::{AuditSummary, Finding, Lang, RepoConfig, VerificationReceipt};
 use unsloppy_store::SyncStore;
 
+use crate::native_cache::file_metadata_stamp;
 use crate::pack::ScanScope;
 
 const RUST_ECO_ROOT_FILES: &[&str] = &[
@@ -180,8 +180,10 @@ impl CompanionFingerprints {
         let mut cfg_buf = String::with_capacity(256);
         let _ = writeln!(
             cfg_buf,
-            "scope={scope_tag}|lang={lang_filter:?}|rust_feat={:?}|rust_target={:?}",
-            config.rust_feature_selection, config.rust_target
+            "ver={}|scope={scope_tag}|lang={lang_filter:?}|rust_feat={:?}|rust_target={:?}",
+            env!("CARGO_PKG_VERSION"),
+            config.rust_feature_selection,
+            config.rust_target
         );
         for rule in disabled {
             let _ = writeln!(cfg_buf, "dis={rule}");
@@ -509,19 +511,6 @@ fn read_git_head_fast(root: &Path) -> Option<String> {
         return None;
     }
     (!head.is_empty()).then(|| head.to_owned())
-}
-
-fn file_metadata_stamp(path: &Path) -> String {
-    let Ok(meta) = fs::metadata(path) else {
-        return "missing".to_string();
-    };
-    let len = meta.len();
-    let nanos = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0u128, |d| d.as_nanos());
-    format!("{len}:{nanos}")
 }
 
 #[cfg(test)]

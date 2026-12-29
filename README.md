@@ -8,7 +8,7 @@ A lean Rust engineering harness that catches AI-generated code slop, API guideli
 
 1. **Evidence-Based Dependencies & Pure Safe Rust**: Uses audited permissive crates where they deliver correctness or speed wins ([`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) `3.17` with `macros`/`schemars` for the stdio MCP server, [`mcp-dock-lib-rs`](https://crates.io/crates/mcp-dock-lib-rs) `0.5.0` for multi-client MCP registration across 46 AI clients, [`usage-rs`](https://usage.jdx.dev/rust/) `7.7` for declarative CLI parsing, `ValueEnum`, `ArgGroup`, `Config`, dynamic help, shell completions, man pages, and Usage KDL specs, and `anstream` + `anstyle` `1.0` for `NO_COLOR`/`CLICOLOR`/TTY-safe terminal colors). The codebase enforces `#![forbid(unsafe_code)]`, maintains a strict 15-crate lower-triangular DSM, targets your system Rust **1.101+** toolchain (`edition = "2024"`, `style_edition = "2024"`, with no pinned `rust-toolchain.toml` download), uses `mimalloc` + stabilized `std::alloc::Allocator` and thread-local `oxc_allocator` arenas, `globset` glob matching, `aho-corasick` SIMD secret prefiltering, and a content-addressed companion cache for fast scanning, and builds with ThinLTO.
 2. **Four Verification Layers**:
-   - **`D0` (Pure Static, sub-second, zero compiler or AI)**: 135 native deterministic rules across `CORE_*` (20, including `CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, and 5 Twelve-Factor App rules `CORE_12F_*`), `UI_*` (16, backed by `cssparser`, `csscolorparser`, and `scraper` for native WCAG 2.x contrast, keyboard/focus a11y, missing `img alt`, unlabeled form controls, skipped heading levels, positive `tabindex`, `transition: all`, reduced-motion, glassmorphism, AI gradients, `100vh`, UI copy clichés, and decorative emojis), `RUST_*` (66) (AST-backed soundness, 12 BeautifulRust idioms, error-handling, ownership, async, and API ergonomics checks, including `RUST_DERIVABLE_STRUCT_BOUNDS`, `RUST_CUSTOM_ORD_DERIVED_EQ`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_ERROR_ENUM_NO_ERROR_IMPL`, `RUST_DOC_EXAMPLE_UNWRAP`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, `RUST_DROP_BLOCKING`, `RUST_SENSITIVE_FIELD_DEBUG`, `RUST_ENV_MUTATION_IN_PROD`, `RUST_PUB_REF_OPTION_PARAM`, and `RUST_MISMATCHED_SMART_PTR`), `GO_*` (18, including root & nested monorepo `.go-arch-lint.yml` v3 checks, background UI mutations & render-body signal writes), `TS_*` (11), and `WIRE_*` (4), plus GitHub Actions template-injection/permission/macOS-tarball audits, Rust UTF-8 byte-slice, HTTP client timeout, unbounded `to_bytes` & AST regex guards, TS double-cast & `ts_layer_order` boundaries, `[[custom_rules]]`, scoped `[[exceptions]]`, file-level `// unsloppy:allow-file` waivers, configurable `max_prod_file_lines` / `max_fn_lines` / `max_dir_files` (with per-language `*_by_lang` overrides), and strict `unsloppy.toml` crate-layer boundaries.
+   - **`D0` (Pure Static, sub-second, zero compiler or AI)**: 122 native deterministic rules across `CORE_*` (20, including `CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, and 5 Twelve-Factor App rules `CORE_12F_*`), `UI_*` (16, backed by `cssparser`, `csscolorparser`, and `scraper` for native WCAG 2.x contrast, keyboard/focus a11y, missing `img alt`, unlabeled form controls, skipped heading levels, positive `tabindex`, `transition: all`, reduced-motion, glassmorphism, AI gradients, `100vh`, UI copy clichés, and decorative emojis), `RUST_*` (53) (AST-backed soundness, 12 BeautifulRust idioms, error-handling, ownership, async, and API ergonomics checks, including `RUST_DERIVABLE_STRUCT_BOUNDS`, `RUST_CUSTOM_ORD_DERIVED_EQ`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_ERROR_ENUM_NO_ERROR_IMPL`, `RUST_DOC_EXAMPLE_UNWRAP`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, `RUST_DROP_BLOCKING`, `RUST_SENSITIVE_FIELD_DEBUG`, `RUST_ENV_MUTATION_IN_PROD`, `RUST_PUB_REF_OPTION_PARAM`, and `RUST_MISMATCHED_SMART_PTR`), `GO_*` (18, including root & nested monorepo `.go-arch-lint.yml` v3 checks, background UI mutations & render-body signal writes), `TS_*` (11), and `WIRE_*` (4), plus GitHub Actions template-injection/permission/macOS-tarball audits, Rust UTF-8 byte-slice, HTTP client timeout, unbounded `to_bytes` & AST regex guards, TS double-cast & `ts_layer_order` boundaries, `[[custom_rules]]`, scoped `[[exceptions]]`, file-level `// unsloppy:allow-file` waivers, configurable `max_prod_file_lines` / `max_fn_lines` / `max_dir_files` (with per-language `*_by_lang` overrides), and strict `unsloppy.toml` crate-layer boundaries.
    - **`D1` (Compiler & Toolchain)**: Integrates feature-aligned `cargo fmt`/`clippy`/`test`/`nextest`/`doc` (`RUSTDOCFLAGS=-D warnings`)/`cargo-deny`/`cargo-audit`/`cargo-outdated`/`cargo-shear` (`cargo-machete` fallback)/`deslop-please` (v0.3.0+ across Rust/Go/TS + multi-language `check`)/`cargo-deslopfy` (v0.5.0+ with `--changed-since` & baseline tracking)/`cargo-semver-checks`, `gofmt`/`go vet`/`mygo vet`/`go test -race`/`golangci-lint`/`deadcode`/`go-arch-lint`/`govulncheck`/`capslock`, `zizmor`, and `tsc`/`oxlint`/`biome`/`eslint`/`knip`.
    - **`D2` (Runtime & Formal)**: Bounded resource limits, race tests, `nilaway` (`PrePr`), target-triggered `rust_kani` (`#[kani::proof]`) and `ts_tla` (`tla-ts` over `*.tla.{ts,tsx,mts,js,mjs}`, `*.tla`+`.cfg`, or workspace-relative `ts_tla_specs` in `unsloppy.toml`, honoring `exclude_dirs` and failing loudly on missing paths), `unsloppy selftest` live planted-defect verification (`138/138`), and **Able-to-fail** (proven to fail loudly on a real broken example before trusting a pass) formal/invariant checks.
    - **`A1` (AI Cognitive & Copy Clarity)**: Concise engineering principles, 3-layer Rust metacognition & review/port playbooks, offline crate-context generation (`unsloppy ai crate-context`), deletion-first audits, blinded evaluation hygiene, multi-harness plugin generation (10 skills + Google Antigravity `.agents/` rules & discovery manifests), and an independent third-party `copy-clarity-reviewer` subagent.
@@ -37,13 +37,13 @@ A lean Rust engineering harness that catches AI-generated code slop, API guideli
 # Option 1: Install prebuilt release binary via mise (recommended)
 mise use -g github:MustCodeAl/unsloppy
 # Or link the bundled mise plugin directly:
-mise plugins link unsloppy ./contrib/mise/unsloppy && mise use -g unsloppy@0.9.0
+mise plugins link unsloppy ./contrib/mise/unsloppy && mise use -g unsloppy@0.10.0
 
 # Option 2: One-line installer (prefers mise, then verified GitHub release tarball, then system Cargo)
 curl -fsSL https://raw.githubusercontent.com/MustCodeAl/unsloppy/main/scripts/install.sh | sh
 
 # Option 3: Install from Git with your system Cargo/rustc (Rust 1.101+)
-cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.10.0 --locked unsloppy-cli
 
 # Option 4: Install from a local checkout
 cargo install --path crates/cli --locked
@@ -80,7 +80,7 @@ unsloppy check --changed --strict --agent --verbose
 # 5. Run full verification gate and record an honest receipt (phase: post-build)
 unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json
 
-# 6. Run live planted-defect selftest (138/138) to prove the harness catches real bugs
+# 6. Run live planted-defect selftest (125/125) to prove the harness catches real bugs
 unsloppy selftest
 
 # 7. Diff a PR head receipt against a receipt captured on your base branch (phase: pre-pr)
@@ -102,7 +102,7 @@ Add `unsloppy` to your `Cargo.toml` to invoke checks, gates, DSM layering, depen
 
 ```toml
 [dependencies]
-unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.9.0" }
+unsloppy = { git = "https://github.com/MustCodeAl/unsloppy.git", tag = "v0.10.0" }
 ```
 
 ```rust
@@ -122,7 +122,7 @@ See [`docs/library-api.mdx`](docs/library-api.mdx) for all methods on `Unsloppy`
 
 ## AI Agent Harness & `rmcp` MCP Integration (46 AI Clients via `mcp-dock-lib-rs` `0.5.0`)
 
-Canonical principles, skills, and reviewer agents live in `ai/`. Sync multi-harness plugin files deterministically, inspect local crate APIs offline, and connect the `rmcp 3.17` stdio MCP server (15 tools + 6 guided prompts; waivers stay human-only in the CLI) across 46 supported AI clients via `mcp-dock-lib-rs` `0.5.0`:
+Canonical principles, skills, and reviewer agents live in `ai/`. Sync multi-harness plugin files deterministically, inspect local crate APIs offline, and connect the `rmcp 3.17` stdio MCP server (16 tools + 6 guided prompts; waivers stay human-only in the CLI) across 46 supported AI clients via `mcp-dock-lib-rs` `0.5.0`:
 
 ```bash
 unsloppy ai sync                                      # generate plugin.json, .claude-plugin/, .codex-plugin/, .cursor-plugin/, .agents/, skills/, agents/
@@ -146,7 +146,7 @@ unsloppy mcp                                          # run the rmcp 3.17 MCP se
 | [`docs/configuration.mdx`](docs/configuration.mdx) | Complete 6-layer config schema & precedence (`defaults < global < mise < project < local < env`), all `unsloppy.toml` keys, `UNSLOPPY_*` env vars, and `unsloppy config`. |
 | [`docs/output-and-filtering.mdx`](docs/output-and-filtering.mdx) | All 9 output formats (`human`, `agent`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, plus `summary_only`), deduplicated `--verbose` cards, 13 `--group-by` dimensions, triage filters, and JSON token shaping. |
 | [`docs/receipts-and-gates.mdx`](docs/receipts-and-gates.mdx) | Verification phases (`pre-commit`, `post-build`, `pre-pr`), `DEGRADED`/`TAINTED` semantics, `--with` deep Rust tools, capability surfaces, and `inspect --diff` regression blocking. |
-| [`docs/rules-catalog.mdx`](docs/rules-catalog.mdx) | Exhaustive reference for all 133 native `D0` rules (`CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), AST/lexical fallback, ingested companion rules, `[[custom_rules]]`, scoped `[[exceptions]]`, `// unsloppy:allow-file`, and human-only waivers. |
+| [`docs/rules-catalog.mdx`](docs/rules-catalog.mdx) | Exhaustive reference for all 122 native `D0` rules (`CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), AST/lexical fallback, ingested companion rules, `[[custom_rules]]`, scoped `[[exceptions]]`, `// unsloppy:allow-file`, and human-only waivers. |
 | [`docs/library-api.mdx`](docs/library-api.mdx) | Programmatic Rust library API (`crates/unsloppy`): `Unsloppy`, `CheckRequest`, `CheckOutcome`, `GateRequest`, `UnsloppyError`, DSM/deps/timings/crate-context, and re-exported types. |
 | [`docs/mcp-server.mdx`](docs/mcp-server.mdx) | Stdio `rmcp 3.17` MCP server reference: all 15 `unsloppy_*` tools (schemas & annotations), 6 guided prompts, waiver blocking, 46 AI clients via `mcp-dock-lib-rs`, and `tokensave` pairing. |
 | [`docs/cli-reference.mdx`](docs/cli-reference.mdx) | Complete command-by-command reference auto-generated from `usage-rs` (`completions/unsloppy.usage.kdl` + `man/man1/unsloppy.1`). |

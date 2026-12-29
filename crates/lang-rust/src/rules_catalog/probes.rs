@@ -5,12 +5,12 @@ use unsloppy_schema::types::RuleProbe;
 use super::idiom_probes::IDIOM_PROBES;
 use super::idiom_rules::concat_arrays;
 
-const ALL_RUST_PROBES: [RuleProbe; 66] = concat_arrays(&BASE_RUST_PROBES, &IDIOM_PROBES);
+const ALL_RUST_PROBES: [RuleProbe; 53] = concat_arrays(&BASE_RUST_PROBES, &IDIOM_PROBES);
 
-/// Able-to-fail probes covering all 66 Rust D0 rules.
+/// Able-to-fail probes covering all 53 Rust D0 rules.
 pub const RUST_PROBES: &[RuleProbe] = &ALL_RUST_PROBES;
 
-const BASE_RUST_PROBES: [RuleProbe; 39] = [
+const BASE_RUST_PROBES: [RuleProbe; 35] = [
     RuleProbe {
         rule_id: "RUST_PROD_UNWRAP",
         bad_files: &[("src/main.rs", "fn f(x: Option<i32>) -> i32 { x.unwrap() }")],
@@ -39,11 +39,6 @@ const BASE_RUST_PROBES: [RuleProbe; 39] = [
         )],
     },
     RuleProbe {
-        rule_id: "RUST_DBG_OR_TODO",
-        bad_files: &[("src/main.rs", "fn f(x: i32) -> i32 { dbg!(x) }")],
-        good_files: &[("src/main.rs", "fn f(x: i32) -> i32 { x + 1 }")],
-    },
-    RuleProbe {
         rule_id: "RUST_UNDOCUMENTED_UNSAFE",
         bad_files: &[("src/main.rs", "fn f() { unsafe { } }")],
         good_files: &[(
@@ -63,14 +58,6 @@ const BASE_RUST_PROBES: [RuleProbe; 39] = [
         )],
     },
     RuleProbe {
-        rule_id: "RUST_ALLOW_WITHOUT_REASON",
-        bad_files: &[("src/main.rs", "#[allow(clippy::too_many_lines)]\nfn f() {}")],
-        good_files: &[(
-            "src/main.rs",
-            "#[expect(clippy::too_many_lines, reason = \"State machine transition table stays readable together\")]\nfn f() {}",
-        )],
-    },
-    RuleProbe {
         rule_id: "RUST_BROAD_ALLOW",
         bad_files: &[("src/main.rs", "#[allow(warnings)]\nfn f() {}")],
         good_files: &[(
@@ -87,27 +74,6 @@ const BASE_RUST_PROBES: [RuleProbe; 39] = [
         good_files: &[(
             "src/main.rs",
             "#[expect(dead_code, reason = \"Used by Windows backend only under conditional cfg\")]\nfn f() {}",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_PRINTLN_IN_LIB",
-        bad_files: &[
-            ("src/helpers.rs", "pub fn f() { println!(\"hello\"); }"),
-            ("src/lib.rs", "pub mod helpers;"),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            ("src/helpers.rs", "pub fn f() -> &'static str { \"hello\" }"),
-            ("src/lib.rs", "pub mod helpers;"),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-    },
-    RuleProbe {
-        rule_id: "RUST_RAW_BOOL_PARAM",
-        bad_files: &[("src/main.rs", "fn save(force: bool) { let _ = force; }")],
-        good_files: &[(
-            "src/main.rs",
-            "enum Mode { Keep, Force } fn save(mode: Mode) { let _ = mode; }",
         )],
     },
     RuleProbe {
@@ -305,33 +271,14 @@ const BASE_RUST_PROBES: [RuleProbe; 39] = [
         good_files: &[("src/main.rs", "#![forbid(unsafe_code)]\nfn main() {}")],
     },
     RuleProbe {
-        rule_id: "RUST_ALLOW_OVER_EXPECT",
+        rule_id: "RUST_MISSING_CLIPPY_LINTS",
         bad_files: &[(
-            "src/main.rs",
-            "#[allow(dead_code, reason = \"Retained for Unix backend configuration parity\")]\nfn helper() {}",
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
         )],
         good_files: &[(
-            "src/main.rs",
-            "#[expect(dead_code, reason = \"Retained for Unix backend configuration parity\")]\nfn helper() {}",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_BORROWED_OWNED_PARAM",
-        bad_files: &[(
-            "src/main.rs",
-            "fn greet(name: &String) -> usize { name.len() }",
-        )],
-        good_files: &[(
-            "src/main.rs",
-            "fn greet(name: &str) -> usize { name.len() }",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_GLOB_IMPORT",
-        bad_files: &[("src/main.rs", "use std::collections::*;\nfn main() {}")],
-        good_files: &[(
-            "src/main.rs",
-            "use std::collections::BTreeMap;\nfn main() { let _m: BTreeMap<u8, u8> = BTreeMap::new(); }",
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n",
         )],
     },
     RuleProbe {
@@ -351,6 +298,28 @@ const BASE_RUST_PROBES: [RuleProbe; 39] = [
         good_files: &[(
             "src/main.rs",
             "fn keep(s: String) -> std::mem::ManuallyDrop<String> { std::mem::ManuallyDrop::new(s) }",
+        )],
+    },
+    RuleProbe {
+        rule_id: "RUST_MEM_LEAK",
+        bad_files: &[(
+            "src/main.rs",
+            "fn pin(s: String) -> &'static str { Box::leak(s.into_boxed_str()) }",
+        )],
+        good_files: &[(
+            "src/main.rs",
+            "use std::sync::OnceLock; fn pin(s: String) -> &'static str { static CELL: OnceLock<String> = OnceLock::new(); CELL.get_or_init(|| s).as_str() }",
+        )],
+    },
+    RuleProbe {
+        rule_id: "RUST_UNINIT_MEMORY",
+        bad_files: &[(
+            "src/main.rs",
+            "fn bad() -> u32 { unsafe { std::mem::uninitialized() } }",
+        )],
+        good_files: &[(
+            "src/main.rs",
+            "fn good() -> u32 { std::mem::MaybeUninit::<u32>::new(0).into_inner() }",
         )],
     },
     RuleProbe {

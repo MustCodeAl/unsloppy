@@ -23,7 +23,7 @@ keywords:
 ## Foundational invariants
 
 1. **Strict vertical layering**: Domain schemas, configuration loaders, policy ratchets, report renderers, Turso persistence, and parallel scanning live in language-agnostic core crates (`unsloppy-schema` through `unsloppy-engine`). Language-specific AST scanners and toolchain drivers implement `unsloppy_engine::pack::LanguagePack`, while delivery transports (`unsloppy-mcp`, `unsloppy-cli`) stay thin adapters at the top of the DAG.
-2. **Able to fail**: Every static rule (`CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), build-gate check, and receipt regression probe ships with both a deliberately broken negative fixture proving it catches defective code and a clean positive fixture proving it stays silent on valid code (`138/138` in `unsloppy selftest`).
+2. **Able to fail**: Every static rule (`CORE_*`, `UI_*`, `RUST_*`, `GO_*`, `TS_*`, `WIRE_*`), build-gate check, and receipt regression probe ships with both a deliberately broken negative fixture proving it catches defective code and a clean positive fixture proving it stays silent on valid code (`125/125` in `unsloppy selftest`).
 3. **Self-explanatory diagnostics**: Every `RuleSpec`, `Finding` (`what` / `why` / `fix`), CLI help page, error diagnostic, and receipt summary states what failed, why it matters, and the exact command or edit that resolves it.
 4. **Honest verification**: Skipped checks, missing optional tools, active or expired waivers, dirty git trees, and production `unsafe`/FFI/inline assembly are never concealed behind a green pass. `VerificationReceipt` marks the run `TAINTED` with explicit `taint_reasons`.
 
@@ -60,7 +60,7 @@ flowchart TD
   end
 
   subgraph L3["Layer 3: MCP Transport (mcp)"]
-    mcp["unsloppy-mcp (rmcp 3.17 stdio · tokio::fs + spawn_blocking · 15 tools · 6 prompts)"]
+    mcp["unsloppy-mcp (rmcp 3.17 stdio · tokio::fs + spawn_blocking · 16 tools · 6 prompts)"]
   end
 
   subgraph L2["Layer 2: Cognitive Harness and Facade (ai / facade)"]
@@ -69,7 +69,7 @@ flowchart TD
   end
 
   subgraph L1["Layer 1: Language and Boundary Packs (pack)"]
-    prust["unsloppy-lang-rust (66 rules · syn AST · BeautifulRust · D1/D2 · deps · timings · crate_context)"]
+    prust["unsloppy-lang-rust (53 rules · syn AST · BeautifulRust + Clippy · D1/D2 · deps · timings · crate_context)"]
     pgo["unsloppy-lang-go (18 rules · tree-sitter-go AST · .go-arch-lint.yml · D1/D2)"]
     pts["unsloppy-lang-ts (11 rules · oxc_parser AST · ts_layer_order · tla-ts · D1/D2)"]
     pwire["unsloppy-lang-wire (4 cross-language contract rules)"]
@@ -255,7 +255,7 @@ Every edge in the workspace adjacency matrix <Latex>M</Latex> must stay strictly
 | 5 | `unsloppy-store` | `core` | Embedded `turso 0.8.4` SQL store (`UnsloppyStore`, `SyncStore`) persisted outside git working trees at `$XDG_CACHE_HOME/unsloppy/store/<repo-hash>.db` for `runs`, indexed `findings`, and concurrent per-tool `companion_cache` rows. | `unsloppy-schema` |
 | 6 | `unsloppy-scan` | `core` | Parallel file walker (`ignore::WalkBuilder`), thread-local `bumpalo` `SCAN_ARENA` + `std::alloc::Allocator` `LineIndex<A>`, `memchr` newline indexing, `aho-corasick` SIMD secret prefilter, 18 `CORE_*` + 16 `UI_*` rules (`cssparser`, `csscolorparser`, `scraper`), GitHub Actions YAML checks, and `15x15` `unsloppy dsm` / `CORE_BOUNDARY_DAG`. | `unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy` |
 | 7 | `unsloppy-engine` | `core` | `LanguagePack` trait, parallel `run_check`/`run_gate`/`run_doctor`/`run_init` orchestration, Turso-backed companion cache (`UNSLOPPY_NO_CACHE=1` bypass, language-aware `--changed` skipping), companion ingestion (`deslop-please`, `cargo-deslopfy`, `cargo-audit`, `cargo-outdated`, `tokensave`, `anti-slop`), uniform `[[exceptions]]`/waivers, and `run_selftest`. | `unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy`, `unsloppy-report`, `unsloppy-store`, `unsloppy-scan` |
-| 8 | `unsloppy-lang-rust` | `pack` | `RustPack`: 66-rule static scanner (`RUST_RULES`), `syn` + `proc-macro2` AST & lexical fallback hybrid, `Cargo.lock` dependency audit, offline `crate_context` & local registry API extraction, `cargo build --timings` parser, `cargo-nextest`/`cargo-audit`/`cargo-outdated`/`cargo-careful`/`mbx` D1/D2 gate. | `unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy`, `unsloppy-scan`, `unsloppy-engine` |
+| 8 | `unsloppy-lang-rust` | `pack` | `RustPack`: 53-rule static scanner (`RUST_RULES`), `syn` + `proc-macro2` AST & lexical fallback hybrid, `Cargo.lock` dependency audit, offline `crate_context` & local registry API extraction, `cargo build --timings` parser, `cargo-nextest`/`cargo-audit`/`cargo-outdated`/`cargo-careful`/`mbx` D1/D2 gate. | `unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy`, `unsloppy-scan`, `unsloppy-engine` |
 | 9 | `unsloppy-lang-go` | `pack` | `GoPack`: 18 static D0 rules (`GO_RULES`), `tree-sitter-go` AST + lexical fallback, `.go-arch-lint.yml` v3 boundary enforcement, Go D1/D2 gate (`gofmt`, `go vet`, `mygo vet`, `go test -race`, `golangci-lint`, `deadcode`, `go-arch-lint`, `govulncheck`, `nilaway`, `capslock`). | `unsloppy-schema`, `unsloppy-sys`, `unsloppy-scan`, `unsloppy-engine` |
 | 10 | `unsloppy-lang-ts` | `pack` | `TypeScriptPack`: 11 static D0 rules (`TS_RULES`), `oxc_parser` AST + lexical fallback, `ts_layer_order` architecture checks, TS D1/D2 gate (`tsc`, `oxlint`/`biome`/`eslint`, `knip`, `tla-ts`). | `unsloppy-schema`, `unsloppy-sys`, `unsloppy-policy`, `unsloppy-scan`, `unsloppy-engine` |
 | 11 | `unsloppy-lang-wire` | `pack` | `WirePack`: 4 cross-language contract rules (`WIRE_RULES`) spanning Rust/Go backends and TypeScript frontends. | `unsloppy-schema`, `unsloppy-scan`, `unsloppy-engine` |

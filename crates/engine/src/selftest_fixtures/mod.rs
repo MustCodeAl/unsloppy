@@ -58,7 +58,7 @@ pub(crate) struct PlantedFixture {
     pub(crate) good_files: &'static [(&'static str, &'static str)],
 }
 
-const DEMO_CARGO: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const DEMO_CARGO: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n";
 
 pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
     PlantedFixture {

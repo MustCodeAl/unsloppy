@@ -45,7 +45,7 @@ fn rmcp_server_info_tools_and_prompts_metadata_are_complete() {
     assert!(info.capabilities.prompts.is_some());
 
     let tools = server.list_tool_defs();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 16);
     for expected in [
         "unsloppy_doctor",
         "unsloppy_check",
@@ -62,6 +62,7 @@ fn rmcp_server_info_tools_and_prompts_metadata_are_complete() {
         "unsloppy_init",
         "unsloppy_hooks_install",
         "unsloppy_batch_script",
+        "unsloppy_history",
     ] {
         assert!(
             tools.iter().any(|t| t.name.as_ref() == expected),
@@ -127,9 +128,10 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     .await
     .unwrap();
     let tools = tools_resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 16);
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_check"));
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_batch_script"));
+    assert!(tools.iter().any(|t| t["name"] == "unsloppy_history"));
 
     // 3. prompts/list + prompts/get
     let prompts_resp = send_and_recv(

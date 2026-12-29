@@ -5,6 +5,7 @@ mod prompts;
 pub mod tools;
 mod tools_async;
 mod tools_extra;
+mod tools_history;
 
 use std::sync::Arc;
 
@@ -28,9 +29,10 @@ use crate::params::{
     AiSyncOutputSchema, AiSyncParams, BatchScriptOutputSchema, BatchScriptParams,
     CheckOutputSchema, CheckParams, CrateContextOutputSchema, CrateContextParams, CwdParams,
     DepsOutputSchema, DoctorOutputSchema, DsmOutputSchema, EmptyParams, GateOutputSchema,
-    GateParams, HooksInstallOutputSchema, HooksInstallParams, InitOutputSchema, InitParams,
-    InspectOutputSchema, InspectParams, ReviewCopyOutputSchema, RulesOutputSchema, RulesParams,
-    SelftestOutputSchema, SelftestParams, TimingsOutputSchema, TimingsParams,
+    GateParams, HistoryOutputSchema, HistoryParams, HooksInstallOutputSchema, HooksInstallParams,
+    InitOutputSchema, InitParams, InspectOutputSchema, InspectParams, ReviewCopyOutputSchema,
+    RulesOutputSchema, RulesParams, SelftestOutputSchema, SelftestParams, TimingsOutputSchema,
+    TimingsParams,
 };
 use crate::tools::{
     ToolCallResult, cwd_path, run_ai_sync_tool, run_check_tool, run_crate_context_tool,
@@ -40,8 +42,9 @@ use crate::tools_async::{run_deps_tool_async, run_inspect_tool_async, run_timing
 use crate::tools_extra::{
     run_batch_script_tool, run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool,
 };
+use crate::tools_history::run_history_tool_async;
 
-const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: `unsloppy_check` returns dedicated zero-ANSI rule-deduplicated agent diagnostics (with full What/Why/Fix/Code, concurrency waves, and next actions) backed by 133 native D0 rules + cached deslop-please/deslopfy/tokensave/anti-slop companions. Pair with `unsloppy_batch_script` for multi-file cleanup waves, `unsloppy_crate_context` before editing Rust crates, and `unsloppy_gate` before PRs. Waivers stay human-only in the CLI.";
+const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: `unsloppy_check` returns lean, zero-ANSI rule-deduplicated agent diagnostics backed by 122 native D0 rules + Turso-cached companions (use `files`, `hunks_only`, `fast`, or `include_details` to control scope and detail). Use `unsloppy_history` to inspect recent Turso runs and fixed/introduced finding deltas, `unsloppy_batch_script` for multi-file cleanup waves, `unsloppy_crate_context` before editing Rust crates, and `unsloppy_gate` before PRs. Waivers stay human-only in the CLI.";
 
 /// Errors returned while starting or running the `rmcp` MCP server.
 #[derive(Debug, thiserror::Error)]
@@ -69,7 +72,7 @@ impl From<McpWorkerError> for ErrorData {
     }
 }
 
-/// `rmcp` [`ServerHandler`] exposing all 15 `unsloppy_*` tools (plus refused `unsloppy_waive`) and 6 guided prompts.
+/// `rmcp` [`ServerHandler`] exposing all 16 `unsloppy_*` tools (plus refused `unsloppy_waive`) and 6 guided prompts.
 #[derive(Clone)]
 pub struct UnsloppyMcpServer {
     packs: Arc<[&'static dyn LanguagePack]>,
@@ -152,7 +155,7 @@ impl UnsloppyMcpServer {
 
     #[tool(
         name = "unsloppy_check",
-        description = "Run sub-second static checks (D0) plus companion integrations (deslop-please v0.3.0+, cargo-deslopfy v0.5.0+, tokensave, anti-slop) across Rust, Go, TypeScript, and Wire contracts.",
+        description = "Run sub-second incremental Turso-cached D0 static checks plus companion integrations across Rust, Go, TypeScript, and Wire contracts. Supports exact `files`, `hunks_only`, `fast` (cached companions only), and lean structured output by default (`include_details: true` for full triage sections).",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -410,6 +413,25 @@ impl UnsloppyMcpServer {
         })
         .await
     }
+
+    #[tool(
+        name = "unsloppy_history",
+        description = "List recent persisted Turso verification runs for a repository and optionally diff the latest 2 runs for score delta, fixed findings, and newly introduced findings.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn unsloppy_history(
+        &self,
+        Parameters(params): Parameters<HistoryParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let root = cwd_path(params.cwd.as_deref());
+        Ok(run_history_tool_async(&root, params)
+            .await
+            .into_call_tool_result())
+    }
 }
 
 fn attach_output_schema(mut tool: Tool) -> Tool {
@@ -429,6 +451,7 @@ fn attach_output_schema(mut tool: Tool) -> Tool {
         "unsloppy_init" => Some(schema_for_output::<InitOutputSchema>()),
         "unsloppy_hooks_install" => Some(schema_for_output::<HooksInstallOutputSchema>()),
         "unsloppy_batch_script" => Some(schema_for_output::<BatchScriptOutputSchema>()),
+        "unsloppy_history" => Some(schema_for_output::<HistoryOutputSchema>()),
         _ => None,
     };
     if let Some(s) = schema {

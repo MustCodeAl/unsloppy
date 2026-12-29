@@ -104,7 +104,7 @@ impl UnsloppyStore {
         Ok(store)
     }
 
-    fn connect(&self) -> Result<Connection, StoreError> {
+    pub(crate) fn connect(&self) -> Result<Connection, StoreError> {
         let conn = self.db.connect()?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         Ok(conn)
@@ -431,7 +431,7 @@ fn decode_run_row(row: &Row) -> Result<StoredRun, StoreError> {
     })
 }
 
-fn decode_finding_row(row: &Row) -> Result<Finding, StoreError> {
+pub(crate) fn decode_finding_row(row: &Row) -> Result<Finding, StoreError> {
     let lang_raw = col_text(row, 1)?;
     let layer_raw = col_text(row, 2)?;
     let sev_raw = col_text(row, 3)?;

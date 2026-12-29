@@ -8,7 +8,8 @@ use serde::Serialize;
 use serde_json::Value;
 use unsloppy_schema::types::{Lang, RuleProbe};
 
-use crate::pack::LanguagePack;
+use crate::native_cache::CachePolicy;
+use crate::pack::{CompanionMode, LanguagePack};
 use crate::runner::{CheckOptions, run_check};
 use crate::selftest_fixtures::{
     PLANTED_FIXTURES, PlantedFixture, run_capability_creep_probe, run_receipt_regression_probe,
@@ -153,6 +154,8 @@ fn run_planted_fixture(
     }
 
     let mut opts = CheckOptions::default_now();
+    opts.cache_mode = CachePolicy::Disabled;
+    opts.companion_mode = CompanionMode::Skip;
     if fixture.lang != Lang::Agnostic {
         opts.lang_filter = Some(fixture.lang);
     }
@@ -191,6 +194,8 @@ fn run_pack_probe(
     }
 
     let mut opts = CheckOptions::default_now();
+    opts.cache_mode = CachePolicy::Disabled;
+    opts.companion_mode = CompanionMode::Skip;
     opts.lang_filter = Some(lang);
     evaluate_probe_pair(
         probe.rule_id,

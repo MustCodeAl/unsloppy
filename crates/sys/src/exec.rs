@@ -253,12 +253,11 @@ fn probe_cache() -> &'static Mutex<HashMap<ProbeCacheKey, Option<String>>> {
     PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Fast pure-Rust `PATH` (and `$CARGO_HOME/bin`) executable check powered by `which`,
-/// avoiding failing subprocesses or slow `cargo` shims for uninstalled optional tools.
+/// Resolves the full executable path for `program` on `PATH` (or `$CARGO_HOME/bin` for `cargo-*` tools).
 #[must_use]
-pub fn binary_exists_on_path(program: &str) -> bool {
-    if which::which(program).is_ok() {
-        return true;
+pub fn resolve_binary_on_path(program: &str) -> Option<PathBuf> {
+    if let Ok(found) = which::which(program) {
+        return Some(found);
     }
     if program.starts_with("cargo-") {
         let cargo_bin = std::env::var_os("CARGO_HOME")
@@ -266,12 +265,19 @@ pub fn binary_exists_on_path(program: &str) -> bool {
             .or_else(|| dirs::home_dir().map(|h| h.join(".cargo")))
             .map(|home| home.join("bin"));
         if let Some(bin_dir) = cargo_bin
-            && which::which_in(program, Some(bin_dir), ".").is_ok()
+            && let Ok(found) = which::which_in(program, Some(bin_dir), ".")
         {
-            return true;
+            return Some(found);
         }
     }
-    false
+    None
+}
+
+/// Fast pure-Rust `PATH` (and `$CARGO_HOME/bin`) executable check powered by `which`,
+/// avoiding failing subprocesses or slow `cargo` shims for uninstalled optional tools.
+#[must_use]
+pub fn binary_exists_on_path(program: &str) -> bool {
+    resolve_binary_on_path(program).is_some()
 }
 
 /// Checks whether an external binary is discoverable on `PATH` in `cwd` (cached in-process per `PATH`).

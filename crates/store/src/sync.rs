@@ -1,7 +1,7 @@
 //! Synchronous facade over [`UnsloppyStore`] that safely bridges both plain sync callers
 //! and Tokio runtime contexts (`spawn_blocking`, multi-thread workers, and current-thread runtimes).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -171,5 +171,67 @@ impl SyncStore {
             self.inner
                 .upsert_companion_entry(tool, fingerprint, findings),
         )
+    }
+
+    /// Returns up to `limit` stored [`Finding`] rows for a specific `run_id` synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if querying or decoding stored findings fails.
+    pub fn findings_for_run(&self, run_id: i64, limit: usize) -> Result<Vec<Finding>, StoreError> {
+        block_on_sync(self.inner.findings_for_run(run_id, limit))
+    }
+
+    /// Loads cached per-file D0 scan entries for `bucket` synchronously as `rel_path -> (fingerprint, payload_json)`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if querying `file_scan_cache` fails.
+    pub fn load_file_scan_cache(
+        &self,
+        bucket: &str,
+    ) -> Result<BTreeMap<String, (String, String)>, StoreError> {
+        block_on_sync(self.inner.load_file_scan_cache(bucket))
+    }
+
+    /// Atomically upserts `(rel_path, fingerprint, payload_json)` entries for `bucket` synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if executing or committing the SQL transaction fails.
+    pub fn save_file_scan_entries(
+        &self,
+        bucket: &str,
+        entries: &[(String, String, String)],
+    ) -> Result<(), StoreError> {
+        block_on_sync(self.inner.save_file_scan_entries(bucket, entries))
+    }
+
+    /// Removes stale cached entries for `bucket` whose paths are absent from `keep_paths` synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if pruning stale rows fails.
+    pub fn prune_file_scan_cache(
+        &self,
+        bucket: &str,
+        keep_paths: &BTreeSet<String>,
+    ) -> Result<(), StoreError> {
+        block_on_sync(self.inner.prune_file_scan_cache(bucket, keep_paths))
+    }
+
+    /// Loads all cached external tool provenance probes synchronously as `tool -> (binary_fingerprint, version_text)`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if querying `tool_probe_cache` fails.
+    pub fn load_tool_probe_cache(&self) -> Result<BTreeMap<String, (String, String)>, StoreError> {
+        block_on_sync(self.inner.load_tool_probe_cache())
+    }
+
+    /// Atomically upserts `(tool, binary_fingerprint, version_text)` entries synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if executing or committing the SQL transaction fails.
+    pub fn save_tool_probe_entries(
+        &self,
+        entries: &[(String, String, String)],
+    ) -> Result<(), StoreError> {
+        block_on_sync(self.inner.save_tool_probe_entries(entries))
     }
 }

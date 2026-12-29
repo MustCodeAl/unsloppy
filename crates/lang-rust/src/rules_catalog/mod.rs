@@ -1,4 +1,4 @@
-//! Canonical catalog of all 66 Rust static D0 rules with self-explanatory descriptions.
+//! Canonical catalog of all 53 Rust static D0 rules (non-Clippy BeautifulRust & ANSSI Secure Rust checks + Clippy lint enforcement).
 
 mod idiom_probes;
 mod idiom_rules;
@@ -10,12 +10,12 @@ use unsloppy_schema::types::{Finding, Lang, Layer, RuleSpec, Severity};
 
 use idiom_rules::{IDIOM_RULES, concat_arrays};
 
-const ALL_RUST_RULES: [RuleSpec; 66] = concat_arrays(&BASE_RUST_RULES, &IDIOM_RULES);
+const ALL_RUST_RULES: [RuleSpec; 53] = concat_arrays(&BASE_RUST_RULES, &IDIOM_RULES);
 
-/// All 66 Rust D0 rules (61 native source AST/lexical rules + 5 `Cargo.toml` manifest rules).
+/// All 53 Rust D0 rules (47 native source AST/lexical rules + 6 `Cargo.toml` manifest rules).
 pub const RUST_RULES: &[RuleSpec] = &ALL_RUST_RULES;
 
-const BASE_RUST_RULES: [RuleSpec; 39] = [
+const BASE_RUST_RULES: [RuleSpec; 35] = [
     RuleSpec {
         id: "RUST_PROD_UNWRAP",
         lang: Lang::Rust,
@@ -44,15 +44,6 @@ const BASE_RUST_RULES: [RuleSpec; 39] = [
         fix: "Log cleanup errors, ignore non-critical ones explicitly with a comment, or expose an explicit `close() -> Result<...>` method.",
     },
     RuleSpec {
-        id: "RUST_DBG_OR_TODO",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Leftover `dbg!` or `todo!` macro found in production code.",
-        why: "`dbg!` leaks internal state to stderr and `todo!` crashes at runtime if reached.",
-        fix: "Remove `dbg!` debug statements and replace `todo!` with the finished implementation or `Result::Err`.",
-    },
-    RuleSpec {
         id: "RUST_UNDOCUMENTED_UNSAFE",
         lang: Lang::Rust,
         layer: Layer::StaticD0,
@@ -71,15 +62,6 @@ const BASE_RUST_RULES: [RuleSpec; 39] = [
         fix: "State the concrete invariant upheld by callers or prior checks (at least 12 characters).",
     },
     RuleSpec {
-        id: "RUST_ALLOW_WITHOUT_REASON",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "`#[allow(...)]` suppresses a compiler or Clippy lint without a `reason = \"...\"` attribute.",
-        why: "Unexplained lint suppressions conceal bugs and remain long after the original workaround disappears.",
-        fix: "Fix the underlying lint, or write `#[expect(lint, reason = \"concrete invariant\")]`.",
-    },
-    RuleSpec {
         id: "RUST_BROAD_ALLOW",
         lang: Lang::Rust,
         layer: Layer::StaticD0,
@@ -96,24 +78,6 @@ const BASE_RUST_RULES: [RuleSpec; 39] = [
         summary: "`#[allow]` or `#[expect]` uses a trivial `reason = \"...\"` placeholder.",
         why: "Placeholder lint reasons pass syntax checks without documenting why the suppression is safe.",
         fix: "Replace `reason = \"...\"` with a clear >= 12 char explanation of the invariant or constraint.",
-    },
-    RuleSpec {
-        id: "RUST_PRINTLN_IN_LIB",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Library crate calls `println!` or `eprintln!` directly inside library code.",
-        why: "Library stdout/stderr writes corrupt structured terminal UIs, Model Context Protocol (MCP) standard-I/O streams, and caller logging.",
-        fix: "Return structured data or errors, or emit logs through an injected callback/tracing facade.",
-    },
-    RuleSpec {
-        id: "RUST_RAW_BOOL_PARAM",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Function takes a raw `bool` parameter instead of a named two-variant enum.",
-        why: "Boolean flags at call sites (`save(true)`) obscure intent and invite inverted-argument bugs.",
-        fix: "Define a semantic enum (for example `enum SaveMode { DryRun, Apply }`) and accept that enum instead.",
     },
     RuleSpec {
         id: "RUST_BOX_DYN_ERROR_API",
@@ -287,31 +251,13 @@ const BASE_RUST_RULES: [RuleSpec; 39] = [
         fix: "Remove `#![deny(warnings)]` from source files and enforce `-D warnings` in CI or `deslop gate` instead.",
     },
     RuleSpec {
-        id: "RUST_ALLOW_OVER_EXPECT",
+        id: "RUST_MISSING_CLIPPY_LINTS",
         lang: Lang::Rust,
         layer: Layer::StaticD0,
         default_severity: Severity::Warning,
-        summary: "Uses `#[allow(..., reason = \"...\")]` where `#[expect(..., reason = \"...\")]` should be used.",
-        why: "`#[allow]` stays silent forever after the suppressed lint disappears, accumulating stale exemptions.",
-        fix: "Replace `#[allow(lint, reason = \"...\")]` with `#[expect(lint, reason = \"...\")]` (supported since Rust 1.81).",
-    },
-    RuleSpec {
-        id: "RUST_BORROWED_OWNED_PARAM",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Function parameter accepts `&String`, `&Vec<T>`, or `&Box<T>` instead of a slice or borrow.",
-        why: "Requiring a reference to an owned container prevents callers from passing string literals, slices, or stack arrays without extra allocations.",
-        fix: "Change `&String` to `&str`, `&Vec<T>` to `&[T]`, and `&Box<T>` to `&T` so deref coercion accepts all callers.",
-    },
-    RuleSpec {
-        id: "RUST_GLOB_IMPORT",
-        lang: Lang::Rust,
-        layer: Layer::StaticD0,
-        default_severity: Severity::Warning,
-        summary: "Production code uses a wildcard import (`use module::*;`) outside a documented prelude.",
-        why: "Glob imports obscure symbol origins and cause ambiguous name collisions when dependencies add new items.",
-        fix: "Import the exact items used (`use module::{TypeA, fn_b};`) or restrict globs to `prelude::*` / `super::*` in tests.",
+        summary: "Root `Cargo.toml` does not configure `[lints.clippy]` or `[workspace.lints.clippy]`.",
+        why: "BeautifulRust style, panic, bool-flag, wildcard-import, and safety-doc checks are delegated to Clippy and only fire when `[lints.clippy]` is configured in `Cargo.toml`.",
+        fix: "Run `unsloppy init --apply` and add `[lints.rust]` / `[lints.clippy]` (or `[workspace.lints.*]`) plus `clippy.toml` (`max-fn-params-bools = 0`).",
     },
     RuleSpec {
         id: "RUST_POISON_INTO_INNER",
@@ -327,9 +273,27 @@ const BASE_RUST_RULES: [RuleSpec; 39] = [
         lang: Lang::Rust,
         layer: Layer::StaticD0,
         default_severity: Severity::Warning,
-        summary: "Production code calls `mem::forget(...)`, bypassing `Drop` destructors.",
+        summary: "Production code calls `mem::forget(...)`, bypassing `Drop` destructors (ANSSI `MEM-FORGET`).",
         why: "Forgetting owned values silently leaks file descriptors, locks, and RAII cleanup invariants.",
         fix: "Use `std::mem::ManuallyDrop` with explicit lifetime guarantees or transfer ownership cleanly instead of `mem::forget`.",
+    },
+    RuleSpec {
+        id: "RUST_MEM_LEAK",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Production code calls `Box::leak`, `Vec::leak`, or `String::leak` to create leaked `'static` memory (ANSSI `MEM-LEAK`).",
+        why: "Heap leaking permanently consumes memory and skips destructors, turning repeated calls into unbounded memory growth.",
+        fix: "Use `OnceLock`/`LazyLock` for bounded process-lifetime singletons, or pass borrowed references / `Arc` instead of leaking.",
+    },
+    RuleSpec {
+        id: "RUST_UNINIT_MEMORY",
+        lang: Lang::Rust,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "Production code calls `mem::uninitialized()`, which causes immediate undefined behavior (ANSSI `MEM-UNINIT`).",
+        why: "Reading or constructing invalid bit patterns for Rust types via `mem::uninitialized()` is instantaneous UB even before use.",
+        fix: "Use `std::mem::MaybeUninit<T>` and initialize every byte before calling `assume_init()`, or construct a valid `Default` value.",
     },
     RuleSpec {
         id: "RUST_UNJUSTIFIED_IGNORE_TEST",
@@ -412,7 +376,7 @@ mod tests {
 
     #[test]
     fn all_rust_rules_have_unique_ids_and_self_explanatory_copy() {
-        assert_eq!(RUST_RULES.len(), 66);
+        assert_eq!(RUST_RULES.len(), 53);
         let mut seen = BTreeSet::new();
         for rule in RUST_RULES {
             assert!(seen.insert(rule.id), "duplicate rule id: {}", rule.id);

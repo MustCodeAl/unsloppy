@@ -13,13 +13,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use rayon::prelude::*;
+use unsloppy_engine::native_cache::{ToolProbeSpec, probe_tools_for_provenance};
 use unsloppy_engine::pack::{
     DoctorCheck, GateContext, InitAction, LanguagePack, PackScan, ScanContext,
 };
+use unsloppy_scan::walker::ScannedFile;
 use unsloppy_scan::workspace_roots::WorkspaceRoots;
 use unsloppy_schema::hash::fnv1a_64_hex;
 use unsloppy_schema::types::{Lang, RuleProbe, RuleSpec, StepResult};
-use unsloppy_sys::probe_tool;
 
 /// TypeScript verification pack.
 #[derive(Debug, Clone, Copy, Default)]
@@ -52,20 +54,56 @@ impl LanguagePack for TypeScriptPack {
         scan
     }
 
+    fn supports_per_file_cache(&self) -> bool {
+        true
+    }
+
+    fn scan_static_subset(
+        &self,
+        ctx: &ScanContext<'_>,
+        target_indices: &[usize],
+    ) -> Vec<(String, PackScan)> {
+        let targets: Vec<&ScannedFile> = target_indices
+            .iter()
+            .filter_map(|&idx| ctx.files.get(idx))
+            .filter(|f| f.lang == Lang::TypeScript)
+            .collect();
+        let scan_one = |file: &&ScannedFile| {
+            let single = std::slice::from_ref(*file);
+            let mut scan = scan_source::scan_ts_sources(single);
+            scan.findings
+                .extend(arch_boundary::check_ts_arch_boundaries(
+                    single,
+                    &ctx.config.ts_layer_order,
+                ));
+            (file.rel_path.clone(), scan)
+        };
+        if targets.len() >= 8 {
+            targets.par_iter().map(scan_one).collect()
+        } else {
+            targets.iter().map(scan_one).collect()
+        }
+    }
+
     fn collect_provenance(
         &self,
         root: &Path,
     ) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
-        let mut tools = BTreeMap::new();
-        if let Some(bun) = probe_tool("bun", "--version", root) {
-            tools.insert("bun".to_string(), bun);
-        }
-        if let Some(node) = probe_tool("node", "--version", root) {
-            tools.insert("node".to_string(), node);
-        }
-        if let Some(deslop_please) = probe_tool("deslop-please", "--version", root) {
-            tools.insert("deslop-please".to_string(), deslop_please);
-        }
+        const PROBE_SPECS: &[ToolProbeSpec<'static>] = &[
+            ToolProbeSpec::Version {
+                program: "bun",
+                version_arg: "--version",
+            },
+            ToolProbeSpec::Version {
+                program: "node",
+                version_arg: "--version",
+            },
+            ToolProbeSpec::Version {
+                program: "deslop-please",
+                version_arg: "--version",
+            },
+        ];
+        let mut tools = probe_tools_for_provenance(root, PROBE_SPECS);
         if tla::repo_has_tla_specs(root)
             && let Some((_bin, ver)) = tla::resolve_tla_binary_in_workspace(root)
         {

@@ -5,28 +5,33 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use unsloppy_policy::reason::validate_reason;
-use unsloppy_policy::waiver::{apply_waivers, load_project_waivers};
 use unsloppy_report::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
-use unsloppy_scan::rules::scan_core_filtered;
-use unsloppy_scan::walker::{ScannedFile, discover_files, git_changed_files, git_head_and_dirty};
+use unsloppy_scan::walker::{ScannedFile, discover_files, git_head_and_dirty};
 use unsloppy_schema::config::{env_flag, load_repo_config};
 use unsloppy_schema::time::{now_utc_iso8601, today_ymd};
 use unsloppy_schema::types::{
-    AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Severity, Status,
-    StepResult, VerificationReceipt, Waiver,
+    AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Status, StepResult,
+    VerificationReceipt,
 };
 use unsloppy_sys::atomic_write;
 
+use crate::check_helpers::{
+    FinalizeInput, RatchetScope, finalize_check_findings, select_check_indices,
+};
 use crate::companion_cache::{CompanionFingerprints, persist_check_run, persist_gate_receipt};
-use crate::companion_findings::collect_companion_findings;
+use crate::companion_findings::{CompanionRequest, collect_companion_findings};
 use crate::companion_util::WorkspaceFiles;
 use crate::doctor_companions::{merge_with_steps, run_companion_gate_steps};
-pub use crate::pack::ScanScope;
+pub use crate::native_cache::{CachePolicy, CacheStats};
+use crate::native_cache::{
+    PrunePolicy, RepoLevelScope, compute_engine_epoch, open_cache_store, scan_core_cached,
+    scan_pack_cached,
+};
+pub use crate::pack::{CompanionMode, HunkFilter, ScanScope};
 use crate::pack::{
     DoctorCheck, FailFastMode, GateContext, InitAction, InitExecutable, LanguagePack, ScanContext,
 };
-use crate::step_exec::{evaluate_optional_baseline, repo_has_gha_workflows, run_gha_zizmor_step};
+use crate::step_exec::{repo_has_gha_workflows, run_gha_zizmor_step};
 
 /// Apply mode for `unsloppy init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +51,14 @@ pub struct CheckOptions {
     pub lang_filter: Option<Lang>,
     /// Today's `YYYY-MM-DD` date (injected explicitly for deterministic tests).
     pub today_ymd: String,
+    /// Optional exact repository-relative paths to scan (empty scans according to `scope`).
+    pub files: Vec<String>,
+    /// Optional git diff hunk filter restricting findings to added/modified lines.
+    pub hunk_filter: HunkFilter,
+    /// Controls whether external companion tools run on cache misses.
+    pub companion_mode: CompanionMode,
+    /// Controls whether Turso per-file D0 caching is active.
+    pub cache_mode: CachePolicy,
 }
 
 impl CheckOptions {
@@ -56,6 +69,10 @@ impl CheckOptions {
             scope: ScanScope::FullRepo,
             lang_filter: None,
             today_ymd: today_ymd(),
+            files: Vec::new(),
+            hunk_filter: HunkFilter::AllLines,
+            companion_mode: CompanionMode::Full,
+            cache_mode: CachePolicy::Auto,
         }
     }
 }
@@ -69,6 +86,10 @@ pub struct CheckReport {
     pub summary: AuditSummary,
     /// Escape hatches collected across active packs.
     pub assumptions: CodeAssumptions,
+    /// Turso per-file D0 cache statistics for this run.
+    pub cache_stats: CacheStats,
+    /// Count of pre-existing findings on untouched lines filtered out by `HunkFilter::ChangedHunksOnly`.
+    pub skipped_preexisting_findings: usize,
 }
 
 /// Options controlling `unsloppy gate`.
@@ -134,53 +155,111 @@ pub fn run_check(
     let all_files = discover_files(root, &config);
     let existing_files: BTreeSet<String> = all_files.iter().map(|f| f.rel_path.clone()).collect();
     let disabled: BTreeSet<&str> = config.disabled_rules.iter().map(String::as_str).collect();
-    let companion_fps = CompanionFingerprints::compute(
-        root,
-        &all_files,
-        &config,
-        opts.scope,
-        opts.lang_filter,
-        &disabled,
-    );
+    let companion_fps = if opts.companion_mode == CompanionMode::Skip {
+        CompanionFingerprints::default()
+    } else {
+        CompanionFingerprints::compute(
+            root,
+            &all_files,
+            &config,
+            opts.scope,
+            opts.lang_filter,
+            &disabled,
+        )
+    };
 
-    let files_to_scan = select_files(root, opts.scope, all_files);
+    let (selected_indices, changed_hunks) =
+        select_check_indices(root, opts.scope, &opts.files, opts.hunk_filter, &all_files);
+    let selected_files: Vec<ScannedFile> = if selected_indices.len() == all_files.len() {
+        all_files.clone()
+    } else {
+        selected_indices
+            .iter()
+            .map(|&i| all_files[i].clone())
+            .collect()
+    };
     let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
 
-    let ctx = ScanContext {
+    let full_ctx = ScanContext {
         root,
-        files: &files_to_scan,
+        files: &all_files,
+        config: &config,
+    };
+    let selected_ctx = ScanContext {
+        root,
+        files: &selected_files,
         config: &config,
     };
 
-    let mut assumptions = CodeAssumptions::default();
+    let store = open_cache_store(root, opts.cache_mode);
+    let engine_epoch = compute_engine_epoch(&config);
+    let prune = if opts.scope == ScanScope::FullRepo
+        && opts.files.is_empty()
+        && opts.lang_filter.is_none()
+        && opts.hunk_filter == HunkFilter::AllLines
+    {
+        PrunePolicy::PruneDeleted
+    } else {
+        PrunePolicy::KeepExisting
+    };
+    let repo_level = if opts.files.is_empty() {
+        RepoLevelScope::Run
+    } else {
+        RepoLevelScope::Skip
+    };
 
-    let workspace_files = if files_to_scan.is_empty() {
+    let mut assumptions = CodeAssumptions::default();
+    let workspace_files = if selected_files.is_empty() {
         WorkspaceFiles::Empty
     } else {
         WorkspaceFiles::HasSources
     };
-    let changed_set: Option<BTreeSet<&str>> = match opts.scope {
-        ScanScope::FullRepo => None,
-        ScanScope::ChangedOnly => Some(files_to_scan.iter().map(|f| f.rel_path.as_str()).collect()),
+    let changed_set: Option<BTreeSet<&str>> = if opts.scope == ScanScope::ChangedOnly
+        || !opts.files.is_empty()
+        || changed_hunks.is_some()
+    {
+        Some(selected_files.iter().map(|f| f.rel_path.as_str()).collect())
+    } else {
+        None
     };
 
-    let (core_out, pack_scans, companion_findings) = std::thread::scope(|scope| {
-        let h_comp = scope.spawn(|| {
-            collect_companion_findings(
-                root,
-                workspace_files,
-                changed_set.as_ref(),
-                &config,
+    let ((core_out, core_stats), pack_scans, companion_findings) = std::thread::scope(|scope| {
+        let comp_req = CompanionRequest {
+            root,
+            workspace_files,
+            changed_files: changed_set.as_ref(),
+            config: &config,
+            lang_filter: opts.lang_filter,
+            disabled_rules: &disabled,
+            fingerprints: &companion_fps,
+            mode: opts.companion_mode,
+        };
+        let h_comp = scope.spawn(move || collect_companion_findings(&comp_req));
+        let h_core = scope.spawn(|| {
+            scan_core_cached(
+                &selected_ctx,
                 opts.lang_filter,
-                &disabled,
-                &companion_fps,
+                store.as_ref(),
+                &engine_epoch,
+                prune,
+                repo_level,
             )
         });
-        let h_core =
-            scope.spawn(|| scan_core_filtered(root, &files_to_scan, &config, opts.lang_filter));
         let pack_handles: Vec<_> = enabled_packs
             .iter()
-            .map(|pack| scope.spawn(|| pack.scan_static(&ctx)))
+            .map(|pack| {
+                scope.spawn(|| {
+                    scan_pack_cached(
+                        *pack,
+                        &full_ctx,
+                        &selected_ctx,
+                        &selected_indices,
+                        store.as_ref(),
+                        &engine_epoch,
+                        prune,
+                    )
+                })
+            })
             .collect();
         let mut scans = Vec::with_capacity(pack_handles.len());
         for handle in pack_handles {
@@ -193,8 +272,10 @@ pub fn run_check(
         (core_res, scans, comp_res)
     });
 
+    let mut cache_stats = core_stats;
     let mut raw_findings = core_out.findings;
-    for scan in pack_scans {
+    for (scan, pack_stats) in pack_scans {
+        cache_stats.merge(pack_stats);
         raw_findings.extend(
             scan.findings
                 .into_iter()
@@ -213,108 +294,41 @@ pub fn run_check(
     }
     raw_findings.extend(companion_findings);
 
-    let (mut project_waivers, mut waiver_file_findings) = load_project_waivers(root);
-    for ex in &config.exceptions {
-        if let Err(why) = validate_reason(&ex.reason) {
-            waiver_file_findings.push(Finding {
-                rule_id: "CORE_TRIVIAL_WAIVER".to_string(),
-                lang: Lang::Agnostic,
-                layer: Layer::StaticD0,
-                severity: Severity::Error,
-                file: "unsloppy.toml".to_string(),
-                line: 1,
-                what: format!(
-                    "Config [[exceptions]] entry for '{}' has an insufficient reason: {why}",
-                    ex.rule
-                ),
-                why: "Exceptions without concrete technical reasons weaken quality gates silently."
-                    .to_string(),
-                fix: format!(
-                    "Update `reason` on the `[[exceptions]]` entry for '{}' in unsloppy.toml to state the real invariant (>= 12 chars).",
-                    ex.rule
-                ),
-                snippet: format!("rule = \"{}\"", ex.rule),
-            });
-            continue;
-        }
-        for path_pat in &ex.paths {
-            project_waivers.push(Waiver {
-                rule: ex.rule.clone(),
-                reason: ex.reason.clone(),
-                file: Some(path_pat.clone()),
-                added_at: "unsloppy.toml".to_string(),
-                expires_on: ex.expires_on.clone(),
-            });
-        }
-    }
-    let waiver_outcome = apply_waivers(
-        raw_findings,
-        &project_waivers,
-        &core_out.inline_waivers,
-        &existing_files,
-        &opts.today_ymd,
-    );
-
-    waiver_file_findings.extend(waiver_outcome.active_findings);
-    let mut findings = waiver_file_findings;
-
-    let ratchet_regressions = evaluate_optional_baseline(root, &findings, &existing_files)?;
-    for reg in ratchet_regressions {
-        findings.push(Finding {
-            rule_id: "CORE_RATCHET_REGRESSION".to_string(),
-            lang: Lang::Agnostic,
-            layer: Layer::StaticD0,
-            severity: Severity::Error,
-            file: ".unsloppy/baseline.json".to_string(),
-            line: 1,
-            what: reg,
-            why: "Debt ratchets prevent legacy violations from creeping back upward.".to_string(),
-            fix: "Fix the newly introduced violation instead of raising the baseline.".to_string(),
-            snippet: String::new(),
-        });
-    }
-
-    findings.sort_by(|a, b| {
-        a.severity
-            .cmp(&b.severity)
-            .then_with(|| a.file.cmp(&b.file))
-            .then_with(|| a.line.cmp(&b.line))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
-
-    let errors = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Error)
-        .count();
-    let warnings = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Warning)
-        .count();
-    let score = crate::step_exec::compute_audit_score(errors, warnings, files_to_scan.len());
-
-    assumptions.waived_count = waiver_outcome.waived_count;
-    assumptions.expired_waivers = waiver_outcome.expired_waivers;
-    assumptions.project_waivers = waiver_outcome.active_project_waiver_labels;
-
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let summary = AuditSummary {
-        files_scanned: files_to_scan.len(),
-        errors,
-        warnings,
-        waived_count: waiver_outcome.waived_count,
-        stale_waivers: waiver_outcome.stale_waivers,
-        score,
-        duration_ms,
-    };
+    let finalized = finalize_check_findings(
+        raw_findings,
+        &mut assumptions,
+        &FinalizeInput {
+            root,
+            config: &config,
+            inline_waivers: &core_out.inline_waivers,
+            existing_files: &existing_files,
+            today_ymd: &opts.today_ymd,
+            files_scanned: selected_files.len(),
+            run_ratchet: if opts.files.is_empty() {
+                RatchetScope::Evaluate
+            } else {
+                RatchetScope::Skip
+            },
+            changed_hunks: changed_hunks.as_ref(),
+            duration_ms,
+        },
+    )?;
 
-    if companion_fps.is_enabled() && root.join(".git").exists() {
-        persist_check_run(root, opts.scope, &summary, &findings);
+    if opts.cache_mode == CachePolicy::Auto
+        && opts.files.is_empty()
+        && !env_flag("NO_CACHE")
+        && root.join(".git").exists()
+    {
+        persist_check_run(root, opts.scope, &finalized.summary, &finalized.findings);
     }
 
     Ok(CheckReport {
-        findings,
-        summary,
+        findings: finalized.findings,
+        summary: finalized.summary,
         assumptions,
+        cache_stats,
+        skipped_preexisting_findings: finalized.skipped_preexisting_findings,
     })
 }
 
@@ -333,6 +347,7 @@ pub fn run_gate(
         scope: ScanScope::FullRepo,
         lang_filter: opts.lang_filter,
         today_ymd: opts.today_ymd,
+        ..CheckOptions::default_now()
     };
     let check = run_check(root, &check_opts, packs)?;
     let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
@@ -550,18 +565,6 @@ fn load_engine_config(root: &Path) -> Result<RepoConfig, String> {
         Ok(cfg) => Ok(cfg),
         Err(err) => Err(err.to_string()),
     }
-}
-
-fn select_files(root: &Path, scope: ScanScope, all: Vec<ScannedFile>) -> Vec<ScannedFile> {
-    if scope == ScanScope::FullRepo {
-        return all;
-    }
-    let Some(changed) = git_changed_files(root) else {
-        return all;
-    };
-    all.into_iter()
-        .filter(|f| changed.contains(&f.rel_path) || f.is_manifest)
-        .collect()
 }
 
 fn select_packs<'a>(

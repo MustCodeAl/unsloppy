@@ -1,4 +1,4 @@
-//! "Able to fail" verification proof for all 54 Rust static D0 rules.
+//! "Able to fail" verification proof for all 53 Rust static D0 rules.
 //! Every rule MUST fail on its broken fixture AND stay silent on its clean counterpart.
 
 use std::collections::BTreeSet;
@@ -42,7 +42,7 @@ fn scan_fixture(files: &[(&str, &str)]) -> Result<Vec<Finding>, Box<dyn std::err
 }
 
 #[test]
-fn all_54_rust_rules_prove_able_to_fail_and_pass_clean() {
+fn all_53_rust_rules_prove_able_to_fail_and_pass_clean() {
     let probes = RustPack.rule_probes();
     let tested_ids: BTreeSet<&str> = probes.iter().map(|p| p.rule_id).collect();
     let catalog_ids: BTreeSet<&str> = RUST_RULES.iter().map(|r| r.id).collect();
@@ -414,10 +414,7 @@ pub fn helper() -> Result<(), String> {
         .filter(|f| {
             matches!(
                 f.rule_id.as_str(),
-                "RUST_PROCESS_EXIT_IN_LIB"
-                    | "RUST_PRINTLN_IN_LIB"
-                    | "RUST_PUBLIC_STRING_ERROR"
-                    | "RUST_PUBLIC_RESULT_NO_ERRORS_DOC"
+                "RUST_PROCESS_EXIT_IN_LIB" | "RUST_PUBLIC_STRING_ERROR"
             )
         })
         .collect();
