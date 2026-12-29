@@ -19,9 +19,9 @@ use super::checks::{
 };
 use super::idioms::{
     collect_lexical_signature_findings, has_deny_warnings_attr, has_lexical_utf8_slice,
-    has_mem_forget, has_poison_into_inner, has_unbounded_body_to_bytes,
-    has_unbounded_reqwest_client, has_unjustified_ignore_test, is_blocking_call,
-    is_non_prelude_glob_import,
+    has_mem_forget, has_mem_leak, has_mem_uninitialized, has_poison_into_inner,
+    has_unbounded_body_to_bytes, has_unbounded_reqwest_client, has_unjustified_ignore_test,
+    is_blocking_call,
 };
 use super::test_mods::{
     ExpectAttrTarget, classify_panic_call, collect_cfg_test_module_paths,
@@ -58,6 +58,36 @@ pub fn scan_rust_sources(root: &Path, files: &[ScannedFile]) -> PackScan {
         .reduce(PackScan::default, merge_pack_scans)
 }
 
+/// Scans only the Rust source files at `target_indices` inside `all_files`, preserving full
+/// workspace `path_index` and `#[cfg(test)] mod` topology for per-file cache soundness.
+#[must_use]
+pub(crate) fn scan_rust_sources_subset(
+    root: &Path,
+    all_files: &[ScannedFile],
+    target_indices: &[usize],
+) -> Vec<(String, PackScan)> {
+    let path_index: BTreeSet<&str> = all_files.iter().map(|f| f.rel_path.as_str()).collect();
+    let rust_files: Vec<&ScannedFile> = all_files
+        .iter()
+        .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
+        .collect();
+    let cfg_test_paths = collect_cfg_test_module_paths(&rust_files);
+    let targets: Vec<&ScannedFile> = target_indices
+        .iter()
+        .filter_map(|&idx| all_files.get(idx))
+        .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
+        .collect();
+    targets
+        .par_iter()
+        .map(|file| {
+            (
+                file.rel_path.clone(),
+                scan_single_rust_file(root, file, &path_index, &cfg_test_paths),
+            )
+        })
+        .collect()
+}
+
 fn merge_pack_scans(mut a: PackScan, b: PackScan) -> PackScan {
     a.findings.extend(b.findings);
     a.assumptions = merge_assumptions(a.assumptions, b.assumptions);
@@ -79,7 +109,6 @@ enum ParseMode {
 struct FileScanMeta<'a, 'bump> {
     file: &'a ScannedFile,
     path_index: &'a BTreeSet<&'a str>,
-    crate_kind: CrateKind,
     parse_mode: ParseMode,
     stripped: &'a [StrippedLine],
     bump: &'bump Bump,
@@ -163,7 +192,6 @@ fn scan_single_rust_file(
         let meta = FileScanMeta {
             file,
             path_index,
-            crate_kind,
             parse_mode: if parsed.is_some() {
                 ParseMode::Ast
             } else {
@@ -304,9 +332,6 @@ fn scan_idiom_and_panic_line(
             raw_line,
         ));
     }
-    if is_prod && is_non_prelude_glob_import(code) {
-        findings.push(make_finding("RUST_GLOB_IMPORT", file, line_no, raw_line));
-    }
     if has_poison_into_inner(stripped, idx)
         && !has_justified_expect_attr(
             raw_lines,
@@ -325,6 +350,12 @@ fn scan_idiom_and_panic_line(
     if is_prod && has_mem_forget(code) {
         findings.push(make_finding("RUST_MEM_FORGET", file, line_no, raw_line));
     }
+    if is_prod && has_mem_leak(code) {
+        findings.push(make_finding("RUST_MEM_LEAK", file, line_no, raw_line));
+    }
+    if is_prod && has_mem_uninitialized(code) {
+        findings.push(make_finding("RUST_UNINIT_MEMORY", file, line_no, raw_line));
+    }
     if is_prod && let Some(kind) = classify_panic_call(code) {
         if line.in_drop_impl {
             findings.push(make_finding("RUST_DROP_PANIC", file, line_no, raw_line));
@@ -333,9 +364,6 @@ fn scan_idiom_and_panic_line(
         {
             findings.push(make_finding("RUST_PROD_UNWRAP", file, line_no, raw_line));
         }
-    }
-    if has_macro_call(code, "dbg") || has_macro_call(code, "todo") {
-        findings.push(make_finding("RUST_DBG_OR_TODO", file, line_no, raw_line));
     }
     if is_prod
         && (has_macro_call(code, "panic")
@@ -348,11 +376,6 @@ fn scan_idiom_and_panic_line(
             "RUST_PROD_PANIC"
         };
         findings.push(make_finding(rule_id, file, line_no, raw_line));
-    }
-    if meta.crate_kind == CrateKind::Library
-        && (has_macro_call(code, "println") || has_macro_call(code, "eprintln"))
-    {
-        findings.push(make_finding("RUST_PRINTLN_IN_LIB", file, line_no, raw_line));
     }
     if meta.parse_mode == ParseMode::Lexical
         && line.in_async_fn
@@ -545,7 +568,8 @@ mod tests {
         let stripped = strip_rust_with_parsed_ast(broken, None);
         let mut findings = Vec::new();
         collect_lexical_signature_findings(&file, &raw_lines, &stripped, &mut findings);
-        assert_eq!(findings.len(), 3);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "RUST_BOX_DYN_ERROR_API");
         assert!(findings.iter().all(|f| f.line == 1));
     }
 }

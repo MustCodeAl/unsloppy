@@ -6,4 +6,5 @@
 4. **Human-only waivers**: Never add ad-hoc `#[allow(...)]` or silence rules without a technical invariant; formal waivers belong strictly to human operators via `unsloppy waive`.
 5. **Subagents, swarms & dynamic workflows**: Keep parallel subagent/swarm workers read-only for receipts (use `unsloppy_check`, `unsloppy_dsm`, `unsloppy_deps`, `unsloppy_crate_context`, or delegate to `unsloppy-auditor`). Run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` once in the orchestrator after worker edits land.
 6. **Fast multi-worktree Rust builds**: In parallel Rust worktrees or swarms, use `mr-boxington` (`mbx`) rather than sharing `CARGO_TARGET_DIR`.
-7. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` receipt.
+7. **BeautifulRust + Clippy lints**: Enforce `rust-best-practices` / `rust-review` / `rust-port` (and `references/bevy.md` for Bevy crates) with drop-in `[lints.rust]`/`[lints.clippy]` + `clippy.toml` (`edition = "2024"`).
+8. **UI, copy, and comment hygiene (`anti-slop`)**: When `anti-slop` (`miqdadbadjuber/anti-slop`) is installed alongside `DESIGN.md`, pair its Delivery Gate with a clean `unsloppy` receipt.

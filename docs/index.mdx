@@ -16,14 +16,14 @@ keywords:
   <Card title="5-Minute Setup" icon="compass" href="/getting-started">
     Install the CLI, run `unsloppy doctor`, and emit your first receipt.
   </Card>
-  <Card title="What changed in v0.9.0" icon="clock-rotate-left" href="/changelog">
-    15-crate layout, embedded Turso store, 133 native D0 rules, and `--shard N/M`.
+  <Card title="What changed in v0.10.0" icon="clock-rotate-left" href="/changelog">
+    BeautifulRust Clippy delegation, Turso v2 incremental cache, `unsloppy_history` MCP tool, and 122 native D0 rules.
   </Card>
 </Panel>
 
 <Visibility for="humans">
-<Badge color="blue">v0.9.0</Badge>{" "}
-<Badge color="green">133 Native D0 Rules</Badge>{" "}
+<Badge color="blue">v0.10.0</Badge>{" "}
+<Badge color="green">122 Native D0 Rules</Badge>{" "}
 <Badge color="teal">15-Crate Workspace</Badge>{" "}
 <Badge color="purple">rmcp 3.17 MCP</Badge>{" "}
 <Badge color="gray" stroke>MIT</Badge>
@@ -33,7 +33,7 @@ keywords:
 
 <Visibility for="agents">
 
-Summary for AI exports (`unsloppy v0.9.0`): 133 native deterministic D0 static rules (`CORE_*` 18 including `CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, and 5 Twelve-Factor `CORE_12F_*`; `UI_*` 16 backed by `cssparser`, `csscolorparser`, and `scraper`; `RUST_*` 66 including 12 BeautifulRust AST/doc rules; `GO_*` 18; `TS_*` 11; `WIRE_*` 4) plus Turso-cached optional companion orchestration (`deslop-please >= 0.3.0`, `cargo-deslopfy >= 0.5.0`, `cargo-audit`, `cargo-outdated`, `cargo-nextest`, `tokensave`, `anti-slop`). Run history and concurrent companion caches live in an embedded Turso SQL database at `$XDG_CACHE_HOME/unsloppy/store/<repo-hash>.db` (bypass via `UNSLOPPY_NO_CACHE=1`). Run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) after edits, `unsloppy plan --script python` (with optional `--shard N/M`) for multi-file cleanup waves, and `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` before opening a PR. Waivers (`unsloppy waive`) stay human-only CLI governance and remain blocked in the MCP server.
+Summary for AI exports (`unsloppy v0.10.0`): 122 native deterministic D0 static rules (`CORE_*` 18 including `CORE_HARDCODED_LOCAL_PATH`, `CORE_COMMENT_SLOP`, and 5 Twelve-Factor `CORE_12F_*`; `UI_*` 16 backed by `cssparser`, `csscolorparser`, and `scraper`; `RUST_*` 53 including BeautifulRust, ANSSI Secure Rust, and `RUST_MISSING_CLIPPY_LINTS`; `GO_*` 18; `TS_*` 11; `WIRE_*` 4) plus Turso-cached optional companion orchestration (`deslop-please >= 0.3.0`, `cargo-deslopfy >= 0.5.0`, `cargo-audit`, `cargo-outdated`, `cargo-nextest`, `tokensave`, `anti-slop`). Run history and concurrent companion caches live in an embedded Turso SQL database at `$XDG_CACHE_HOME/unsloppy/store/<repo-hash>.db` (bypass via `UNSLOPPY_NO_CACHE=1`). Run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) after edits, `unsloppy plan --script python` (with optional `--shard N/M`) for multi-file cleanup waves, and `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json` before opening a PR. Waivers (`unsloppy waive`) stay human-only CLI governance and remain blocked in the MCP server.
 
 </Visibility>
 
@@ -52,7 +52,7 @@ unsloppy selftest
 ```
 
 ```bash Cargo (from Git)
-cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
+cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.10.0 --locked unsloppy-cli
 unsloppy selftest
 ```
 
@@ -118,13 +118,13 @@ inspect --diff · copy audit`")
 | --- | ---: | --- |
 | `CORE_*` | 18 | Hardcoded local home paths (`CORE_HARDCODED_LOCAL_PATH`), AI comment slop (`CORE_COMMENT_SLOP`), 5 Twelve-Factor App rules (`CORE_12F_*`), oversized files, <Tooltip tip="Dependency Structure Matrix: enforces strictly lower-triangular crate dependencies so lower layers never depend on higher layers." cta="See Architecture" href="/architecture">DSM</Tooltip> / DAG boundaries, GitHub Actions safety |
 | `UI_*` | 16 | Native `cssparser`, `csscolorparser`, and `scraper` checks for WCAG 2.x contrast, missing `img alt`, unlabeled inputs, skipped heading levels, positive `tabindex`, `focus-visible` outlines, `100vh`, `transition: all`, and UI copy clichés |
-| `RUST_*` | 66 | `syn` AST soundness and 12 BeautifulRust rules (`RUST_DERIVABLE_STRUCT_BOUNDS`, `RUST_CUSTOM_ORD_DERIVED_EQ`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_ERROR_ENUM_NO_ERROR_IMPL`, `RUST_DOC_EXAMPLE_UNWRAP`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, `RUST_DROP_BLOCKING`, `RUST_SENSITIVE_FIELD_DEBUG`, `RUST_ENV_MUTATION_IN_PROD`, `RUST_PUB_REF_OPTION_PARAM`, `RUST_MISMATCHED_SMART_PTR`), preserved error sources, no `unwrap()`/`expect()`/`panic!()`/`unsafe` in libs, Rust API Guidelines (R1-R50), `#[expect(..., reason)]` over `#[allow]` |
+| `RUST_*` | 53 | `syn` AST soundness and 12 BeautifulRust rules (`RUST_DERIVABLE_STRUCT_BOUNDS`, `RUST_CUSTOM_ORD_DERIVED_EQ`, `RUST_PUBLIC_MISSING_DEBUG`, `RUST_ERROR_ENUM_NO_ERROR_IMPL`, `RUST_DOC_EXAMPLE_UNWRAP`, `RUST_PUB_STD_INTO_IMPL`, `RUST_AD_HOC_FROM_STR`, `RUST_DROP_BLOCKING`, `RUST_SENSITIVE_FIELD_DEBUG`, `RUST_ENV_MUTATION_IN_PROD`, `RUST_PUB_REF_OPTION_PARAM`, `RUST_MISMATCHED_SMART_PTR`), preserved error sources, no `unwrap()`/`expect()`/`panic!()`/`unsafe` in libs, Rust API Guidelines (R1-R50), `#[expect(..., reason)]` over `#[allow]` |
 | `GO_*` | 18 | `tree-sitter-go` AST checks, ignored errors, unbounded `exec.Command`, HTTP timeouts, `.go-arch-lint.yml` v3, background UI mutations |
 | `TS_*` | 11 | `oxc_parser` AST checks, explicit `any`, empty `catch`, voided promises, type laundering, `ts_layer_order` boundaries |
 | `WIRE_*` | 4 | Exhaustive destructuring, stringly JSON scraping, raw RPC calls, orphan event topics |
 
 <Check>
-Run `unsloppy selftest` on any machine to verify all 133 native rules and 3 receipt-regression probes catch deliberately planted defects while staying silent on clean baselines (`136/136`).
+Run `unsloppy selftest` on any machine to verify all 122 native rules and 3 receipt-regression probes catch deliberately planted defects while staying silent on clean baselines (`125/125`).
 </Check>
 
 ## Agent prompt
@@ -132,7 +132,7 @@ Run `unsloppy selftest` on any machine to verify all 133 native rules and 3 rece
 Paste this prompt into Antigravity, Claude Code, Codex, or Cursor so the agent uses `unsloppy` as a deterministic gate instead of ad-hoc lint loops:
 
 <Prompt description="Copy verification instructions for your coding agent" actions={["copy", "cursor"]}>
-Use unsloppy v0.9.0 (133 native deterministic rules plus Turso-cached companions) as the single verification gate in this repository. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Fix underlying defects rather than adding waivers or exceptions.
+Use unsloppy v0.10.0 (122 native deterministic rules plus Turso v2 incremental cache and companions) as the single verification gate in this repository. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Fix underlying defects rather than adding waivers or exceptions.
 </Prompt>
 
 ## Start by task
@@ -143,11 +143,11 @@ Use unsloppy v0.9.0 (133 native deterministic rules plus Turso-cached companions
   <Icon icon="compass" size={40} color="#0369A1" />
 </Tile>
 
-<Tile href="/rules-catalog" title="Rules Catalog" description="Browse all 133 native D0 rules, companions, and scoped exceptions">
+<Tile href="/rules-catalog" title="Rules Catalog" description="Browse all 122 native D0 rules, companions, and scoped exceptions">
   <Icon icon="scale-balanced" size={40} color="#0369A1" />
 </Tile>
 
-<Tile href="/mcp-server" title="MCP Server" description="Connect 15 tools and 6 guided prompts across 46 AI coding clients">
+<Tile href="/mcp-server" title="MCP Server" description="Connect 16 tools and 6 guided prompts across 46 AI coding clients">
   <Icon icon="plug" size={40} color="#0369A1" />
 </Tile>
 
@@ -178,7 +178,7 @@ Use unsloppy v0.9.0 (133 native deterministic rules plus Turso-cached companions
 </Card>
 
 <Card title="Changelog" icon="clock-rotate-left" href="/changelog">
-  Dated release history from v0.6.0 through v0.9.0 with filterable tags.
+  Dated release history from v0.6.0 through v0.10.0 with filterable tags.
 </Card>
 
 </Columns>

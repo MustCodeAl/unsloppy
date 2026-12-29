@@ -1,6 +1,6 @@
 ---
 title: "MCP Server (46 AI Clients)"
-description: "Stdio rmcp 3.17 MCP server reference: all 15 unsloppy_* tools, 6 guided prompts, async tokio::fs handlers, human-only waiver guard, and 46-client registration via mcp-dock-lib-rs."
+description: "Stdio rmcp 3.17 MCP server reference: all 16 unsloppy_* tools, 6 guided prompts, async tokio::fs handlers, human-only waiver guard, and 46-client registration via mcp-dock-lib-rs."
 keywords:
   - unsloppy mcp
   - rmcp
@@ -10,12 +10,12 @@ keywords:
 ---
 
 <Visibility for="agents">
-15 MCP tools (`unsloppy_doctor`, `unsloppy_check`, `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_deps`, `unsloppy_ai_sync`, `unsloppy_review_copy`, `unsloppy_selftest`, `unsloppy_crate_context`, `unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`, `unsloppy_hooks_install`, `unsloppy_batch_script`) + 6 guided prompts. `unsloppy_check` defaults to `format: "agent"` + `verbosity: "verbose"`. `unsloppy_waive` is intentionally blocked in MCP.
+16 MCP tools (`unsloppy_doctor`, `unsloppy_check`, `unsloppy_gate`, `unsloppy_inspect`, `unsloppy_deps`, `unsloppy_ai_sync`, `unsloppy_review_copy`, `unsloppy_selftest`, `unsloppy_crate_context`, `unsloppy_dsm`, `unsloppy_timings`, `unsloppy_rules`, `unsloppy_init`, `unsloppy_hooks_install`, `unsloppy_batch_script`, `unsloppy_history`) + 6 guided prompts. `unsloppy_check` defaults to `format: "agent"` + `verbosity: "verbose"`. `unsloppy_waive` is intentionally blocked in MCP.
 </Visibility>
 
-<Badge color="blue">v0.9.0</Badge>{" "}
+<Badge color="blue">v0.10.0</Badge>{" "}
 <Badge color="purple">rmcp 3.17</Badge>{" "}
-<Badge color="teal">15 Tools · 6 Prompts</Badge>{" "}
+<Badge color="teal">16 Tools · 6 Prompts</Badge>{" "}
 <Badge color="green">46 AI Clients</Badge>
 
 <Warning>
@@ -57,7 +57,7 @@ Waivers (`unsloppy waive`) are strictly human-only CLI governance and are intent
 ```
 </ResponseExample>
 
-`unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp 3.17`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **15 advertised `unsloppy_*` tools** (with `unsloppy_waive` intercepted and rejected), and **6 guided prompts**. `unsloppy_check` defaults to `format: "agent"` and `verbosity: "verbose"` and returns `duration_ms` and `next_actions` in `structuredContent`.
+`unsloppy` ships a stdio **Model Context Protocol (MCP)** server (`unsloppy mcp` / `unsloppy mcp serve`) built on **`rmcp 3.17`** (`#[tool_router]`, `#[prompt_router]`, and `schemars`-generated `inputSchema`/`outputSchema`). It advertises `tools` and `prompts` capabilities, MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `structuredContent`, **16 advertised `unsloppy_*` tools** (with `unsloppy_waive` intercepted and rejected), and **6 guided prompts**. `unsloppy_check` defaults to `format: "agent"` and `verbosity: "verbose"` and returns `duration_ms` and `next_actions` in `structuredContent`.
 
 Client discovery, installation, drift detection, and snippet generation are powered by [`mcp-dock-lib-rs`](https://crates.io/crates/mcp-dock-lib-rs) `0.5.0` across **46 AI clients**.
 

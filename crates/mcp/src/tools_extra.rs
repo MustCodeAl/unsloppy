@@ -7,23 +7,29 @@ use std::path::Path;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value, json};
 use unsloppy_engine::pack::LanguagePack;
-use unsloppy_engine::runner::{ApplyMode, CheckOptions, ScanScope, run_check, run_init};
+use unsloppy_engine::runner::{
+    ApplyMode, CheckOptions, CheckReport, ScanScope, run_check, run_init,
+};
 use unsloppy_harnesses::hooks::{HookMode, HookProvider, install_hooks};
 use unsloppy_lang_rust::deps::{CargoDepsReport, parse_cargo_lock_text};
 use unsloppy_lang_rust::timings::{
     TimingsReport, analyze_build_timings, parse_unit_data_from_html,
 };
+use unsloppy_report::batch_hints::check_triage_json;
 use unsloppy_report::batch_script::{
     BatchScriptFalsePositives, BatchScriptFormat, BatchScriptOptions, BatchScriptScope,
     generate_batch_script,
 };
 use unsloppy_report::builder::receipt_from_json;
+use unsloppy_report::concurrency::build_concurrency_plan_json;
 use unsloppy_report::diff::{diff_receipts, diff_to_json};
+use unsloppy_report::organize::{build_facets_summary_json, build_organized_json};
 use unsloppy_report::render::{render_diff_human, render_receipt_human};
+use unsloppy_report::render_opts::{RenderOptions, finding_to_json, shape_top_level_json};
 use unsloppy_scan::dsm::{build_dsm, load_workspace_graph};
 use unsloppy_scan::rules::CORE_RULES;
 use unsloppy_schema::config::load_repo_config;
-use unsloppy_schema::types::{Lang, RuleSpec};
+use unsloppy_schema::types::{Finding, Lang, RuleSpec};
 
 use crate::params::{
     BatchScriptParams, HooksInstallParams, InitParams, RulesParams, TimingsParams,
@@ -383,6 +389,130 @@ pub(crate) fn run_batch_script_tool(
         is_error: false,
         structured: Some(structured),
     }
+}
+
+/// Controls whether `unsloppy_check` emits lean or expanded triage sections in `structuredContent`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CheckDetailMode {
+    Lean,
+    Detailed,
+}
+
+/// Inputs for building `unsloppy_check` structured JSON output.
+pub(crate) struct CheckStructuredInput<'a> {
+    pub(crate) report: &'a CheckReport,
+    pub(crate) shown: &'a [Finding],
+    pub(crate) truncated: bool,
+    pub(crate) detail_mode: CheckDetailMode,
+    pub(crate) hunks_only: bool,
+    pub(crate) render: &'a RenderOptions,
+}
+
+/// Builds lean or detailed `structuredContent` for `unsloppy_check`.
+#[must_use]
+pub(crate) fn build_check_structured(input: &CheckStructuredInput<'_>) -> Value {
+    let sections: BTreeSet<&str> = input.render.sections.iter().map(String::as_str).collect();
+    let include =
+        |key: &str| input.detail_mode == CheckDetailMode::Detailed || sections.contains(key);
+
+    let finding_vals: Vec<Value> = input
+        .shown
+        .iter()
+        .map(|f| finding_to_json(f, input.render))
+        .collect();
+    let need_triage =
+        !input.report.findings.is_empty() || include("by_file") || include("batch_hints");
+    let triage = need_triage.then(|| check_triage_json(&input.report.findings));
+    let has_batch_hints = triage
+        .as_ref()
+        .is_some_and(|(_, hints)| hints.as_array().is_some_and(|arr| !arr.is_empty()));
+
+    let mut next_actions = Vec::new();
+    if input.report.summary.errors > 0 || input.report.summary.warnings > 0 {
+        next_actions.push(
+            "Fix reported findings bottom-up per file and re-run `unsloppy_check(changed=true, strict=true)`."
+                .to_owned(),
+        );
+        if has_batch_hints {
+            next_actions.push(
+                "Call `unsloppy_batch_script` for multi-file mechanical cleanup waves.".to_owned(),
+            );
+        }
+    } else {
+        next_actions.push("Clean static audit; proceed to `unsloppy_gate` before PR.".to_owned());
+    }
+
+    let cs = input.report.cache_stats;
+    let mut obj = Map::new();
+    obj.insert(
+        "files_scanned".to_owned(),
+        json!(input.report.summary.files_scanned),
+    );
+    obj.insert("errors".to_owned(), json!(input.report.summary.errors));
+    obj.insert("warnings".to_owned(), json!(input.report.summary.warnings));
+    obj.insert(
+        "waived_count".to_owned(),
+        json!(input.report.summary.waived_count),
+    );
+    obj.insert("score".to_owned(), json!(input.report.summary.score));
+    obj.insert(
+        "duration_ms".to_owned(),
+        json!(input.report.summary.duration_ms),
+    );
+    obj.insert(
+        "total_findings".to_owned(),
+        json!(input.report.findings.len()),
+    );
+    obj.insert("shown_findings".to_owned(), json!(input.shown.len()));
+    obj.insert("truncated".to_owned(), json!(input.truncated));
+    obj.insert(
+        "verbosity".to_owned(),
+        json!(input.render.verbosity.as_str()),
+    );
+    obj.insert(
+        "cache_stats".to_owned(),
+        json!({
+            "enabled": cs.enabled,
+            "file_hits": cs.file_hits,
+            "file_misses": cs.file_misses,
+        }),
+    );
+    if input.hunks_only || input.report.skipped_preexisting_findings > 0 {
+        obj.insert(
+            "skipped_preexisting_findings".to_owned(),
+            json!(input.report.skipped_preexisting_findings),
+        );
+    }
+    if include("facets") {
+        obj.insert(
+            "facets".to_owned(),
+            build_facets_summary_json(&input.report.findings),
+        );
+    }
+    if include("organized") {
+        obj.insert(
+            "organized".to_owned(),
+            build_organized_json(&input.report.findings, input.render.group_by),
+        );
+    }
+    if let Some((by_file_json, batch_hints_json)) = triage {
+        if include("by_file") {
+            obj.insert("by_file".to_owned(), by_file_json);
+        }
+        if include("batch_hints") {
+            obj.insert("batch_hints".to_owned(), batch_hints_json);
+        }
+    }
+    if include("concurrency_plan") {
+        obj.insert(
+            "concurrency_plan".to_owned(),
+            build_concurrency_plan_json(&input.report.findings),
+        );
+    }
+    obj.insert("findings".to_owned(), Value::Array(finding_vals));
+    obj.insert("next_actions".to_owned(), json!(next_actions));
+
+    shape_top_level_json(Value::Object(obj), input.render)
 }
 
 fn err_out(msg: String) -> ToolCallResult {

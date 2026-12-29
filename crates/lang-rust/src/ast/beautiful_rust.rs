@@ -28,10 +28,10 @@ use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::types::Finding;
 
 use self::predicates::{
-    StdImports, collect_derives, first_param_is_str_ref, generics_have_derivable_bounds,
-    has_doc_hidden, is_blocking_drop_call, is_env_mutation_call, is_std_into_trait_path,
-    scan_doc_example_unwraps, self_type_ident, sig_has_mismatched_smart_ptr,
-    sig_has_ref_option_param, struct_has_unredacted_sensitive_field, type_has_mismatched_smart_ptr,
+    StdImports, collect_derives, generics_have_derivable_bounds, has_doc_hidden,
+    is_blocking_drop_call, is_env_mutation_call, scan_doc_example_unwraps, self_type_ident,
+    sig_has_mismatched_smart_ptr, struct_has_unredacted_sensitive_field,
+    type_has_mismatched_smart_ptr,
 };
 use super::common::{
     ApiVisibility, TargetKind, has_expect_attr, has_test_attr, item_attrs, push_ast_finding,
@@ -51,7 +51,7 @@ pub(crate) fn collect_beautiful_rust_findings(
         return;
     }
 
-    let mut index = FileTypeIndex::new(target_kind, StdImports::from_stripped(stripped));
+    let mut index = FileTypeIndex::new(StdImports::from_stripped(stripped));
     visit::visit_file(&mut index, ast_file);
 
     let mut emit = |rule_id: &str, line_no: usize| {
@@ -110,21 +110,16 @@ struct TypeDeclInfo {
 }
 
 struct FileTypeIndex {
-    target_kind: TargetKind,
     std_imports: StdImports,
     types: BTreeMap<String, TypeDeclInfo>,
-    manual_debug_types: BTreeSet<String>,
     manual_ord_types: BTreeSet<String>,
     manual_eq_types: BTreeSet<String>,
     manual_hash_types: BTreeSet<String>,
     manual_error_types: BTreeSet<String>,
     manual_display_types: BTreeSet<String>,
-    into_impl_lines: BTreeSet<usize>,
-    ad_hoc_from_str_lines: BTreeSet<usize>,
     drop_blocking_lines: BTreeSet<usize>,
     sensitive_debug_lines: BTreeSet<usize>,
     env_mutation_lines: BTreeSet<usize>,
-    ref_option_param_lines: BTreeSet<usize>,
     mismatched_ptr_lines: BTreeSet<usize>,
     trait_vis: ApiVisibility,
     trait_doc: DocVisibility,
@@ -151,22 +146,18 @@ impl FileTypeIndex {
             {
                 emit("RUST_CUSTOM_ORD_DERIVED_EQ", info.line);
             }
-            if target_kind == TargetKind::Library && info.exposure == ItemExposure::PublicVisible {
-                if !info.derives.contains("Debug") && !self.manual_debug_types.contains(name) {
-                    emit("RUST_PUBLIC_MISSING_DEBUG", info.line);
-                }
-                if info.kind == TypeKind::Enum
-                    && name.ends_with("Error")
-                    && !info.derives.contains("Error")
-                    && !self.manual_error_types.contains(name)
-                    && !self.manual_display_types.contains(name)
-                {
-                    emit("RUST_ERROR_ENUM_NO_ERROR_IMPL", info.line);
-                }
+            if target_kind == TargetKind::Library
+                && info.exposure == ItemExposure::PublicVisible
+                && info.kind == TypeKind::Enum
+                && name.ends_with("Error")
+                && !info.derives.contains("Error")
+                && !self.manual_error_types.contains(name)
+                && !self.manual_display_types.contains(name)
+            {
+                emit("RUST_ERROR_ENUM_NO_ERROR_IMPL", info.line);
             }
         }
-        let always_rules: [(&str, BTreeSet<usize>); 5] = [
-            ("RUST_PUB_STD_INTO_IMPL", self.into_impl_lines),
+        let always_rules: [(&str, BTreeSet<usize>); 4] = [
             ("RUST_DROP_BLOCKING", self.drop_blocking_lines),
             ("RUST_SENSITIVE_FIELD_DEBUG", self.sensitive_debug_lines),
             ("RUST_ENV_MUTATION_IN_PROD", self.env_mutation_lines),
@@ -177,36 +168,20 @@ impl FileTypeIndex {
                 emit(rule_id, line);
             }
         }
-        if target_kind == TargetKind::Library {
-            let lib_rules: [(&str, BTreeSet<usize>); 2] = [
-                ("RUST_AD_HOC_FROM_STR", self.ad_hoc_from_str_lines),
-                ("RUST_PUB_REF_OPTION_PARAM", self.ref_option_param_lines),
-            ];
-            for (rule_id, lines) in lib_rules {
-                for line in lines {
-                    emit(rule_id, line);
-                }
-            }
-        }
     }
 
-    fn new(target_kind: TargetKind, std_imports: StdImports) -> Self {
+    fn new(std_imports: StdImports) -> Self {
         Self {
-            target_kind,
             std_imports,
             types: BTreeMap::new(),
-            manual_debug_types: BTreeSet::new(),
             manual_ord_types: BTreeSet::new(),
             manual_eq_types: BTreeSet::new(),
             manual_hash_types: BTreeSet::new(),
             manual_error_types: BTreeSet::new(),
             manual_display_types: BTreeSet::new(),
-            into_impl_lines: BTreeSet::new(),
-            ad_hoc_from_str_lines: BTreeSet::new(),
             drop_blocking_lines: BTreeSet::new(),
             sensitive_debug_lines: BTreeSet::new(),
             env_mutation_lines: BTreeSet::new(),
-            ref_option_param_lines: BTreeSet::new(),
             mismatched_ptr_lines: BTreeSet::new(),
             trait_vis: ApiVisibility::NonPublic,
             trait_doc: DocVisibility::Visible,
@@ -286,16 +261,8 @@ impl FileTypeIndex {
         if self.is_suppressed(attrs) {
             return;
         }
+        let _ = (vis, doc_vis);
         let line = sig.ident.span().start().line;
-        if self.target_kind == TargetKind::Library
-            && vis == ApiVisibility::Public
-            && doc_vis == DocVisibility::Visible
-            && !has_doc_hidden(attrs)
-            && self.trait_impl_depth == 0
-            && sig_has_ref_option_param(sig)
-        {
-            self.ref_option_param_lines.insert(line);
-        }
         if sig_has_mismatched_smart_ptr(sig) {
             self.mismatched_ptr_lines.insert(line);
         }
@@ -454,9 +421,6 @@ impl<'ast> Visit<'ast> for FileTypeIndex {
                 .unwrap_or_default();
             if let Some(ty_name) = self_name {
                 match trait_ident.as_str() {
-                    "Debug" => {
-                        self.manual_debug_types.insert(ty_name);
-                    }
                     "Ord" | "PartialOrd" => {
                         self.manual_ord_types.insert(ty_name);
                     }
@@ -475,27 +439,9 @@ impl<'ast> Visit<'ast> for FileTypeIndex {
                     _ => {}
                 }
             }
-            if !self.is_suppressed(&node.attrs) && is_std_into_trait_path(trait_path) {
-                self.into_impl_lines.insert(trait_path.span().start().line);
-            }
             if trait_ident == "Drop" {
                 self.in_drop_impl += 1;
                 entered_drop = true;
-            }
-        } else {
-            for item in &node.items {
-                if let syn::ImplItem::Fn(method) = item
-                    && !self.is_suppressed(&method.attrs)
-                    && !has_doc_hidden(&method.attrs)
-                    && method.sig.constness.is_none()
-                    && matches!(method.vis, Visibility::Public(_))
-                    && method.sig.ident == "from_str"
-                    && method.sig.inputs.len() == 1
-                    && first_param_is_str_ref(&method.sig)
-                {
-                    self.ad_hoc_from_str_lines
-                        .insert(method.sig.ident.span().start().line);
-                }
             }
         }
 

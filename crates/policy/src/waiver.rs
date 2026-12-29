@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use unsloppy_schema::glob::waiver_path_matches;
 use unsloppy_schema::time::{ExpiryCheck, check_expiry, now_utc_iso8601};
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity, Waiver};
@@ -14,7 +16,7 @@ use crate::waiver_codec::serialize_waivers;
 pub use crate::waiver_codec::{load_project_waivers, parse_waivers_json, waiver_to_json_value};
 
 /// Scope of an inline source-comment waiver.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum InlineWaiverScope {
     /// Suppresses a finding on the comment's own line or immediately following line.
     #[default]
@@ -24,7 +26,7 @@ pub enum InlineWaiverScope {
 }
 
 /// Inline waiver discovered in source comments (`// unsloppy:allow <RULE> reason="..."` or `allow-file`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InlineWaiver {
     /// Target rule identifier.
     pub rule: String,

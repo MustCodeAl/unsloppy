@@ -21,7 +21,7 @@ pub(super) fn render_prompt(
     let _ = writeln!(out, "# Unsloppy Batch Remediation Brief\n");
     let _ = writeln!(
         out,
-        "Resolve the findings below in **bottom-up** line order (`L<n>`) per file so earlier edits never shift later line numbers. Keep every production file <= **{max_file_lines} lines**; never weaken assertions or add bare `#[allow(...)]`.\n"
+        "Resolve the findings below in **bottom-up** line order (`L<n>`) per file so earlier edits never shift later line numbers. Keep every production file <= **{max_file_lines} lines**; never weaken assertions or add bare `#[allow(...)]`.\n\n**Preferred edit toolkits**: use `tokensave` structural edits (`multi_str_replace` / `ast_grep_rewrite` / `replace_symbol`) first; for Python codemods use `ast-grep-py`, `tree-sitter-rust`, `libcst`, `tomlkit`, `ruamel.yaml`, `boltons.fileutils.atomic_save`, `filelock`, `typer`, and `unidiff`; for JS/TS scripts use `bun` with `@ast-grep/napi`, `magic-string`, `write-file-atomic`, `proper-lockfile`, `yaml`, `jsonc-parser`, `citty`, and `zod`; for short shell glue prefer `rg`, `fd`, `ast-grep`, `sd`, `jq`, `yq`, `sponge`, `lockf`, and `shuck`.\n"
     );
 
     let wave_a: Vec<&ScriptGroup> = groups.iter().filter(|g| g.wave == "A").collect();

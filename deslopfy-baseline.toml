@@ -44,9 +44,6 @@ flattened-error = 2
 ["crates/engine/src/step_exec.rs"]
 flattened-error = 1
 
-["crates/engine/tests/runner_test.rs"]
-drop-call-result = 2
-
 ["crates/scan/src/alloc_util.rs"]
 swallowed-error = 1
 

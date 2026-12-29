@@ -3,7 +3,7 @@ title: "Install & Lifecycle"
 description: "Installation via mise, scripts/install.sh, Cargo, or release archives; shell and IDE completions via usage-ide-completions; built-in upgrade and uninstall commands."
 ---
 
-<Badge color="blue">v0.9.0</Badge>{" "}
+<Badge color="blue">v0.10.0</Badge>{" "}
 <Badge color="teal">usage-ide-completions</Badge>{" "}
 <Badge color="purple">usage-mcp-bridge</Badge>{" "}
 <Badge color="green">mise + Cargo</Badge>
@@ -28,7 +28,7 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
     ```bash
     mise use -g github:MustCodeAl/unsloppy
     # Pin a specific tag:
-    mise use -g github:MustCodeAl/unsloppy@v0.9.0
+    mise use -g github:MustCodeAl/unsloppy@v0.10.0
     ```
   </Tab>
 
@@ -47,7 +47,7 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
     | --- | --- | --- |
     | `UNSLOPPY_REPO` | `MustCodeAl/unsloppy` | GitHub repository slug (`owner/repo`) |
     | `UNSLOPPY_INSTALL_DIR` | `${HOME}/.local/bin` | Destination directory for standalone archive installs |
-    | `UNSLOPPY_VERSION` | `latest` | Target release tag (`v0.9.0` or `0.9.0`; `v` prefix normalized automatically) |
+    | `UNSLOPPY_VERSION` | `latest` | Target release tag (`v0.10.0` or `0.10.0`; `v` prefix normalized automatically) |
     | `UNSLOPPY_METHOD` | `auto` | Set to `mise` to require `mise`, or `archive` to skip `mise` and download a release tarball |
   </Tab>
 
@@ -56,7 +56,7 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
 
     ```bash
     # Install tagged release from GitHub using system rustc (1.101+)
-    cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
+    cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.10.0 --locked unsloppy-cli
 
     # Or install from a local clone
     cargo install --path crates/cli --locked
@@ -65,7 +65,7 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
 
   <Tab title="Manual archive + SHA256SUMS" icon="shield-check">
     ```bash
-    TAG="v0.9.0"
+    TAG="v0.10.0"
     TRIPLE="aarch64-apple-darwin"
     ARCHIVE="unsloppy-${TAG}-${TRIPLE}.tar.gz"
 
@@ -96,7 +96,7 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
       Install method: `auto` (prefers `mise` if on `PATH`, else `cargo`), `mise`, `cargo`, or `archive`.
     </ParamField>
     <ParamField query="--version" type="string">
-      Specific release tag to install (for example `v0.9.0`).
+      Specific release tag to install (for example `v0.10.0`).
     </ParamField>
     <ParamField query="--hooks" type="boolean" default="false">
       Install verification hooks for detected AI clients and Git (`HookProvider::All`).
@@ -121,7 +121,7 @@ description: "Installation via mise, scripts/install.sh, Cargo, or release archi
     ```bash
     unsloppy upgrade --check
     unsloppy update --dry-run
-    unsloppy upgrade --version v0.9.0 --force
+    unsloppy upgrade --version v0.10.0 --force
     ```
 
     <ParamField query="--cwd" type="path" default=".">

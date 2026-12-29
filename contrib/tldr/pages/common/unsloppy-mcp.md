@@ -1,6 +1,6 @@
 # unsloppy mcp
 
-> Run the `rmcp 3.17` stdio MCP server (15 tools, 6 guided prompts) or manage registrations across 46 AI clients.
+> Run the `rmcp 3.17` stdio MCP server (16 tools, 6 guided prompts) or manage registrations across 46 AI clients.
 > Powered by `mcp-dock-lib-rs`. Waivers remain CLI-only and are intentionally blocked over MCP.
 > More information: <https://mustcodeal-unsloppy.docs7.io/mcp-server>.
 

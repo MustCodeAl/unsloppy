@@ -54,7 +54,7 @@ fn cli_check_catches_bad_rust_and_passes_clean_rust() {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n",
     )
     .unwrap();
     fs::write(
@@ -418,7 +418,7 @@ fn cli_gate_require_untainted_rejects_dirty_tree_and_passes_clean_tree() {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
-        "[package]\nname = \"clean_gate\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"clean_gate\"\nversion = \"0.1.0\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n",
     )
     .unwrap();
     fs::write(dir.join("src/lib.rs"), "pub fn ok() -> i32 { 1 }\n").unwrap();
@@ -632,7 +632,7 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
     .unwrap();
     fs::write(
         dir.join("src/lib.rs"),
-        "pub fn compute(x: Option<i32>) -> i32 {\n    dbg!(x);\n    x.unwrap()\n}\n",
+        "/// Example\n/// ```\n/// let _n: u32 = \"7\".parse().unwrap();\n/// ```\npub fn compute(x: Option<i32>) -> i32 {\n    x.unwrap()\n}\n",
     )
     .unwrap();
 
@@ -658,7 +658,7 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
         String::from_utf8_lossy(&generated.stderr)
     );
     let script_body = fs::read_to_string(&script_path).unwrap();
-    assert!(script_body.contains("RUST_DBG_OR_TODO"));
+    assert!(script_body.contains("RUST_DOC_EXAMPLE_UNWRAP"));
     assert!(!script_body.contains("RUST_PROD_UNWRAP"));
 
     // Dry-run executes cleanly without mutating the file
@@ -675,16 +675,16 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
     );
     let dry_stdout = String::from_utf8_lossy(&dry.stdout);
     assert!(
-        dry_stdout.contains("-    dbg!(x);"),
-        "expected unified diff removing dbg!(x);, got:\n{dry_stdout}"
+        dry_stdout.contains(".parse()?;"),
+        "expected unified diff rewriting doc-example unwrap to ?, got:\n{dry_stdout}"
     );
     assert!(
         fs::read_to_string(dir.join("src/lib.rs"))
             .unwrap()
-            .contains("dbg!(x);")
+            .contains(".parse().unwrap();")
     );
 
-    // Apply removes the standalone dbg!(x); cleanly while leaving contextual unwrap() intact
+    // Apply rewrites the doc-example unwrap cleanly while leaving contextual unwrap() intact
     let applied = Command::new("python3")
         .args([
             script_path.to_string_lossy().as_ref(),
@@ -702,8 +702,8 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
     );
     let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(
-        !after.contains("dbg!(x);"),
-        "dbg! should be removed: {after}"
+        !after.contains(".parse().unwrap();") && after.contains(".parse()?;"),
+        "doc-example unwrap should be rewritten to ?: {after}"
     );
     assert!(
         after.contains("x.unwrap()"),

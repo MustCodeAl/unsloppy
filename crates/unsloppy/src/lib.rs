@@ -266,7 +266,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
             dir.join("Cargo.toml"),
-            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n",
         )
         .unwrap();
         std::fs::write(
@@ -299,7 +299,7 @@ mod tests {
 
         std::fs::write(
             dir.join("src/lib.rs"),
-            "pub fn f(x: Option<i32>) -> i32 { dbg!(x); x.unwrap() }\n",
+            "/// Example\n/// ```\n/// let _n: u32 = \"7\".parse().unwrap();\n/// ```\npub fn f(x: Option<i32>) -> i32 { x.unwrap() }\n",
         )
         .unwrap();
         let script = client
@@ -310,7 +310,7 @@ mod tests {
             .unwrap();
         assert_eq!(script.format, BatchScriptFormat::Python);
         assert!(script.mechanical_groups >= 1);
-        assert!(script.content.contains("RUST_DBG_OR_TODO"));
+        assert!(script.content.contains("RUST_DOC_EXAMPLE_UNWRAP"));
         assert!(script.content.contains("difflib.unified_diff"));
 
         let io_err = UnsloppyError::io(

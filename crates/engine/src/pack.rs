@@ -5,6 +5,7 @@ use unsloppy_sys::Tone;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::types::{
@@ -20,6 +21,28 @@ pub enum ScanScope {
     ChangedOnly,
 }
 
+/// Controls whether external companion tools run on cache misses during `run_check`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CompanionMode {
+    /// Run all eligible companions (serving cache hits and spawning misses).
+    #[default]
+    Full,
+    /// Serve already-cached companion findings from Turso without spawning uncached subprocesses.
+    CachedOnly,
+    /// Skip all external companion tools completely.
+    Skip,
+}
+
+/// Controls whether findings are restricted to uncommitted git diff hunks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HunkFilter {
+    /// Report findings on all scanned lines.
+    #[default]
+    AllLines,
+    /// Keep only findings on lines added or modified in the uncommitted git diff (plus untracked files).
+    ChangedHunksOnly,
+}
+
 /// Context passed into static D0 scanning hooks.
 #[derive(Debug, Clone)]
 pub struct ScanContext<'a> {
@@ -32,7 +55,7 @@ pub struct ScanContext<'a> {
 }
 
 /// Single-pass D0 output of one pack: findings plus production escape-hatch counts gathered from the same scan.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackScan {
     /// Static findings emitted by the pack's D0 rules.
     pub findings: Vec<Finding>,
@@ -128,6 +151,42 @@ pub trait LanguagePack: Send + Sync {
 
     /// Runs fast deterministic D0 static checks in one pass, returning findings and production escape-hatch counts together.
     fn scan_static(&self, ctx: &ScanContext<'_>) -> PackScan;
+
+    /// Returns `true` when this pack supports sound per-file D0 caching in `file_scan_cache`.
+    fn supports_per_file_cache(&self) -> bool {
+        false
+    }
+
+    /// Returns `true` when `file` participates in this pack's per-file D0 cache bucket.
+    fn matches_cacheable_file(&self, file: &ScannedFile) -> bool {
+        file.lang == self.lang()
+    }
+
+    /// Optional workspace-level topology/config salt mixed into per-file cache fingerprints.
+    fn extra_cache_salt(&self, _ctx: &ScanContext<'_>) -> String {
+        String::new()
+    }
+
+    /// Scans only the files at `target_indices` inside `ctx.files`, returning one `(rel_path, PackScan)`
+    /// entry per scanned file while keeping full `ctx.files` available for read-only topology lookups.
+    fn scan_static_subset(
+        &self,
+        ctx: &ScanContext<'_>,
+        target_indices: &[usize],
+    ) -> Vec<(String, PackScan)> {
+        target_indices
+            .iter()
+            .filter_map(|&idx| ctx.files.get(idx))
+            .map(|file| {
+                let single_ctx = ScanContext {
+                    root: ctx.root,
+                    files: std::slice::from_ref(file),
+                    config: ctx.config,
+                };
+                (file.rel_path.clone(), self.scan_static(&single_ctx))
+            })
+            .collect()
+    }
 
     /// Discovers lockfile hashes and compiler toolchain versions for receipt attribution.
     fn collect_provenance(

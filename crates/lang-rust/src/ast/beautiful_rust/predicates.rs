@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use syn::{
-    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, Generics, Meta, Path,
-    PathArguments, ReturnType, Signature, Type, TypeParamBound,
+    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, Generics, Meta, PathArguments,
+    ReturnType, Signature, Type, TypeParamBound,
 };
 use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::types::Finding;
@@ -121,24 +121,6 @@ pub(super) fn self_type_ident(ty: &Type) -> Option<String> {
     tp.path.segments.last().map(|s| s.ident.to_string())
 }
 
-pub(super) fn is_std_into_trait_path(path: &Path) -> bool {
-    let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
-    matches!(
-        segs.iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .as_slice(),
-        ["Into"]
-            | ["TryInto"]
-            | ["convert", "Into"]
-            | ["convert", "TryInto"]
-            | ["std", "convert", "Into"]
-            | ["std", "convert", "TryInto"]
-            | ["core", "convert", "Into"]
-            | ["core", "convert", "TryInto"]
-    )
-}
-
 pub(super) fn collect_derives(attrs: &[Attribute]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for attr in attrs {
@@ -199,19 +181,6 @@ fn is_derivable_bound(bound: &TypeParamBound) -> bool {
         .segments
         .last()
         .is_some_and(|seg| DERIVABLE_BOUNDS.contains(&seg.ident.to_string().as_str()))
-}
-
-pub(super) fn first_param_is_str_ref(sig: &Signature) -> bool {
-    let Some(FnArg::Typed(pt)) = sig.inputs.first() else {
-        return false;
-    };
-    let Type::Reference(r) = unwrap_paren(&pt.ty) else {
-        return false;
-    };
-    let Type::Path(tp) = unwrap_paren(&r.elem) else {
-        return false;
-    };
-    tp.path.is_ident("str")
 }
 
 pub(super) fn struct_has_unredacted_sensitive_field(fields: &Fields) -> bool {
@@ -313,28 +282,6 @@ pub(super) fn is_env_mutation_call(func: &Expr, imports: StdImports) -> bool {
         ["remove_var"] => imports.imports_remove_var(),
         _ => false,
     }
-}
-
-pub(super) fn sig_has_ref_option_param(sig: &Signature) -> bool {
-    sig.inputs.iter().any(|arg| match arg {
-        FnArg::Typed(pt) => type_is_immutable_ref_option(&pt.ty),
-        FnArg::Receiver(_) => false,
-    })
-}
-
-fn type_is_immutable_ref_option(ty: &Type) -> bool {
-    let Type::Reference(r) = unwrap_paren(ty) else {
-        return false;
-    };
-    if r.mutability.is_some() {
-        return false;
-    }
-    let Type::Path(tp) = unwrap_paren(&r.elem) else {
-        return false;
-    };
-    tp.path.segments.last().is_some_and(|seg| {
-        seg.ident == "Option" && matches!(seg.arguments, PathArguments::AngleBracketed(_))
-    })
 }
 
 pub(super) fn sig_has_mismatched_smart_ptr(sig: &Signature) -> bool {

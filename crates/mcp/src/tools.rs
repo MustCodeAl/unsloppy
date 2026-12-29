@@ -7,7 +7,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use unsloppy_engine::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
 use unsloppy_engine::runner::{
-    CheckOptions, GateOptions, ScanScope, run_check, run_doctor, run_gate,
+    CheckOptions, CompanionMode, GateOptions, HunkFilter, ScanScope, run_check, run_doctor,
+    run_gate,
 };
 use unsloppy_engine::selftest::{SelftestKeepMode, run_selftest};
 use unsloppy_harnesses::review_packet::build_copy_review_packet;
@@ -16,28 +17,24 @@ use unsloppy_lang_rust::crate_context::{
     build_crate_context, inspect_crate_surface, write_crate_context,
 };
 use unsloppy_lang_rust::deps::analyze_cargo_lock;
-use unsloppy_report::batch_hints::check_triage_json;
 use unsloppy_report::builder::receipt_to_json;
-use unsloppy_report::concurrency::build_concurrency_plan_json;
-use unsloppy_report::organize::{
-    FalsePositiveFilter, FindingFilter, GroupBy, build_facets_summary_json, build_organized_json,
-};
+use unsloppy_report::organize::{FalsePositiveFilter, FindingFilter, GroupBy};
 use unsloppy_report::render::{render_check_with_options, render_gate_human};
-use unsloppy_report::render_opts::{
-    RenderOptions, Verbosity, finding_to_json, parse_output_format, shape_top_level_json,
-};
+use unsloppy_report::render_opts::{RenderOptions, Verbosity, parse_output_format};
 use unsloppy_schema::types::{Lang, OutputFormat, Phase, Severity, Status};
 
 use crate::params::{
     AiSyncParams, BatchScriptParams, CheckParams, CrateContextParams, CwdParams, GateParams,
-    HooksInstallParams, InitParams, InspectParams, RulesParams, SelftestParams, TimingsParams,
+    HistoryParams, HooksInstallParams, InitParams, InspectParams, RulesParams, SelftestParams,
+    TimingsParams,
 };
 pub use crate::tools_extra::ToolCallResult;
 use crate::tools_extra::{
-    parse_and_render_inspect_diff, parse_and_render_inspect_single, render_deps_report,
-    run_batch_script_tool, run_dsm_tool, run_hooks_install_tool, run_init_tool, run_rules_tool,
-    run_timings_tool,
+    CheckDetailMode, CheckStructuredInput, build_check_structured, parse_and_render_inspect_diff,
+    parse_and_render_inspect_single, render_deps_report, run_batch_script_tool, run_dsm_tool,
+    run_hooks_install_tool, run_init_tool, run_rules_tool, run_timings_tool,
 };
+use crate::tools_history::run_history_tool;
 
 const DEFAULT_MAX_FINDINGS: usize = 50;
 
@@ -109,6 +106,10 @@ pub fn execute_tool(
             Ok(p) => run_batch_script_tool(&cwd_path(p.cwd.as_deref()), p, packs),
             Err(err) => param_err_result(&err),
         },
+        "unsloppy_history" => match parse_params::<HistoryParams>(args) {
+            Ok(p) => run_history_tool(&cwd_path(p.cwd.as_deref()), p),
+            Err(err) => param_err_result(&err),
+        },
         other => ToolCallResult {
             text: format!("Unknown MCP tool '{other}'. Call `tools/list` to inspect valid tools."),
             is_error: true,
@@ -175,6 +176,17 @@ pub(crate) fn run_check_tool(
         ScanScope::FullRepo
     };
     opts.lang_filter = lang;
+    opts.files.clone_from(&params.files);
+    opts.hunk_filter = if params.hunks_only {
+        HunkFilter::ChangedHunksOnly
+    } else {
+        HunkFilter::AllLines
+    };
+    opts.companion_mode = if params.fast {
+        CompanionMode::CachedOnly
+    } else {
+        CompanionMode::Full
+    };
 
     match run_check(root, &opts, packs) {
         Ok(mut rep) => {
@@ -217,54 +229,24 @@ pub(crate) fn run_check_tool(
                 ));
             }
 
-            let finding_vals: Vec<Value> = shown_slice
-                .iter()
-                .map(|f| finding_to_json(f, &render))
-                .collect();
-            let (by_file_json, batch_hints_json) = check_triage_json(&rep.findings);
-            let mut next_actions = Vec::new();
-            if rep.summary.errors > 0 || rep.summary.warnings > 0 {
-                next_actions.push(
-                    "Fix reported findings bottom-up per file and re-run `unsloppy_check(changed=true, strict=true)`."
-                        .to_string(),
-                );
-                if batch_hints_json
-                    .as_array()
-                    .is_some_and(|arr| !arr.is_empty())
-                {
-                    next_actions.push(
-                        "Call `unsloppy_batch_script` for multi-file mechanical cleanup waves."
-                            .to_string(),
-                    );
-                }
+            let detail_mode = if params.include_details {
+                CheckDetailMode::Detailed
             } else {
-                next_actions
-                    .push("Clean static audit; proceed to `unsloppy_gate` before PR.".to_string());
-            }
-            let raw_structured = json!({
-                "files_scanned": rep.summary.files_scanned,
-                "errors": rep.summary.errors,
-                "warnings": rep.summary.warnings,
-                "waived_count": rep.summary.waived_count,
-                "score": rep.summary.score,
-                "duration_ms": rep.summary.duration_ms,
-                "total_findings": total_findings,
-                "shown_findings": shown_slice.len(),
-                "truncated": truncated,
-                "verbosity": render.verbosity.as_str(),
-                "facets": build_facets_summary_json(&rep.findings),
-                "organized": build_organized_json(&rep.findings, render.group_by),
-                "by_file": by_file_json,
-                "batch_hints": batch_hints_json,
-                "concurrency_plan": build_concurrency_plan_json(&rep.findings),
-                "findings": finding_vals,
-                "next_actions": next_actions,
+                CheckDetailMode::Lean
+            };
+            let structured = build_check_structured(&CheckStructuredInput {
+                report: &rep,
+                shown: shown_slice,
+                truncated,
+                detail_mode,
+                hunks_only: params.hunks_only,
+                render: &render,
             });
 
             ToolCallResult {
                 text,
                 is_error: failed,
-                structured: Some(shape_top_level_json(raw_structured, &render)),
+                structured: Some(structured),
             }
         }
         Err(err) => err_result(format!("Check failed: {err}")),

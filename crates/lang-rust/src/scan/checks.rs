@@ -85,20 +85,10 @@ pub(crate) fn check_unsafe_and_lint_attrs(
     }
 
     let raw_span: String = raw_lines[idx..=end_idx].join(" ");
-    match extract_reason_attr(&raw_span) {
-        None if is_allow => findings.push(make_finding(
-            "RUST_ALLOW_WITHOUT_REASON",
-            file,
-            line_no,
-            raw,
-        )),
-        Some(reason) if validate_reason(&reason).is_err() => {
-            findings.push(make_finding("RUST_TRIVIAL_LINT_REASON", file, line_no, raw));
-        }
-        Some(_) if is_allow && !is_broad => {
-            findings.push(make_finding("RUST_ALLOW_OVER_EXPECT", file, line_no, raw));
-        }
-        _ => {}
+    if let Some(reason) = extract_reason_attr(&raw_span)
+        && validate_reason(&reason).is_err()
+    {
+        findings.push(make_finding("RUST_TRIVIAL_LINT_REASON", file, line_no, raw));
     }
 }
 
@@ -134,32 +124,6 @@ pub(crate) fn collect_fn_signature(lines: &[StrippedLine], start: usize) -> Opti
         }
     }
     Some(joined)
-}
-
-pub(crate) fn has_raw_bool_param(lines: &[StrippedLine], start: usize) -> bool {
-    let Some(sig) = collect_fn_signature(lines, start) else {
-        return false;
-    };
-    let Some(open) = sig.find('(') else {
-        return false;
-    };
-    let mut depth = 0usize;
-    let mut close = sig.len();
-    for (idx, ch) in sig[open..].char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    close = open + idx;
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let params = &sig[open..close];
-    params.contains(": bool") && has_word(params, "bool")
 }
 
 pub(crate) fn has_box_dyn_error_pub_api(lines: &[StrippedLine], start: usize) -> bool {

@@ -10,8 +10,10 @@ Usage:
   python3 unsloppy_batch_fix.py --json --apply   # machine-readable result for agents on stdout
 
 Engine: Rust recipes edit tree-sitter-rust CST nodes (ast-grep-py for statement patterns) and
-re-parse the result before writing. Without those wheels they fall back to line recipes. Install:
-  uv pip install --system ast-grep-py tree-sitter tree-sitter-rust tomlkit pathspec unidiff rich filelock
+re-parse the result before writing, with boltons atomic saves, filelock, tomlkit/ruamel.yaml
+config helpers, msgspec JSON decoding, pathspec ignores, unidiff + rich diffs, and stdlib fallback.
+Install recommended toolchain:
+  uv pip install --system ast-grep-py tree-sitter tree-sitter-rust tomlkit ruamel.yaml boltons msgspec typer sh pathspec unidiff rich filelock
 """
 
 from __future__ import annotations
@@ -33,14 +35,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
-PLAN = json.loads("@@PLAN_JSON@@")
-TOTAL_PARALLEL_SHARDS = int("@@TOTAL_SHARDS@@")
-VERIFY_CMD = "@@VERIFY_CMD@@"
-REASON_PLACEHOLDER = b'reason = "TODO: explain invariant"'
-DERIVABLE_TRAITS = frozenset({"Debug", "Clone", "Copy", "Default", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord"})
-LOCK_DIR = Path(tempfile.gettempdir()) / "unsloppy-batch-locks"
-
-
 def _optional(name: str):
     try:
         return importlib.import_module(name)
@@ -57,6 +51,16 @@ _unidiff = _optional("unidiff")
 _rich_console = _optional("rich.console")
 _rich_syntax = _optional("rich.syntax")
 _tomlkit = _optional("tomlkit")
+_ruamel_yaml = _optional("ruamel.yaml")
+_boltons_fileutils = _optional("boltons.fileutils")
+_msgspec_json = _optional("msgspec.json")
+
+PLAN = (_msgspec_json.decode if _msgspec_json is not None else json.loads)("@@PLAN_JSON@@")
+TOTAL_PARALLEL_SHARDS = int("@@TOTAL_SHARDS@@")
+VERIFY_CMD = "@@VERIFY_CMD@@"
+REASON_PLACEHOLDER = b'reason = "TODO: explain invariant"'
+DERIVABLE_TRAITS = frozenset({"Debug", "Clone", "Copy", "Default", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord"})
+LOCK_DIR = Path(tempfile.gettempdir()) / "unsloppy-batch-locks"
 
 
 def _build_rust_parser():
@@ -341,6 +345,29 @@ def edit_toml(path: Path, updater: Callable[[object], bool], *, apply: bool = Fa
     return atomic_write(path, original, updated)
 
 
+def edit_yaml(path: Path, updater: Callable[[object], bool], *, apply: bool = False) -> bool:
+    """Apply a comment- and formatting-preserving edit to YAML files via ruamel.yaml."""
+    if _ruamel_yaml is None:
+        raise RuntimeError("edit_yaml requires ruamel.yaml: uv pip install --system ruamel.yaml")
+    if path.is_symlink() or not path.is_file():
+        return False
+    original = path.read_bytes()
+    yaml = _ruamel_yaml.YAML()
+    yaml.preserve_quotes = True
+    doc = yaml.load(original.decode("utf-8"))
+    if not updater(doc):
+        return False
+    import io
+    buf = io.StringIO()
+    yaml.dump(doc, buf)
+    updated = buf.getvalue().encode("utf-8")
+    if updated == original:
+        return False
+    if not apply:
+        return True
+    return atomic_write(path, original, updated)
+
+
 def verify_line_snippet(line_text: str, expected_snippet: str) -> bool:
     expected = " ".join(expected_snippet.split())
     return not expected or expected in " ".join(line_text.split())
@@ -503,21 +530,25 @@ def atomic_write(path: Path, original: bytes, updated: bytes) -> bool:
         if path.read_bytes() != original:
             return False
         mode = path.stat().st_mode & 0o777
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".unsloppy.tmp", delete=False) as tmp:
-            tmp_name = tmp.name
-            try:
+        if _boltons_fileutils is not None:
+            with _boltons_fileutils.atomic_save(str(path), text_mode=False, file_perms=mode) as tmp:
                 tmp.write(updated)
-                tmp.flush()
-                os.fsync(tmp.fileno())
+        else:
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".unsloppy.tmp", delete=False) as tmp:
+                tmp_name = tmp.name
+                try:
+                    tmp.write(updated)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
+                except BaseException:
+                    Path(tmp_name).unlink(missing_ok=True)
+                    raise
+            try:
+                os.chmod(tmp_name, mode)
+                os.replace(tmp_name, path)
             except BaseException:
                 Path(tmp_name).unlink(missing_ok=True)
                 raise
-        try:
-            os.chmod(tmp_name, mode)
-            os.replace(tmp_name, path)
-        except BaseException:
-            Path(tmp_name).unlink(missing_ok=True)
-            raise
     return True
 
 
@@ -553,7 +584,8 @@ def emit_diff(diff: list[str]) -> None:
 def engine_summary() -> str:
     rust = "tree-sitter-rust" if RUST_PARSER is not None else "line-recipes (no tree-sitter-rust)"
     sg = "ast-grep-py" if SG_AVAILABLE else "regex (no ast-grep-py)"
-    return f"{rust} + {sg}"
+    io_lib = "boltons.atomic_save" if _boltons_fileutils is not None else "NamedTemporaryFile"
+    return f"{rust} + {sg} + {io_lib}"
 
 
 def build_parser() -> argparse.ArgumentParser:

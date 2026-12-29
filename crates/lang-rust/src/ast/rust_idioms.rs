@@ -6,10 +6,9 @@
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, BinOp, Expr, ExprIf, ExprMethodCall, File, FnArg, GenericArgument, ImplItemFn,
-    ItemFn, ItemImpl, ItemMacro, ItemStatic, ItemTrait, Lit, Macro, Member, Meta, Pat,
-    PathArguments, ReceiverKind, ReturnType, Safety, Signature, StaticMutability, TraitItemFn,
-    Type, TypeParamBound,
+    Attribute, File, FnArg, GenericArgument, ImplItemFn, ItemFn, ItemImpl, ItemMacro, ItemStatic,
+    ItemTrait, Macro, PathArguments, ReceiverKind, ReturnType, Signature, StaticMutability,
+    TraitItemFn, Type, TypeParamBound,
 };
 use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::types::Finding;
@@ -34,8 +33,6 @@ const EXEMPT_GETTERS: &[&str] = &[
 ];
 
 const EXEMPT_ANY_HOOKS: &[&str] = &["as_any", "as_any_mut", "into_any"];
-
-const LOCK_METHODS: &[&str] = &["lock", "read", "write", "try_lock", "try_read", "try_write"];
 
 /// Evaluates native Rust idiom and soundness AST rules on a parsed `syn::File` for production code.
 pub(crate) fn collect_rust_idiom_findings(
@@ -94,9 +91,7 @@ impl RustIdiomsVisitor<'_> {
         if self.in_test_line(line_no) || api_vis != ApiVisibility::Public {
             return;
         }
-        if matches!(sig.safety, Safety::Unsafe(_)) && !has_safety_doc_section(attrs) {
-            self.push_rule("RUST_UNSAFE_FN_NO_SAFETY_DOC", line_no);
-        }
+        let _ = attrs;
         if self.trait_impl_depth > 0 {
             return;
         }
@@ -165,33 +160,6 @@ impl<'ast> Visit<'ast> for RustIdiomsVisitor<'_> {
         visit::visit_trait_item_fn(self, node);
     }
 
-    fn visit_expr_if(&mut self, node: &'ast ExprIf) {
-        let line_no = node.span().start().line;
-        if !self.in_test_line(line_no) {
-            let mut checked = Vec::new();
-            collect_checked_receivers(&node.cond, &mut checked);
-            if !checked.is_empty() && block_unwraps_any(&node.then_branch, &checked) {
-                self.push_rule("RUST_CHECK_THEN_UNWRAP", line_no);
-            }
-        }
-        visit::visit_expr_if(self, node);
-    }
-
-    fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
-        let line_no = node.method.span().start().line;
-        if !self.in_test_line(line_no)
-            && node.method == "map_err"
-            && node.args.len() == 1
-            && let Some(Expr::Closure(closure)) = node.args.first()
-            && closure.inputs.len() == 1
-            && closure.inputs.first().is_some_and(is_wildcard_pat)
-            && !receiver_chain_uses_lock(&node.receiver)
-        {
-            self.push_rule("RUST_LOSSY_MAP_ERR", line_no);
-        }
-        visit::visit_expr_method_call(self, node);
-    }
-
     fn visit_item_macro(&mut self, node: &'ast ItemMacro) {
         visit_item_macro_body(self, node);
     }
@@ -199,29 +167,6 @@ impl<'ast> Visit<'ast> for RustIdiomsVisitor<'_> {
     fn visit_macro(&mut self, mac: &'ast Macro) {
         visit_bounded_macro(self, mac);
     }
-}
-
-fn has_safety_doc_section(attrs: &[Attribute]) -> bool {
-    for attr in attrs {
-        if !attr.path().is_ident("doc") {
-            continue;
-        }
-        if let Meta::NameValue(nv) = &attr.meta
-            && let Expr::Lit(expr_lit) = &nv.value
-            && let Lit::Str(lit_str) = &expr_lit.lit
-        {
-            for line in lit_str.value().lines() {
-                let trimmed = line.trim();
-                if trimmed.starts_with('#') {
-                    let heading = trimmed.trim_start_matches('#').trim();
-                    if heading.eq_ignore_ascii_case("safety") {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
 }
 
 fn is_non_idiomatic_getter(sig: &Signature, fn_name: &str) -> bool {
@@ -351,103 +296,6 @@ fn type_contains_dyn_any(ty: &Type) -> bool {
         Type::Tuple(t) => t.elems.iter().any(type_contains_dyn_any),
         Type::Slice(s) => type_contains_dyn_any(&s.elem),
         Type::Array(a) => type_contains_dyn_any(&a.elem),
-        _ => false,
-    }
-}
-
-fn collect_checked_receivers(cond: &Expr, out: &mut Vec<String>) {
-    match cond {
-        Expr::MethodCall(mc)
-            if mc.args.is_empty() && (mc.method == "is_some" || mc.method == "is_ok") =>
-        {
-            if let Some(key) = simple_expr_key(&mc.receiver) {
-                out.push(key);
-            }
-        }
-        Expr::Binary(bin) if matches!(bin.op, BinOp::And(_)) => {
-            collect_checked_receivers(&bin.left, out);
-            collect_checked_receivers(&bin.right, out);
-        }
-        Expr::Paren(p) => collect_checked_receivers(&p.expr, out),
-        Expr::Group(g) => collect_checked_receivers(&g.expr, out),
-        _ => {}
-    }
-}
-
-fn simple_expr_key(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Path(ep) if ep.qself.is_none() => {
-            let parts: Vec<String> = ep
-                .path
-                .segments
-                .iter()
-                .map(|s| s.ident.to_string())
-                .collect();
-            Some(parts.join("::"))
-        }
-        Expr::Field(ef) => {
-            let base = simple_expr_key(&ef.base)?;
-            let member = match &ef.member {
-                Member::Named(id) => id.to_string(),
-                Member::Unnamed(idx) => idx.index.to_string(),
-            };
-            Some(format!("{base}.{member}"))
-        }
-        Expr::Paren(p) => simple_expr_key(&p.expr),
-        Expr::Reference(r) => simple_expr_key(&r.expr),
-        _ => None,
-    }
-}
-
-fn block_unwraps_any(block: &syn::Block, checked: &[String]) -> bool {
-    struct UnwrapFinder<'a> {
-        checked: &'a [String],
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for UnwrapFinder<'_> {
-        fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
-            if self.found {
-                return;
-            }
-            if (node.method == "unwrap" || node.method == "expect")
-                && let Some(key) = simple_expr_key(&node.receiver)
-                && self.checked.iter().any(|c| c == &key)
-            {
-                self.found = true;
-                return;
-            }
-            visit::visit_expr_method_call(self, node);
-        }
-        fn visit_expr_closure(&mut self, _node: &'ast syn::ExprClosure) {}
-        fn visit_item_fn(&mut self, _node: &'ast ItemFn) {}
-    }
-    let mut finder = UnwrapFinder {
-        checked,
-        found: false,
-    };
-    visit::visit_block(&mut finder, block);
-    finder.found
-}
-
-fn is_wildcard_pat(pat: &Pat) -> bool {
-    match pat {
-        Pat::Wild(_) => true,
-        Pat::Type(pt) => is_wildcard_pat(&pt.pat),
-        _ => false,
-    }
-}
-
-fn receiver_chain_uses_lock(expr: &Expr) -> bool {
-    match expr {
-        Expr::MethodCall(mc) => {
-            if LOCK_METHODS.iter().any(|m| mc.method == *m) {
-                true
-            } else {
-                receiver_chain_uses_lock(&mc.receiver)
-            }
-        }
-        Expr::Try(t) => receiver_chain_uses_lock(&t.expr),
-        Expr::Paren(p) => receiver_chain_uses_lock(&p.expr),
         _ => false,
     }
 }

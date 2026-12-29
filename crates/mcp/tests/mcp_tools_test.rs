@@ -58,7 +58,10 @@ fn deslop_check_returns_by_file_batch_hints_and_why() {
 
     let rust = RustPack;
     let packs: [&dyn unsloppy_engine::pack::LanguagePack; 1] = [&rust];
-    let args = cwd_args(&root, &[("strict", json!(true))]);
+    let args = cwd_args(
+        &root,
+        &[("strict", json!(true)), ("include_details", json!(true))],
+    );
     let res = execute_tool("unsloppy_check", Some(&args), &packs, &[]);
 
     assert!(res.is_error, "strict check on unwrap() should fail");
@@ -181,7 +184,11 @@ fn deslop_check_supports_rule_and_file_filters() {
 
     let file_match = cwd_args(
         &root,
-        &[("file", json!("src/lib.rs")), ("strict", json!(true))],
+        &[
+            ("file", json!("src/lib.rs")),
+            ("strict", json!(true)),
+            ("include_details", json!(true)),
+        ],
     );
     let res2 = execute_tool("unsloppy_check", Some(&file_match), &packs, &[]);
     assert!(res2.is_error, "matching file with unwrap should fail");
@@ -206,7 +213,7 @@ fn unsloppy_batch_script_generates_wave_ordered_scripts_and_validates_args() {
     assert!(
         fs::write(
             root.join("src/lib.rs"),
-            "pub fn f(v: Option<i32>) -> i32 {\n    dbg!(v);\n    v.unwrap()\n}\n",
+            "/// Example\n/// ```\n/// let _n: u32 = \"7\".parse().unwrap();\n/// ```\npub fn f(v: Option<i32>) -> i32 {\n    v.unwrap()\n}\n",
         )
         .is_ok()
     );
@@ -218,7 +225,7 @@ fn unsloppy_batch_script_generates_wave_ordered_scripts_and_validates_args() {
     let py = execute_tool("unsloppy_batch_script", Some(&py_args), &packs, &[]);
     assert!(!py.is_error, "python batch script failed: {}", py.text);
     assert!(py.text.contains("difflib.unified_diff"));
-    assert!(py.text.contains("RUST_DBG_OR_TODO"));
+    assert!(py.text.contains("RUST_DOC_EXAMPLE_UNWRAP"));
     if let Some(s) = py.structured {
         assert_eq!(s["format"], "python");
         assert_eq!(s["filename"], "unsloppy_batch_fix.py");
@@ -235,7 +242,7 @@ fn unsloppy_batch_script_generates_wave_ordered_scripts_and_validates_args() {
     let node = execute_tool("unsloppy_batch_script", Some(&mech_args), &packs, &[]);
     assert!(!node.is_error, "node batch script failed: {}", node.text);
     assert!(node.text.contains("unsloppy_batch_fix.mjs"));
-    assert!(node.text.contains("RUST_DBG_OR_TODO"));
+    assert!(node.text.contains("RUST_DOC_EXAMPLE_UNWRAP"));
     assert!(!node.text.contains("RUST_PROD_UNWRAP"));
 
     let sh_args = cwd_args(&root, &[("format", json!("shell"))]);

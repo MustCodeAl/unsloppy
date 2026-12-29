@@ -15,7 +15,7 @@
       "title": "Copy agent prompt",
       "description": "Paste into Antigravity, Claude Code, Codex, Cursor, or Gemini CLI.",
       "icon": "terminal",
-      "copy": "Use unsloppy v0.9.0 (133 native deterministic D0 rules including 66 Rust/BeautifulRust checks + Turso-cached companions) as the single verification gate in this repository. Read https://mustcodeal-unsloppy.docs7.io/llms.txt first. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts, and never bypass waivers (waivers are human-only via CLI)."
+      "copy": "Use unsloppy v0.10.0 (122 native deterministic D0 rules including 53 Rust/BeautifulRust/ANSSI checks + Turso v2 incremental cache + companions) as the single verification gate in this repository. Read https://mustcodeal-unsloppy.docs7.io/llms.txt first. Before editing Rust crates, run `unsloppy ai crate-context`. After edits, run `unsloppy check --changed --strict --format agent --verbose` (or MCP `unsloppy_check`) and use `unsloppy plan --script python` for multi-file cleanup waves. Before finishing a PR, run `unsloppy gate --phase post-build --strict --receipt .unsloppy/receipt.json`. Never weaken tests, never commit `.unsloppy/` receipts, and never bypass waivers (waivers are human-only via CLI)."
     },
     {
       "title": "Install via mise",

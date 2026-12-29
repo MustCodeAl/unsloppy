@@ -1,26 +1,15 @@
-//! Able-to-fail planted-defect probes covering all 27 native Rust idiom and BeautifulRust D0 rules.
+//! Able-to-fail planted-defect probes covering all 18 native Rust idiom and BeautifulRust D0 rules.
 
 use unsloppy_schema::types::RuleProbe;
 
-/// Able-to-fail probes covering all 27 native Rust idiom and BeautifulRust D0 rules.
-pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
+/// Able-to-fail probes covering all 18 native Rust idiom and BeautifulRust D0 rules.
+pub(super) const IDIOM_PROBES: [RuleProbe; 18] = [
     RuleProbe {
         rule_id: "RUST_STATIC_MUT",
         bad_files: &[("src/lib.rs", "static mut COUNT: usize = 0;\n")],
         good_files: &[(
             "src/lib.rs",
             "use std::sync::atomic::AtomicUsize;\nstatic COUNT: AtomicUsize = AtomicUsize::new(0);\n",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_UNSAFE_FN_NO_SAFETY_DOC",
-        bad_files: &[(
-            "src/lib.rs",
-            "// SAFETY: internal comment only, no rustdoc section\npub unsafe fn deref_raw(p: *const u8) -> u8 { unsafe { *p } }\n",
-        )],
-        good_files: &[(
-            "src/lib.rs",
-            "/// Reads the byte behind `p`.\n///\n/// # Safety\n/// Caller must guarantee `p` is valid, aligned, and initialized.\npub unsafe fn deref_raw(p: *const u8) -> u8 {\n    // SAFETY: Caller upholds the documented `# Safety` preconditions.\n    unsafe { *p }\n}\n",
         )],
     },
     RuleProbe {
@@ -83,28 +72,6 @@ pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
         )],
     },
     RuleProbe {
-        rule_id: "RUST_CHECK_THEN_UNWRAP",
-        bad_files: &[(
-            "src/main.rs",
-            "fn show(name: Option<&str>) -> usize {\n    if name.is_some() { name.unwrap().len() } else { 0 }\n}\n",
-        )],
-        good_files: &[(
-            "src/main.rs",
-            "fn show(name: Option<&str>) -> usize {\n    if let Some(n) = name { n.len() } else { 0 }\n}\n",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_LOSSY_MAP_ERR",
-        bad_files: &[(
-            "src/main.rs",
-            "fn parse_u16(s: &str) -> Result<u16, &'static str> { s.parse().map_err(|_| \"invalid port\") }\n",
-        )],
-        good_files: &[(
-            "src/main.rs",
-            "fn parse_u16(s: &str) -> Result<u16, String> { s.parse().map_err(|err| format!(\"invalid port '{s}': {err}\")) }\n",
-        )],
-    },
-    RuleProbe {
         rule_id: "RUST_PROCESS_EXIT_IN_LIB",
         bad_files: &[
             (
@@ -117,23 +84,6 @@ pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
             (
                 "src/lib.rs",
                 "/// Signals failure cleanly.\n///\n/// # Errors\n/// Returns `Err` on invalid input.\npub fn abort_now() -> Result<(), std::io::Error> { Err(std::io::Error::other(\"bad state\")) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-    },
-    RuleProbe {
-        rule_id: "RUST_PUB_REF_OWNED_PARAM",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "use std::path::PathBuf;\npub fn load(path: &PathBuf) -> usize { path.as_os_str().len() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "use std::path::Path;\npub fn load(path: &Path) -> usize { path.as_os_str().len() }\n",
             ),
             ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
         ],
@@ -198,23 +148,6 @@ pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
         )],
     },
     RuleProbe {
-        rule_id: "RUST_PUBLIC_RESULT_NO_ERRORS_DOC",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "/// Parses an integer.\npub fn parse_num(s: &str) -> Result<u32, std::num::ParseIntError> { s.parse() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "/// Parses an integer.\n///\n/// # Errors\n/// Returns `ParseIntError` if `s` is not a valid base-10 `u32`.\npub fn parse_num(s: &str) -> Result<u32, std::num::ParseIntError> { s.parse() }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-    },
-    RuleProbe {
         rule_id: "RUST_DERIVABLE_STRUCT_BOUNDS",
         bad_files: &[(
             "src/lib.rs",
@@ -235,20 +168,6 @@ pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
             "src/lib.rs",
             "#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]\npub struct Key(u32);\n",
         )],
-    },
-    RuleProbe {
-        rule_id: "RUST_PUBLIC_MISSING_DEBUG",
-        bad_files: &[
-            ("src/lib.rs", "pub struct Config { pub port: u16 }\n"),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "#[derive(Debug)]\npub struct Config { pub port: u16 }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
     },
     RuleProbe {
         rule_id: "RUST_ERROR_ENUM_NO_ERROR_IMPL",
@@ -285,34 +204,6 @@ pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
         ],
     },
     RuleProbe {
-        rule_id: "RUST_PUB_STD_INTO_IMPL",
-        bad_files: &[(
-            "src/lib.rs",
-            "#[derive(Debug)]\npub struct Id(u32);\nimpl Into<u32> for Id { fn into(self) -> u32 { self.0 } }\n",
-        )],
-        good_files: &[(
-            "src/lib.rs",
-            "#[derive(Debug)]\npub struct Id(u32);\nimpl From<Id> for u32 { fn from(id: Id) -> Self { id.0 } }\n",
-        )],
-    },
-    RuleProbe {
-        rule_id: "RUST_AD_HOC_FROM_STR",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "#[derive(Debug)]\npub struct Port(u16);\nimpl Port { pub fn from_str(s: &str) -> Option<Self> { s.parse().ok().map(Self) } }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "#[derive(Debug)]\npub struct Port(u16);\nimpl std::str::FromStr for Port { type Err = std::num::ParseIntError; fn from_str(s: &str) -> Result<Self, Self::Err> { s.parse().map(Self) } }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-    },
-    RuleProbe {
         rule_id: "RUST_DROP_BLOCKING",
         bad_files: &[(
             "src/lib.rs",
@@ -344,23 +235,6 @@ pub(super) const IDIOM_PROBES: [RuleProbe; 27] = [
             "src/lib.rs",
             "pub fn configure() -> std::process::Command { let mut cmd = std::process::Command::new(\"tool\"); cmd.env(\"APP_MODE\", \"prod\"); cmd }\n",
         )],
-    },
-    RuleProbe {
-        rule_id: "RUST_PUB_REF_OPTION_PARAM",
-        bad_files: &[
-            (
-                "src/lib.rs",
-                "pub fn name_len(name: &Option<String>) -> usize { name.as_ref().map_or(0, String::len) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
-        good_files: &[
-            (
-                "src/lib.rs",
-                "pub fn name_len(name: Option<&str>) -> usize { name.map_or(0, str::len) }\n",
-            ),
-            ("Cargo.toml", "[package]\nname = \"mylib\"\n"),
-        ],
     },
     RuleProbe {
         rule_id: "RUST_MISMATCHED_SMART_PTR",

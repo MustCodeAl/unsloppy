@@ -26,7 +26,7 @@ cargo test --workspace
 ## 3. Five-Tier Priority Audit
 
 1. **Correctness & Soundness (`Must fix`)**:
-   - Undocumented `unsafe` (`// SAFETY:`), `mem::transmute`, unsound safe wrappers, `mem::forget` leaks.
+   - ANSSI Secure Rust: undocumented `unsafe` (`// SAFETY:`), `mem::transmute`, `mem::uninitialized()` (`RUST_UNINIT_MEMORY`), `mem::forget` (`RUST_MEM_FORGET`), `Box::leak`/`Vec::leak` (`RUST_MEM_LEAK`), unbalanced `into_raw`/`from_raw`, panicking across `extern "C"` FFI, non-`#[repr(C)]`/`Drop` types at FFI boundaries, unjustified `unsafe impl Send/Sync`.
    - Reachable `unwrap()` / `expect()` / `panic!()` / `Drop` panics / unchecked indexing / truncating `as` casts.
    - `MutexGuard` held across `.await`, blocking I/O in `async fn`, poisoned locks recovered via `.into_inner()`.
    - Custom `Ord` disagreeing with `PartialEq` / `Hash`; SQLite `DEFERRED` write transactions under WAL; split CAS+receipt transactions; replay caches conflating retryable vs. deterministic errors; pre-cancel watermark cursor not advanced.
@@ -45,7 +45,8 @@ cargo test --workspace
 4. **Idioms & Clarity (`Consider`)**:
    - Gratuitous `.clone()`, non-prelude wildcard imports (`use foo::*;`), `HashMap` iteration order leaking into deterministic output or tests, `#![deny(warnings)]` in source, `#[allow]` used where `#[expect]` fits.
 5. **Documentation & Tests (`Should fix` / `Consider`)**:
-   - Public library items missing docs or `# Errors` (`RUST_PUBLIC_RESULT_NO_ERRORS_DOC`) / `# Panics` / `# Safety` sections; doc examples using `.unwrap()` instead of `?`; bare `#[ignore]` without a substantive reason; missing **Able to fail** tests.
+   - Public library items missing docs or `# Errors` / `# Panics` / `# Safety` sections (enforced via drop-in `[lints.clippy]` + `clippy.toml`); doc examples using `.unwrap()` instead of `?`; bare `#[ignore]` without a substantive reason; missing **Able to fail** tests.
+   - Microsoft Rust Engineering Practices: `Cargo.lock` checked with `--locked` for binaries/workspaces, `CARGO_ENCODED_RUSTFLAGS` instead of `RUSTFLAGS` in CI, `SOURCE_DATE_EPOCH` in `build.rs`, feature-matrix verification (`--no-default-features` / `cargo hack`), `[profile.dev.package."*"] opt-level = 2`, `cargo-audit`/`cargo-deny`/`cargo-vet`/`cargo-geiger`/`cargo-careful`/`miri`.
 
 ## 4. Required Report Format
 

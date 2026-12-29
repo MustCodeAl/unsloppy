@@ -25,6 +25,10 @@ pub struct CwdParams {
 
 /// Parameters for `unsloppy_check`.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "MCP JSON-RPC wire DTO exposes independent boolean parameters in its JSON Schema"
+)]
 pub struct CheckParams {
     /// Repository directory path (default: '.').
     pub cwd: Option<String>,
@@ -33,6 +37,19 @@ pub struct CheckParams {
     /// Only scan uncommitted/untracked files (default: false).
     #[serde(default)]
     pub changed: bool,
+    /// Exact repo-relative file paths to scan (comma-separated or JSON array).
+    #[serde(default, deserialize_with = "de_string_list")]
+    #[schemars(with = "Option<StringListSchema>")]
+    pub files: Vec<String>,
+    /// Report only findings on lines touched in `git diff --unified=0` plus untracked files (default: false).
+    #[serde(default)]
+    pub hunks_only: bool,
+    /// Run D0 native checks plus Turso-cached companions only, skipping uncached heavy companion subprocesses (default: false).
+    #[serde(default)]
+    pub fast: bool,
+    /// Include expanded triage sections (`facets`, `organized`, `by_file`, `batch_hints`, `concurrency_plan`) in `structuredContent` (default: false).
+    #[serde(default)]
+    pub include_details: bool,
     /// Treat warnings as errors when setting `isError` (default: false).
     #[serde(default)]
     pub strict: bool,
@@ -208,6 +225,32 @@ pub struct BatchScriptParams {
     pub verify_cmd: Option<String>,
 }
 
+const fn default_true() -> bool {
+    true
+}
+
+/// Parameters for `unsloppy_history`.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct HistoryParams {
+    /// Repository directory path (default: '.').
+    pub cwd: Option<String>,
+    /// Maximum number of recent persisted Turso runs to return (default: 10, clamped to 1..=50).
+    pub limit: Option<usize>,
+    /// Diff the latest 2 persisted runs for score delta, fixed, and newly introduced findings (default: true).
+    #[serde(default = "default_true")]
+    pub diff_latest: bool,
+}
+
+impl Default for HistoryParams {
+    fn default() -> Self {
+        Self {
+            cwd: None,
+            limit: None,
+            diff_latest: true,
+        }
+    }
+}
+
 /// Empty parameter object for parameterless tools such as `unsloppy_review_copy`.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct EmptyParams {}
@@ -229,18 +272,42 @@ pub struct DoctorOutputSchema {
 /// Output schema for `unsloppy_check`.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CheckOutputSchema {
+    pub files_scanned: usize,
     pub errors: usize,
     pub warnings: usize,
+    pub waived_count: usize,
     pub score: u32,
     pub duration_ms: u64,
+    pub total_findings: usize,
+    pub shown_findings: usize,
     pub truncated: bool,
-    pub facets: Map<String, Value>,
-    pub organized: Map<String, Value>,
+    pub verbosity: String,
     pub findings: Vec<Value>,
-    pub by_file: Vec<Value>,
-    pub batch_hints: Vec<Value>,
-    pub concurrency_plan: Map<String, Value>,
     pub next_actions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_stats: Option<Map<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped_preexisting_findings: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facets: Option<Map<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub organized: Option<Map<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_file: Option<Vec<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch_hints: Option<Vec<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub concurrency_plan: Option<Map<String, Value>>,
+}
+
+/// Output schema for `unsloppy_history`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct HistoryOutputSchema {
+    pub store_exists: bool,
+    pub total_returned: usize,
+    pub runs: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff: Option<Map<String, Value>>,
 }
 
 /// Output schema for `unsloppy_gate`.

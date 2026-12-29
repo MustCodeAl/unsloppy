@@ -1,4 +1,4 @@
-//! `Cargo.toml` manifest D0 scanner for all 5 Cargo rules.
+//! `Cargo.toml` manifest D0 scanner for all 6 Cargo rules.
 
 use unsloppy_scan::alloc_util::{collect_lines_in_bump, with_scan_arena};
 use unsloppy_scan::walker::{ScannedFile, read_file_text};
@@ -20,26 +20,45 @@ pub fn scan_cargo_manifests(files: &[ScannedFile]) -> Vec<Finding> {
         if file.lang != Lang::Rust || !file.is_manifest {
             continue;
         }
-        let Some(raw) = read_file_text(file) else {
-            continue;
-        };
-        let is_tauri_app = file
+        findings.extend(scan_cargo_manifest_file(file));
+    }
+    findings
+}
+
+/// Scans a single `Cargo.toml` manifest file for all 6 Cargo manifest rules.
+#[must_use]
+pub(crate) fn scan_cargo_manifest_file(file: &ScannedFile) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    if file.lang != Lang::Rust || !file.is_manifest {
+        return findings;
+    }
+    let Some(raw) = read_file_text(file) else {
+        return findings;
+    };
+    let is_tauri_app = file
+        .abs_path
+        .parent()
+        .is_some_and(super::checks::is_tauri_app_dir);
+    let is_lib_crate = !is_tauri_app
+        && (file
             .abs_path
             .parent()
-            .is_some_and(super::checks::is_tauri_app_dir);
-        let is_lib_crate = !is_tauri_app
-            && (file
-                .abs_path
-                .parent()
-                .is_some_and(|dir| dir.join("src/lib.rs").is_file())
-                || raw.contains("\n[lib]")
-                || raw.starts_with("[lib]"));
-        let kind = if is_lib_crate {
-            CrateKind::Library
-        } else {
-            CrateKind::BinaryOnly
-        };
-        scan_single_manifest(file, raw, kind, &mut findings);
+            .is_some_and(|dir| dir.join("src/lib.rs").is_file())
+            || raw.contains("\n[lib]")
+            || raw.starts_with("[lib]"));
+    let kind = if is_lib_crate {
+        CrateKind::Library
+    } else {
+        CrateKind::BinaryOnly
+    };
+    scan_single_manifest(file, raw, kind, &mut findings);
+    if file.rel_path == "Cargo.toml" && !has_clippy_lints_config(raw) {
+        findings.push(make_finding(
+            "RUST_MISSING_CLIPPY_LINTS",
+            file,
+            1,
+            raw.lines().next().unwrap_or("[package]"),
+        ));
     }
     findings
 }
@@ -204,6 +223,12 @@ fn contains_kv(block: &str, key: &str) -> bool {
         seg.split_once('=')
             .is_some_and(|(lhs, _)| lhs.trim() == key)
     })
+}
+
+fn has_clippy_lints_config(raw: &str) -> bool {
+    raw.contains("[lints.clippy]")
+        || raw.contains("[workspace.lints.clippy]")
+        || (raw.contains("[lints]") && raw.contains("workspace = true"))
 }
 
 fn is_wildcard_str(rhs: &str) -> bool {

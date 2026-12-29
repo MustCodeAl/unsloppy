@@ -34,8 +34,8 @@ Add a CI job using `unsloppy selftest`, `unsloppy check --strict --out unsloppy.
 ## Verify a CI environment
 
 <Steps>
-  <Step title="Prove the rule harness fires (136/136)" icon="check">
-    Run `unsloppy selftest` on fresh CI runners to verify all 133 native D0 rules and 3 receipt-diff regression probes catch deliberately planted defects with zero false positives:
+  <Step title="Prove the rule harness fires (125/125)" icon="check">
+    Run `unsloppy selftest` on fresh CI runners to verify all 122 native D0 rules and 3 receipt-diff regression probes catch deliberately planted defects with zero false positives:
 
     ```bash
     unsloppy selftest
@@ -184,7 +184,7 @@ Add a CI job using `unsloppy selftest`, `unsloppy check --strict --out unsloppy.
         CARGO_HOME: "$CI_PROJECT_DIR/.cargo-cache"
         UNSLOPPY_COLOR: "never"
       cache:
-        key: "${CI_COMMIT_REF_SLUG}-unsloppy-v0.9.0"
+        key: "${CI_COMMIT_REF_SLUG}-unsloppy-v0.10.0"
         paths:
           - .cargo-cache/bin/
           - .cargo-cache/registry/
@@ -195,7 +195,7 @@ Add a CI job using `unsloppy selftest`, `unsloppy check --strict --out unsloppy.
         - rustup component add rustfmt clippy
         - |
           if ! command -v unsloppy >/dev/null 2>&1; then
-            cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.9.0 --locked unsloppy-cli
+            cargo install --git https://github.com/MustCodeAl/unsloppy.git --tag v0.10.0 --locked unsloppy-cli
           fi
         - unsloppy --version
       script:

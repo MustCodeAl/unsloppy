@@ -4,6 +4,7 @@ pub mod alloc_util;
 pub mod dag;
 pub mod dsm;
 pub mod gha;
+pub mod git_hunks;
 pub mod rules;
 pub mod twelve_factor;
 pub mod ui_rules;
