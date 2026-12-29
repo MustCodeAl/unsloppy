@@ -35,7 +35,7 @@ flattened-error = 2
 fixed-temp-path = 1
 
 ["crates/engine/src/runner.rs"]
-flattened-error = 3
+flattened-error = 2
 
 ["crates/engine/src/selftest.rs"]
 drop-call-result = 3

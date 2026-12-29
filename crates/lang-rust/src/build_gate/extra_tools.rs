@@ -10,7 +10,109 @@ use unsloppy_sys::{binary_exists_on_path, probe_tool};
 
 use super::helpers::feature_args;
 
-/// Runs optional and `pre-pr` deep Rust verification steps for one Cargo workspace root.
+pub(super) type ExtraToolSpec = (&'static str, fn(&Path) -> StepResult);
+
+/// Returns non-compiling `pre-pr` / `--with` Rust verification steps that can execute in parallel
+/// on the non-compile track without contending on `target/` Cargo build locks.
+pub(super) fn non_compile_extra_rust_specs(
+    ctx: &GateContext<'_>,
+    target_root: &Path,
+) -> Vec<ExtraToolSpec> {
+    let has_lock = target_root.join("Cargo.lock").is_file();
+    let wanted = |key: &str| ctx.config.rust_deep_checks.iter().any(|item| item == key);
+    let mut specs: Vec<ExtraToolSpec> = Vec::new();
+    if (ctx.phase == Phase::PrePr && has_lock) || wanted("audit") {
+        specs.push(("rust_audit", run_audit_step));
+    }
+    if wanted("outdated") {
+        specs.push(("rust_outdated", run_outdated_step));
+    }
+    if wanted("hakari")
+        || (ctx.phase == Phase::PrePr && target_root.join(".config/hakari.toml").is_file())
+    {
+        specs.push(("rust_hakari", run_hakari_step));
+    }
+    if wanted("vet")
+        || (ctx.phase == Phase::PrePr && target_root.join("supply-chain/config.toml").is_file())
+    {
+        specs.push(("rust_vet", run_vet_step));
+    }
+    specs
+}
+
+/// Runs compile-dependent optional and `pre-pr` deep Rust verification steps on the compile track.
+///
+/// Returns `true` when `fail_fast == StopOnFailure` and a step failed.
+pub(super) fn run_compile_extra_rust_steps(
+    ctx: &GateContext<'_>,
+    sub: &str,
+    target_root: &Path,
+    steps: &mut Vec<StepResult>,
+) -> bool {
+    let wanted = |key: &str| ctx.config.rust_deep_checks.iter().any(|item| item == key);
+    if wanted("geiger")
+        && push_step(
+            ctx,
+            sub,
+            "rust_geiger",
+            || run_geiger_step(target_root, ctx.config),
+            steps,
+        )
+    {
+        return true;
+    }
+
+    let cov_due = wanted("llvm-cov")
+        || (ctx.phase == Phase::PrePr && ctx.config.rust_min_coverage_lines.is_some());
+    if cov_due
+        && push_step(
+            ctx,
+            sub,
+            "rust_llvm_cov",
+            || run_llvm_cov_step(target_root, ctx.config),
+            steps,
+        )
+    {
+        return true;
+    }
+
+    if wanted("careful")
+        && push_step(
+            ctx,
+            sub,
+            "rust_careful",
+            || run_careful_step(target_root, ctx.config),
+            steps,
+        )
+    {
+        return true;
+    }
+
+    if wanted("mutants")
+        && push_step(
+            ctx,
+            sub,
+            "rust_mutants",
+            || run_mutants_step(target_root, ctx.config),
+            steps,
+        )
+    {
+        return true;
+    }
+
+    let anneal_due = wanted("anneal")
+        || (ctx.phase == Phase::PrePr && target_root.join("anneal.toml").is_file());
+    anneal_due
+        && push_step(
+            ctx,
+            sub,
+            "rust_anneal",
+            || run_anneal_step(target_root),
+            steps,
+        )
+}
+
+/// Runs optional and `pre-pr` deep Rust verification steps sequentially for one Cargo workspace root.
 ///
 /// Returns `true` when `fail_fast == StopOnFailure` and a step failed.
 pub(super) fn run_extra_rust_steps(

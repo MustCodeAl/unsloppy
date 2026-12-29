@@ -107,6 +107,28 @@ pub fn repo_db_path(root: &Path) -> PathBuf {
         .join(format!("{repo_key}.db"))
 }
 
+/// Controls whether `PRAGMA journal_mode = WAL` is requested when configuring a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum JournalWalMode {
+    /// Enable WAL journal mode for persistent file-backed stores.
+    Enable,
+    /// Skip WAL mode (for ephemeral in-memory stores or already-initialized databases).
+    Skip,
+}
+
+/// Applies WAL and low-latency durability/temp-storage PRAGMAs to a Turso connection.
+pub(crate) async fn apply_connection_pragmas(
+    conn: &Connection,
+    wal_mode: JournalWalMode,
+) -> Result<(), StoreError> {
+    if wal_mode == JournalWalMode::Enable {
+        conn.pragma_update("journal_mode", "WAL").await?;
+    }
+    conn.pragma_update("synchronous", "NORMAL").await?;
+    conn.pragma_update("temp_store", "MEMORY").await?;
+    Ok(())
+}
+
 /// Initializes a new store database or validates/migrates an existing store's `kind` and `version`.
 pub(crate) async fn prepare_schema(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(META_TABLE_DDL).await?;

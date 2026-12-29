@@ -4,7 +4,7 @@ members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
-version = "0.10.0"
+version = "0.10.1"
 license = "MIT"
 rust-version = "1.101"
 authors = ["MustCodeAl"]
@@ -63,19 +63,19 @@ missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 
 [workspace.dependencies]
-unsloppy-schema = { path = "crates/schema", version = "0.10.0" }
-unsloppy-sys = { path = "crates/sys", version = "0.10.0" }
-unsloppy-policy = { path = "crates/policy", version = "0.10.0" }
-unsloppy-report = { path = "crates/report", version = "0.10.0" }
-unsloppy-store = { path = "crates/store", version = "0.10.0" }
-unsloppy-scan = { path = "crates/scan", version = "0.10.0" }
-unsloppy-engine = { path = "crates/engine", version = "0.10.0" }
-unsloppy-lang-rust = { path = "crates/lang-rust", version = "0.10.0" }
-unsloppy-lang-go = { path = "crates/lang-go", version = "0.10.0" }
-unsloppy-lang-ts = { path = "crates/lang-ts", version = "0.10.0" }
-unsloppy-lang-wire = { path = "crates/lang-wire", version = "0.10.0" }
-unsloppy-harnesses = { path = "crates/harnesses", version = "0.10.0" }
-unsloppy-mcp = { path = "crates/mcp", version = "0.10.0" }
+unsloppy-schema = { path = "crates/schema", version = "0.10.1" }
+unsloppy-sys = { path = "crates/sys", version = "0.10.1" }
+unsloppy-policy = { path = "crates/policy", version = "0.10.1" }
+unsloppy-report = { path = "crates/report", version = "0.10.1" }
+unsloppy-store = { path = "crates/store", version = "0.10.1" }
+unsloppy-scan = { path = "crates/scan", version = "0.10.1" }
+unsloppy-engine = { path = "crates/engine", version = "0.10.1" }
+unsloppy-lang-rust = { path = "crates/lang-rust", version = "0.10.1" }
+unsloppy-lang-go = { path = "crates/lang-go", version = "0.10.1" }
+unsloppy-lang-ts = { path = "crates/lang-ts", version = "0.10.1" }
+unsloppy-lang-wire = { path = "crates/lang-wire", version = "0.10.1" }
+unsloppy-harnesses = { path = "crates/harnesses", version = "0.10.1" }
+unsloppy-mcp = { path = "crates/mcp", version = "0.10.1" }
 aho-corasick = "1"
 anstream = "1.0"
 anstyle = "1.0"

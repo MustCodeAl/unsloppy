@@ -7,15 +7,17 @@ use std::path::Path;
 use serde_json::Value;
 use unsloppy_schema::config::env_flag;
 use unsloppy_schema::types::{Finding, Lang, Layer, RepoConfig, Severity};
+use unsloppy_store::SyncStore;
 use unsloppy_sys::{binary_exists_on_path, run_command_bounded};
 
 use crate::companion_antislop::collect_antislop_findings;
 use crate::companion_cache::{
-    CompanionFingerprints, is_rust_eco_input_path, load_companion_cache, save_companion_entry,
+    CompanionFingerprints, is_rust_eco_input_path, load_companion_cache, save_companion_entries,
 };
 use crate::companion_deep_tools::collect_deep_companion_findings;
 use crate::companion_deslop_please::collect_deslop_please_findings;
 use crate::companion_rust_ecosystem::collect_rust_ecosystem_findings;
+use crate::companion_select::CompanionMask;
 use crate::companion_tokensave::collect_tokensave_findings;
 use crate::companion_util::{
     WorkspaceFiles, extract_items_array, first_str, first_usize, nested_str, nested_usize,
@@ -33,6 +35,9 @@ pub(crate) struct CompanionRequest<'a> {
     pub(crate) disabled_rules: &'a BTreeSet<&'a str>,
     pub(crate) fingerprints: &'a CompanionFingerprints,
     pub(crate) mode: CompanionMode,
+    pub(crate) selection: CompanionMask,
+    pub(crate) cached_only_mask: CompanionMask,
+    pub(crate) store: Option<&'a SyncStore>,
 }
 
 const DESLOPFY_TIMEOUT_MS: u64 = 30_000;
@@ -60,14 +65,17 @@ pub(crate) fn collect_companion_findings(req: &CompanionRequest<'_>) -> Vec<Find
         disabled_rules,
         fingerprints,
         mode,
+        selection,
+        cached_only_mask,
+        store,
     } = *req;
-    if env_flag("SKIP_EXTERNAL_FINDINGS") || mode == CompanionMode::Skip {
+    if env_flag("SKIP_EXTERNAL_FINDINGS") || mode == CompanionMode::Skip || selection.is_empty() {
         return Vec::new();
     }
     let cached_only = mode == CompanionMode::CachedOnly;
 
     let cached = if fingerprints.is_enabled() {
-        load_companion_cache(root)
+        load_companion_cache(root, store)
     } else {
         std::collections::BTreeMap::new()
     };
@@ -84,119 +92,140 @@ pub(crate) fn collect_companion_findings(req: &CompanionRequest<'_>) -> Vec<Find
             .map(|(_, items)| items.clone())
     };
 
-    let run_rust = (lang_filter.is_none() || lang_filter == Some(Lang::Rust))
+    let run_rust = selection.contains(CompanionMask::DESLOPFY)
+        && (lang_filter.is_none() || lang_filter == Some(Lang::Rust))
         && changed_files.is_none_or(has_rust_changes);
-    let run_rust_eco = (lang_filter.is_none() || lang_filter == Some(Lang::Rust))
+    let run_rust_eco = selection.contains(CompanionMask::RUST_ECO)
+        && (lang_filter.is_none() || lang_filter == Some(Lang::Rust))
         && changed_files.is_none_or(has_rust_manifest_changes);
-    let run_please = changed_files.is_none_or(has_code_changes);
-    let mut findings = Vec::new();
+    let run_please = selection.contains(CompanionMask::DESLOP_PLEASE)
+        && changed_files.is_none_or(has_code_changes);
+    let run_tokensave = selection.contains(CompanionMask::TOKENSAVE);
+    let run_antislop = selection.contains(CompanionMask::ANTISLOP);
+    let run_deep = selection.contains(CompanionMask::DEEP)
+        && !cached_only
+        && !cached_only_mask.contains(CompanionMask::DEEP);
 
     let (deslopfy_res, rust_eco_res, please_res, ts_res, antislop_res, deep_res) =
         std::thread::scope(|scope| {
-            let h_deslopfy = scope.spawn(|| {
-                if !run_rust {
-                    return (None, Vec::new());
-                }
-                if let Some(hit) = lookup_cached("deslopfy", &fingerprints.deslopfy) {
-                    return (None, hit);
-                }
-                if cached_only {
-                    return (None, Vec::new());
-                }
-                let fresh = collect_deslopfy_findings(root, changed_files);
-                let fp = fingerprints
-                    .is_enabled()
-                    .then(|| fingerprints.deslopfy.clone());
-                (fp, fresh)
+            let h_deslopfy = run_rust.then(|| {
+                scope.spawn(|| {
+                    if let Some(hit) = lookup_cached("deslopfy", &fingerprints.deslopfy) {
+                        return (None, hit);
+                    }
+                    if cached_only || cached_only_mask.contains(CompanionMask::DESLOPFY) {
+                        return (None, Vec::new());
+                    }
+                    let fresh = collect_deslopfy_findings(root, changed_files);
+                    let fp = fingerprints
+                        .is_enabled()
+                        .then(|| fingerprints.deslopfy.clone());
+                    (fp, fresh)
+                })
             });
-            let h_rust_eco = scope.spawn(|| {
-                if !run_rust_eco {
-                    return (None, Vec::new());
-                }
-                if let Some(hit) = lookup_cached("rust_eco", &fingerprints.rust_eco) {
-                    return (None, hit);
-                }
-                if cached_only {
-                    return (None, Vec::new());
-                }
-                let fresh = collect_rust_ecosystem_findings(root);
-                let fp = fingerprints
-                    .is_enabled()
-                    .then(|| fingerprints.rust_eco.clone());
-                (fp, fresh)
+            let h_rust_eco = run_rust_eco.then(|| {
+                scope.spawn(|| {
+                    if let Some(hit) = lookup_cached("rust_eco", &fingerprints.rust_eco) {
+                        return (None, hit);
+                    }
+                    if cached_only || cached_only_mask.contains(CompanionMask::RUST_ECO) {
+                        return (None, Vec::new());
+                    }
+                    let fresh = collect_rust_ecosystem_findings(root);
+                    let fp = fingerprints
+                        .is_enabled()
+                        .then(|| fingerprints.rust_eco.clone());
+                    (fp, fresh)
+                })
             });
-            let h_deep = scope.spawn(|| {
-                if cached_only {
-                    Vec::new()
-                } else {
-                    collect_deep_companion_findings(root, config.rust_min_coverage_lines)
-                }
+            let h_deep = run_deep.then(|| {
+                scope
+                    .spawn(|| collect_deep_companion_findings(root, config.rust_min_coverage_lines))
             });
-            let h_please = scope.spawn(|| {
-                if !run_please {
-                    return (None, Vec::new());
-                }
-                if let Some(hit) = lookup_cached("deslop_please", &fingerprints.deslop_please) {
-                    return (None, hit);
-                }
-                if cached_only {
-                    return (None, Vec::new());
-                }
-                let fresh =
-                    collect_deslop_please_findings(root, lang_filter, config, disabled_rules);
-                let fp = fingerprints
-                    .is_enabled()
-                    .then(|| fingerprints.deslop_please.clone());
-                (fp, fresh)
+            let h_please = run_please.then(|| {
+                scope.spawn(|| {
+                    if let Some(hit) = lookup_cached("deslop_please", &fingerprints.deslop_please) {
+                        return (None, hit);
+                    }
+                    if cached_only || cached_only_mask.contains(CompanionMask::DESLOP_PLEASE) {
+                        return (None, Vec::new());
+                    }
+                    let fresh =
+                        collect_deslop_please_findings(root, lang_filter, config, disabled_rules);
+                    let fp = fingerprints
+                        .is_enabled()
+                        .then(|| fingerprints.deslop_please.clone());
+                    (fp, fresh)
+                })
             });
-            let h_tokensave = scope.spawn(|| {
-                if let Some(hit) = lookup_cached("tokensave", &fingerprints.tokensave) {
-                    return (None, hit);
-                }
-                if cached_only {
-                    return (None, Vec::new());
-                }
-                let fresh = collect_tokensave_findings(root, workspace_files);
-                let fp = fingerprints
-                    .is_enabled()
-                    .then(|| fingerprints.tokensave.clone());
-                (fp, fresh)
+            let h_tokensave = run_tokensave.then(|| {
+                scope.spawn(|| {
+                    if let Some(hit) = lookup_cached("tokensave", &fingerprints.tokensave) {
+                        return (None, hit);
+                    }
+                    if cached_only || cached_only_mask.contains(CompanionMask::TOKENSAVE) {
+                        return (None, Vec::new());
+                    }
+                    let fresh = collect_tokensave_findings(root, workspace_files);
+                    let fp = fingerprints
+                        .is_enabled()
+                        .then(|| fingerprints.tokensave.clone());
+                    (fp, fresh)
+                })
             });
-            let h_antislop = scope.spawn(|| {
-                if let Some(hit) = lookup_cached("antislop", &fingerprints.antislop) {
-                    return (None, hit);
-                }
-                if cached_only {
-                    return (None, Vec::new());
-                }
-                let fresh = collect_antislop_findings(root);
-                let fp = fingerprints
-                    .is_enabled()
-                    .then(|| fingerprints.antislop.clone());
-                (fp, fresh)
+            let h_antislop = run_antislop.then(|| {
+                scope.spawn(|| {
+                    if let Some(hit) = lookup_cached("antislop", &fingerprints.antislop) {
+                        return (None, hit);
+                    }
+                    if cached_only || cached_only_mask.contains(CompanionMask::ANTISLOP) {
+                        return (None, Vec::new());
+                    }
+                    let fresh = collect_antislop_findings(root);
+                    let fp = fingerprints
+                        .is_enabled()
+                        .then(|| fingerprints.antislop.clone());
+                    (fp, fresh)
+                })
             });
 
-            let d = h_deslopfy.join().unwrap_or((None, Vec::new()));
-            let eco = h_rust_eco.join().unwrap_or((None, Vec::new()));
-            let p = h_please.join().unwrap_or((None, Vec::new()));
-            let t = h_tokensave.join().unwrap_or((None, Vec::new()));
-            let a = h_antislop.join().unwrap_or((None, Vec::new()));
-            let deep = h_deep.join().unwrap_or_default();
+            let d = h_deslopfy
+                .and_then(|h| h.join().ok())
+                .unwrap_or((None, Vec::new()));
+            let eco = h_rust_eco
+                .and_then(|h| h.join().ok())
+                .unwrap_or((None, Vec::new()));
+            let p = h_please
+                .and_then(|h| h.join().ok())
+                .unwrap_or((None, Vec::new()));
+            let t = h_tokensave
+                .and_then(|h| h.join().ok())
+                .unwrap_or((None, Vec::new()));
+            let a = h_antislop
+                .and_then(|h| h.join().ok())
+                .unwrap_or((None, Vec::new()));
+            let deep = h_deep.and_then(|h| h.join().ok()).unwrap_or_default();
             (d, eco, p, t, a, deep)
         });
 
-    for (key, (fresh_fp, batch)) in [
+    let batches = [
         ("deslopfy", deslopfy_res),
         ("rust_eco", rust_eco_res),
         ("deslop_please", please_res),
         ("tokensave", ts_res),
         ("antislop", antislop_res),
-    ] {
-        if let Some(fp) = fresh_fp
-            && fingerprints.is_enabled()
-        {
-            save_companion_entry(root, key, &fp, &batch);
-        }
+    ];
+    if fingerprints.is_enabled() {
+        let to_save: Vec<(&str, &str, &[Finding])> = batches
+            .iter()
+            .filter_map(|(key, (fresh_fp, batch))| {
+                fresh_fp.as_deref().map(|fp| (*key, fp, batch.as_slice()))
+            })
+            .collect();
+        save_companion_entries(root, store, &to_save);
+    }
+    let mut findings = Vec::new();
+    for (_, (_, batch)) in batches {
         findings.extend(batch);
     }
     findings.extend(deep_res);

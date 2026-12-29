@@ -6,14 +6,46 @@ use std::path::{Path, PathBuf};
 use unsloppy_engine::pack::{DoctorCheck, ProbeLevel};
 use unsloppy_sys::{probe_tool, run_command_bounded};
 
+/// Result of running `mbx --version` and `mbx doctor` once per doctor invocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MbxDoctorState {
+    Active,
+    Inactive,
+}
+
+/// Cached `mr-boxington` (`mbx`) probe shared across `mbx`, `rustc_wrapper`, and `worktree_cache` checks.
+#[derive(Debug, Clone)]
+pub(crate) struct MbxProbe {
+    pub(crate) version: Option<String>,
+    pub(crate) state: MbxDoctorState,
+}
+
+/// Probes `mbx --version` and `mbx doctor` once so downstream doctor checks avoid duplicate spawns.
+pub(crate) fn probe_mbx_once(root: &Path) -> MbxProbe {
+    let version = probe_tool("mbx", "--version", root);
+    let doctor_ok = version.is_some()
+        && run_command_bounded("mbx", &["doctor"], root, 3_000)
+            .is_ok_and(|o| o.exit_code == Some(0));
+    let state = if doctor_ok {
+        MbxDoctorState::Active
+    } else {
+        MbxDoctorState::Inactive
+    };
+    MbxProbe { version, state }
+}
+
 /// Detects conflicting `RUSTC_WRAPPER` settings or missing wrapper executables.
-pub(crate) fn check_rustc_wrapper_conflict(root: &Path) -> DoctorCheck {
+///
+/// Only checks `mbx` activity when a non-`mbx` wrapper is actually configured and executable.
+pub(crate) fn check_rustc_wrapper_conflict(
+    root: &Path,
+    mbx_state: Option<MbxDoctorState>,
+) -> DoctorCheck {
     let env_val = std::env::var("RUSTC_WRAPPER")
         .ok()
         .filter(|s| !s.is_empty());
     let proj_val = read_rustc_wrapper(&root.join(".cargo/config.toml"));
     let home_val = home_dir().and_then(|h| read_rustc_wrapper(&h.join(".cargo/config.toml")));
-    let mbx_active = is_mbx_active(root);
 
     match (env_val, proj_val, home_val) {
         (Some(env_w), Some(proj_w), _) if env_w != proj_w => DoctorCheck {
@@ -40,7 +72,10 @@ pub(crate) fn check_rustc_wrapper_conflict(root: &Path) -> DoctorCheck {
                         "Install `{w}` or unset `RUSTC_WRAPPER` / remove `rustc-wrapper` from Cargo config so `cargo` builds can invoke rustc."
                     ),
                 }
-            } else if mbx_active && !w.contains("mbx") {
+            } else if !w.contains("mbx")
+                && mbx_state.unwrap_or_else(|| probe_mbx_once(root).state)
+                    == MbxDoctorState::Active
+            {
                 DoctorCheck {
                     name: "rustc_wrapper".to_string(),
                     level: ProbeLevel::Degraded,
@@ -67,28 +102,21 @@ pub(crate) fn check_rustc_wrapper_conflict(root: &Path) -> DoctorCheck {
     }
 }
 
-/// Checks `mr-boxington` (`mbx`) installation and Cargo shim/integration health.
-pub(crate) fn check_mbx_integration(root: &Path) -> DoctorCheck {
-    match probe_tool("mbx", "--version", root) {
-        Some(ver) => {
-            let doctor_ok = run_command_bounded("mbx", &["doctor"], root, 3_000)
-                .is_ok_and(|o| o.exit_code == Some(0));
-            if doctor_ok {
-                DoctorCheck {
-                    name: "mbx".to_string(),
-                    level: ProbeLevel::Healthy,
-                    observation: format!("{ver}; `mbx doctor` passed (shared Cargo build cache active)"),
-                    action: String::new(),
-                }
-            } else {
-                DoctorCheck {
-                    name: "mbx".to_string(),
-                    level: ProbeLevel::Degraded,
-                    observation: format!("{ver} installed, but `mbx doctor` reported setup issues"),
-                    action: "Run `mbx setup` and `mbx doctor` to wire Cargo to mr-boxington (https://mr-boxington.jdx.dev/setup).".to_string(),
-                }
-            }
-        }
+/// Formats `mr-boxington` (`mbx`) installation and Cargo shim/integration health from a single probe.
+pub(crate) fn check_mbx_integration_from_probe(probe: &MbxProbe) -> DoctorCheck {
+    match probe.version.as_deref() {
+        Some(ver) if probe.state == MbxDoctorState::Active => DoctorCheck {
+            name: "mbx".to_string(),
+            level: ProbeLevel::Healthy,
+            observation: format!("{ver}; `mbx doctor` passed (shared Cargo build cache active)"),
+            action: String::new(),
+        },
+        Some(ver) => DoctorCheck {
+            name: "mbx".to_string(),
+            level: ProbeLevel::Degraded,
+            observation: format!("{ver} installed, but `mbx doctor` reported setup issues"),
+            action: "Run `mbx setup` and `mbx doctor` to wire Cargo to mr-boxington (https://mr-boxington.jdx.dev/setup).".to_string(),
+        },
         None => DoctorCheck {
             name: "mbx".to_string(),
             level: ProbeLevel::Degraded,
@@ -98,8 +126,17 @@ pub(crate) fn check_mbx_integration(root: &Path) -> DoctorCheck {
     }
 }
 
-/// Checks multi-worktree Cargo target contention and shared build cache readiness (`mbx`, `kache`, `sccache`).
-pub(crate) fn check_worktree_and_build_cache(root: &Path) -> DoctorCheck {
+/// Raw non-`mbx` inputs for multi-worktree cache diagnostics so `git worktree`, `kache`, and `sccache`
+/// can run concurrently with [`probe_mbx_once`].
+pub(crate) struct WorktreeCacheInputs {
+    worktree_count: usize,
+    shared_target: Option<String>,
+    kache: Option<String>,
+    sccache: Option<String>,
+}
+
+/// Collects `git worktree` count, shared `CARGO_TARGET_DIR`, and `kache`/`sccache` probes.
+pub(crate) fn probe_worktree_cache_inputs(root: &Path) -> WorktreeCacheInputs {
     let worktree_count =
         run_command_bounded("git", &["worktree", "list", "--porcelain"], root, 3_000)
             .ok()
@@ -114,9 +151,27 @@ pub(crate) fn check_worktree_and_build_cache(root: &Path) -> DoctorCheck {
         .ok()
         .filter(|s| !s.trim().is_empty())
         .or_else(|| read_cargo_config_key(&root.join(".cargo/config.toml"), "target-dir"));
-    let mbx = probe_tool("mbx", "--version", root);
     let kache = probe_tool("kache", "--version", root);
     let sccache = probe_tool("sccache", "--version", root);
+    WorktreeCacheInputs {
+        worktree_count,
+        shared_target,
+        kache,
+        sccache,
+    }
+}
+
+/// Checks multi-worktree Cargo target contention and shared build cache readiness reusing [`MbxProbe`].
+pub(crate) fn check_worktree_and_build_cache_from_inputs(
+    inputs: WorktreeCacheInputs,
+    mbx: Option<&str>,
+) -> DoctorCheck {
+    let WorktreeCacheInputs {
+        worktree_count,
+        shared_target,
+        kache,
+        sccache,
+    } = inputs;
 
     if worktree_count > 1 && shared_target.is_some() {
         return DoctorCheck {
@@ -153,12 +208,6 @@ pub(crate) fn check_worktree_and_build_cache(root: &Path) -> DoctorCheck {
         observation: format!("{} worktree(s), {cache_note}", worktree_count.max(1)),
         action: String::new(),
     }
-}
-
-fn is_mbx_active(root: &Path) -> bool {
-    probe_tool("mbx", "--version", root).is_some()
-        && run_command_bounded("mbx", &["doctor"], root, 3_000)
-            .is_ok_and(|o| o.exit_code == Some(0))
 }
 
 fn home_dir() -> Option<PathBuf> {

@@ -16,33 +16,46 @@ pub(crate) fn dedup_doctor_checks(checks: &mut Vec<DoctorCheck>) {
     checks.retain(|c| seen.insert(c.name.clone()));
 }
 
-/// Probes optional workspace companions (`mise`, `tokensave`, and `anti-slop`).
+/// Probes optional workspace companions (`mise`, `tokensave`, and `anti-slop`) concurrently.
 #[must_use]
 pub(crate) fn probe_companions(root: &Path) -> Vec<DoctorCheck> {
-    let mut out = vec![
-        probe_mise(root),
-        probe_tokensave(root),
-        probe_antislop(root),
-        probe_rust_anything(root),
-        probe_fast_anything(root),
-    ];
-    if crate::step_exec::repo_has_gha_workflows(root) {
-        out.push(match unsloppy_sys::probe_tool("zizmor", "--version", root) {
-            Some(ver) => DoctorCheck {
-                name: "zizmor".to_string(),
-                level: ProbeLevel::Healthy,
-                observation: ver,
-                action: String::new(),
-            },
-            None => DoctorCheck {
-                name: "zizmor".to_string(),
-                level: ProbeLevel::Degraded,
-                observation: "not installed".to_string(),
-                action: "Install `zizmor` (`brew install zizmor` or `cargo install zizmor --locked`) for PrePr workflow security audits.".to_string(),
-            },
+    let has_gha = crate::step_exec::repo_has_gha_workflows(root);
+    std::thread::scope(|scope| {
+        let h_mise = scope.spawn(|| probe_mise(root));
+        let h_ts = scope.spawn(|| probe_tokensave(root));
+        let h_anti = scope.spawn(|| probe_antislop(root));
+        let h_ra = scope.spawn(|| probe_rust_anything(root));
+        let h_fa = scope.spawn(|| probe_fast_anything(root));
+        let h_zizmor = has_gha.then(|| {
+            scope.spawn(|| match unsloppy_sys::probe_tool("zizmor", "--version", root) {
+                Some(ver) => DoctorCheck {
+                    name: "zizmor".to_string(),
+                    level: ProbeLevel::Healthy,
+                    observation: ver,
+                    action: String::new(),
+                },
+                None => DoctorCheck {
+                    name: "zizmor".to_string(),
+                    level: ProbeLevel::Degraded,
+                    observation: "not installed".to_string(),
+                    action: "Install `zizmor` (`brew install zizmor` or `cargo install zizmor --locked`) for PrePr workflow security audits.".to_string(),
+                },
+            })
         });
-    }
-    out
+
+        let mut out = Vec::with_capacity(6);
+        for handle in [h_mise, h_ts, h_anti, h_ra, h_fa] {
+            if let Ok(check) = handle.join() {
+                out.push(check);
+            }
+        }
+        if let Some(handle) = h_zizmor
+            && let Ok(check) = handle.join()
+        {
+            out.push(check);
+        }
+        out
+    })
 }
 
 fn probe_mise(root: &Path) -> DoctorCheck {

@@ -7,7 +7,8 @@ use unsloppy_engine::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel}
 use unsloppy_sys::{binary_exists_on_path, probe_system_tool, run_command_bounded};
 
 use crate::doctor_cache::{
-    check_mbx_integration, check_rustc_wrapper_conflict, check_worktree_and_build_cache,
+    check_mbx_integration_from_probe, check_rustc_wrapper_conflict,
+    check_worktree_and_build_cache_from_inputs, probe_mbx_once, probe_worktree_cache_inputs,
 };
 
 /// Probes Rust toolchain binaries, `deslopfy`, `mbx`, and `RUSTC_WRAPPER` conflicts.
@@ -144,9 +145,8 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
                 "rustup component add rust-analyzer",
             )
         });
-        let h_mbx = scope.spawn(|| check_mbx_integration(root));
-        let h_wrapper = scope.spawn(|| check_rustc_wrapper_conflict(root));
-        let h_worktree = scope.spawn(|| check_worktree_and_build_cache(root));
+        let h_mbx_probe = scope.spawn(|| probe_mbx_once(root));
+        let h_worktree_inputs = scope.spawn(|| probe_worktree_cache_inputs(root));
         let h_lints = scope.spawn(|| probe_workspace_lints(root));
 
         for handle in [
@@ -169,14 +169,23 @@ pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
             h_deslop_please,
             h_deslopfy,
             h_ra,
-            h_mbx,
-            h_wrapper,
-            h_worktree,
-            h_lints,
         ] {
             if let Ok(item) = handle.join() {
                 checks.push(item);
             }
+        }
+        if let Ok(mbx_probe) = h_mbx_probe.join() {
+            checks.push(check_mbx_integration_from_probe(&mbx_probe));
+            checks.push(check_rustc_wrapper_conflict(root, Some(mbx_probe.state)));
+            if let Ok(wt_inputs) = h_worktree_inputs.join() {
+                checks.push(check_worktree_and_build_cache_from_inputs(
+                    wt_inputs,
+                    mbx_probe.version.as_deref(),
+                ));
+            }
+        }
+        if let Ok(item) = h_lints.join() {
+            checks.push(item);
         }
     });
 

@@ -45,7 +45,11 @@ const CLONE_DENSITY_THRESHOLD: usize = 8;
 /// D0 rule findings and production escape-hatch metrics (`PackScan`).
 #[must_use]
 pub fn scan_rust_sources(root: &Path, files: &[ScannedFile]) -> PackScan {
-    let path_index: BTreeSet<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
+    let path_index: BTreeSet<&str> = files
+        .iter()
+        .filter(|f| f.lang == Lang::Rust)
+        .map(|f| f.rel_path.as_str())
+        .collect();
     let rust_files: Vec<&ScannedFile> = files
         .iter()
         .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
@@ -58,20 +62,20 @@ pub fn scan_rust_sources(root: &Path, files: &[ScannedFile]) -> PackScan {
         .reduce(PackScan::default, merge_pack_scans)
 }
 
-/// Scans only the Rust source files at `target_indices` inside `all_files`, preserving full
-/// workspace `path_index` and `#[cfg(test)] mod` topology for per-file cache soundness.
+/// Scans only the Rust source files at `target_indices` inside `all_files`, reusing precomputed
+/// `cfg_test_paths` and Rust-only `path_index` for per-file cache soundness without duplicate disk reads.
 #[must_use]
-pub(crate) fn scan_rust_sources_subset(
+pub(crate) fn scan_rust_sources_subset_with_cfg_test_paths(
     root: &Path,
     all_files: &[ScannedFile],
     target_indices: &[usize],
+    cfg_test_paths: &BTreeSet<String>,
 ) -> Vec<(String, PackScan)> {
-    let path_index: BTreeSet<&str> = all_files.iter().map(|f| f.rel_path.as_str()).collect();
-    let rust_files: Vec<&ScannedFile> = all_files
+    let path_index: BTreeSet<&str> = all_files
         .iter()
-        .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
+        .filter(|f| f.lang == Lang::Rust)
+        .map(|f| f.rel_path.as_str())
         .collect();
-    let cfg_test_paths = collect_cfg_test_module_paths(&rust_files);
     let targets: Vec<&ScannedFile> = target_indices
         .iter()
         .filter_map(|&idx| all_files.get(idx))
@@ -82,7 +86,7 @@ pub(crate) fn scan_rust_sources_subset(
         .map(|file| {
             (
                 file.rel_path.clone(),
-                scan_single_rust_file(root, file, &path_index, &cfg_test_paths),
+                scan_single_rust_file(root, file, &path_index, cfg_test_paths),
             )
         })
         .collect()
@@ -158,8 +162,13 @@ fn scan_single_rust_file(
     with_scan_arena(|bump| {
         let is_cfg_test_file = is_cfg_test_or_support_file(&file.rel_path, cfg_test_paths);
         let effective_prod = file.scope == FileScope::Production && !is_cfg_test_file;
+        let needs_ast = file.scope.is_production_code() && !is_cfg_test_file;
         let raw_lines = collect_lines_in_bump(raw, bump);
-        let parsed = syn::parse_file(raw).ok();
+        let parsed = if needs_ast {
+            syn::parse_file(raw).ok()
+        } else {
+            None
+        };
         let stripped = strip_rust_with_parsed_ast(raw, parsed.as_ref());
         let mut findings = Vec::new();
 

@@ -68,54 +68,112 @@ pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             && fs::read_to_string(mod_root.join("go.mod"))
                 .is_ok_and(|raw| raw.contains("github.com/egoist/mygo/cmd/mygo"));
         let has_mobile_tags = mod_has_mobile_build_tags(mod_root);
-        for (name, func) in planned {
-            if *name == "go_mygo_vet" && !has_mygo {
-                continue;
-            }
-            if *name == "go_mobile_tags" && !has_mobile_tags {
+        let mut active_fns: Vec<(&'static str, String, GoStepFn)> = Vec::new();
+        for &(name, func) in planned {
+            if (name == "go_mygo_vet" && !has_mygo)
+                || (name == "go_mobile_tags" && !has_mobile_tags)
+            {
                 continue;
             }
             let qualified = qualify_step_name(name, sub);
-            if should_skip_step(ctx.skip_steps, name, &qualified) {
-                continue;
-            }
-            let mut res = func(mod_root);
-            res.name = qualified;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
-                return steps;
+            if !should_skip_step(ctx.skip_steps, name, &qualified) {
+                active_fns.push((name, qualified, func));
             }
         }
-
         let dp_name = qualify_step_name("go_deslop_please", sub);
-        if !should_skip_step(ctx.skip_steps, "go_deslop_please", &dp_name) {
-            let mut res =
-                run_deslop_please_gate_step("go_deslop_please", "go", mod_root, ctx.config);
-            res.name = dp_name;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
-                return steps;
-            }
-        }
-
+        let run_dp = !should_skip_step(ctx.skip_steps, "go_deslop_please", &dp_name);
+        let mut pre_pr_fns: Vec<(String, GoStepFn)> = Vec::new();
         if ctx.phase == Phase::PrePr {
             for (name, func) in [
                 ("go_nilaway", run_nilaway_step as GoStepFn),
                 ("go_capslock", run_capslock_step as GoStepFn),
             ] {
                 let qualified = qualify_step_name(name, sub);
-                if should_skip_step(ctx.skip_steps, name, &qualified) {
-                    continue;
+                if !should_skip_step(ctx.skip_steps, name, &qualified) {
+                    pre_pr_fns.push((qualified, func));
                 }
-                let mut res = func(mod_root);
-                res.name = qualified;
-                let failed = res.status == Status::Fail;
-                steps.push(res);
-                if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
-                    return steps;
+            }
+        }
+
+        if ctx.fail_fast == FailFastMode::RunAll {
+            std::thread::scope(|scope| {
+                let main_handles: Vec<_> = active_fns
+                    .into_iter()
+                    .map(|(_, qualified, func)| {
+                        scope.spawn(move || {
+                            let mut res = func(mod_root);
+                            res.name = qualified;
+                            res
+                        })
+                    })
+                    .collect();
+                let dp_handle = run_dp.then(|| {
+                    scope.spawn(|| {
+                        let mut res = run_deslop_please_gate_step(
+                            "go_deslop_please",
+                            "go",
+                            mod_root,
+                            ctx.config,
+                        );
+                        res.name = dp_name;
+                        res
+                    })
+                });
+                let pre_pr_handles: Vec<_> = pre_pr_fns
+                    .into_iter()
+                    .map(|(qualified, func)| {
+                        scope.spawn(move || {
+                            let mut res = func(mod_root);
+                            res.name = qualified;
+                            res
+                        })
+                    })
+                    .collect();
+                for h in main_handles {
+                    if let Ok(res) = h.join() {
+                        steps.push(res);
+                    }
                 }
+                if let Some(h) = dp_handle
+                    && let Ok(res) = h.join()
+                {
+                    steps.push(res);
+                }
+                for h in pre_pr_handles {
+                    if let Ok(res) = h.join() {
+                        steps.push(res);
+                    }
+                }
+            });
+            continue;
+        }
+
+        for (_, qualified, func) in active_fns {
+            let mut res = func(mod_root);
+            res.name = qualified;
+            let failed = res.status == Status::Fail;
+            steps.push(res);
+            if failed {
+                return steps;
+            }
+        }
+        if run_dp {
+            let mut res =
+                run_deslop_please_gate_step("go_deslop_please", "go", mod_root, ctx.config);
+            res.name = dp_name;
+            let failed = res.status == Status::Fail;
+            steps.push(res);
+            if failed {
+                return steps;
+            }
+        }
+        for (qualified, func) in pre_pr_fns {
+            let mut res = func(mod_root);
+            res.name = qualified;
+            let failed = res.status == Status::Fail;
+            steps.push(res);
+            if failed {
+                return steps;
             }
         }
     }

@@ -167,14 +167,29 @@ fn find_registry_crate_dir(
     crate_name: &str,
     lock_version: Option<&str>,
 ) -> Option<PathBuf> {
-    let indices = fs::read_dir(reg_src).ok()?;
-    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
-    for idx_entry in indices.flatten() {
-        let idx_path = idx_entry.path();
-        if !idx_path.is_dir() {
-            continue;
+    let index_dirs: Vec<PathBuf> = fs::read_dir(reg_src)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+
+    if let Some(ver) = lock_version {
+        let hyphen = crate_name.replace('_', "-");
+        let under = crate_name.replace('-', "_");
+        for idx_path in &index_dirs {
+            for candidate_name in [crate_name, hyphen.as_str(), under.as_str()] {
+                let direct = idx_path.join(format!("{candidate_name}-{ver}"));
+                if direct.is_dir() {
+                    return Some(direct);
+                }
+            }
         }
-        let Ok(pkgs) = fs::read_dir(&idx_path) else {
+    }
+
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
+    for idx_path in &index_dirs {
+        let Ok(pkgs) = fs::read_dir(idx_path) else {
             continue;
         };
         for pkg_entry in pkgs.flatten() {

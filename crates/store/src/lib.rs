@@ -8,6 +8,7 @@
 
 mod cache_ops;
 mod error;
+mod pool;
 mod schema;
 mod store;
 mod sync;

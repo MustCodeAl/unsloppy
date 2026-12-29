@@ -2,6 +2,15 @@
 
 All notable changes to `unsloppy` are documented in this file.
 
+## [0.10.1] - 2026-12-29
+
+### Changed
+
+- **Eliminated duplicate companion execution in `gate` & pushed `--tool` selection upstream (`crates/engine/src/{gate_runner,runner,companion_cache}.rs`, `crates/engine/src/companions/{select,findings}.rs`)**: `run_gate` now reuses its single D0+companion check pass instead of executing companions twice, and `--tool <name>` filters companions before process spawn rather than post-filtering findings.
+- **Scoped `--changed` companion fingerprinting & O(1) Rust cache salting (`crates/engine/src/companion_cache.rs`, `crates/engine/src/native_cache/{mod,tags}.rs`, `crates/lang-rust/src/lib.rs`)**: Stopped auto-injecting manifest/lock files on unrelated changed-file checks, hashed `Cargo.toml`/`clippy.toml` metadata stamps once instead of re-reading every `.rs` source file twice, and avoided redundant full `syn::parse_file` on test-only files or non-control-flow macros (`format!`, `vec!`, `json!`, `tracing::*`, `assert*!`).
+- **Process-wide pooled WAL Turso store (`crates/store/src/{pool,schema,store,sync}.rs`)**: Pooled open Turso `Database` handles across repeated reads/writes within a CLI invocation or long-lived MCP server (verified by async inode check) and configured `WAL`, `synchronous = NORMAL`, and `temp_store = MEMORY` pragmas once per connection.
+- **Parallel non-compile D1 tracks (`crates/lang-rust/src/build_gate/{mod,extra_tools}.rs`, `crates/lang-go/src/build_gate.rs`, `crates/lang-ts/src/build_gate.rs`)**: Executed independent non-compiling verification steps (`audit`, `vet`, `hakari`, Go/TS lint/typecheck) concurrently alongside serial build-locked steps.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

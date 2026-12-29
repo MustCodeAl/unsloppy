@@ -39,22 +39,89 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
 
     let mut steps = Vec::new();
     for (sub, target_root) in &targets {
-        for (name, func) in planned {
-            let qualified = qualify_step_name(name, sub);
-            if should_skip_step(ctx.skip_steps, name, &qualified) {
-                continue;
-            }
+        let active_planned: Vec<(String, TsStepFn)> = planned
+            .iter()
+            .filter_map(|&(name, func)| {
+                let qualified = qualify_step_name(name, sub);
+                (!should_skip_step(ctx.skip_steps, name, &qualified)).then_some((qualified, func))
+            })
+            .collect();
+        let dp_name = qualify_step_name("ts_deslop_please", sub);
+        let run_dp = !should_skip_step(ctx.skip_steps, "ts_deslop_please", &dp_name);
+        let tla_name = qualify_step_name("ts_tla", sub);
+        let tla_specs = if ctx.phase == Phase::PrePr
+            && !should_skip_step(ctx.skip_steps, "ts_tla", &tla_name)
+        {
+            let layout = if targets.len() == 1 {
+                crate::tla::TargetLayout::SingleTarget
+            } else {
+                crate::tla::TargetLayout::MultiTarget
+            };
+            crate::tla::discover_tla_specs(ctx.root, target_root, sub, ctx.config, layout)
+        } else {
+            Vec::new()
+        };
+
+        if ctx.fail_fast == FailFastMode::RunAll {
+            std::thread::scope(|scope| {
+                let main_handles: Vec<_> = active_planned
+                    .into_iter()
+                    .map(|(qualified, func)| {
+                        scope.spawn(move || {
+                            let mut res = func(target_root);
+                            res.name = qualified;
+                            res
+                        })
+                    })
+                    .collect();
+                let dp_handle = run_dp.then(|| {
+                    scope.spawn(|| {
+                        let mut res = run_deslop_please_gate_step(
+                            "ts_deslop_please",
+                            "typescript",
+                            target_root,
+                            ctx.config,
+                        );
+                        res.name = dp_name;
+                        res
+                    })
+                });
+                let tla_handle = (!tla_specs.is_empty()).then(|| {
+                    scope.spawn(|| {
+                        let mut res = crate::tla::run_tla_step(ctx.root, target_root, &tla_specs);
+                        res.name = tla_name;
+                        res
+                    })
+                });
+                for h in main_handles {
+                    if let Ok(res) = h.join() {
+                        steps.push(res);
+                    }
+                }
+                if let Some(h) = dp_handle
+                    && let Ok(res) = h.join()
+                {
+                    steps.push(res);
+                }
+                if let Some(h) = tla_handle
+                    && let Ok(res) = h.join()
+                {
+                    steps.push(res);
+                }
+            });
+            continue;
+        }
+
+        for (qualified, func) in active_planned {
             let mut res = func(target_root);
             res.name = qualified;
             let failed = res.status == Status::Fail;
             steps.push(res);
-            if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
+            if failed {
                 return steps;
             }
         }
-
-        let dp_name = qualify_step_name("ts_deslop_please", sub);
-        if !should_skip_step(ctx.skip_steps, "ts_deslop_please", &dp_name) {
+        if run_dp {
             let mut res = run_deslop_please_gate_step(
                 "ts_deslop_please",
                 "typescript",
@@ -64,28 +131,17 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             res.name = dp_name;
             let failed = res.status == Status::Fail;
             steps.push(res);
-            if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
+            if failed {
                 return steps;
             }
         }
-
-        let tla_name = qualify_step_name("ts_tla", sub);
-        if ctx.phase == Phase::PrePr && !should_skip_step(ctx.skip_steps, "ts_tla", &tla_name) {
-            let layout = if targets.len() == 1 {
-                crate::tla::TargetLayout::SingleTarget
-            } else {
-                crate::tla::TargetLayout::MultiTarget
-            };
-            let specs =
-                crate::tla::discover_tla_specs(ctx.root, target_root, sub, ctx.config, layout);
-            if !specs.is_empty() {
-                let mut res = crate::tla::run_tla_step(ctx.root, target_root, &specs);
-                res.name = tla_name;
-                let failed = res.status == Status::Fail;
-                steps.push(res);
-                if failed && ctx.fail_fast == FailFastMode::StopOnFailure {
-                    return steps;
-                }
+        if !tla_specs.is_empty() {
+            let mut res = crate::tla::run_tla_step(ctx.root, target_root, &tla_specs);
+            res.name = tla_name;
+            let failed = res.status == Status::Fail;
+            steps.push(res);
+            if failed {
+                return steps;
             }
         }
     }

@@ -197,15 +197,23 @@ fn extract_bracketed_json_array(text: &str) -> Option<&str> {
 }
 
 fn find_latest_timing_html(root: &Path) -> Option<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(env_dir) = std::env::var("CARGO_TARGET_DIR") {
-        dirs.push(PathBuf::from(env_dir).join("cargo-timings"));
+    let mut fast_dirs = Vec::with_capacity(2);
+    if let Ok(env_dir) = std::env::var("CARGO_TARGET_DIR")
+        && !env_dir.trim().is_empty()
+    {
+        fast_dirs.push(PathBuf::from(env_dir).join("cargo-timings"));
     }
-    if let Some(meta_target) = cargo_target_directory(root) {
-        dirs.push(meta_target.join("cargo-timings"));
-    }
-    dirs.push(root.join("target/cargo-timings"));
+    fast_dirs.push(root.join("target/cargo-timings"));
 
+    if let Some(found) = newest_timing_html_in_dirs(&fast_dirs) {
+        return Some(found);
+    }
+
+    let meta_target = cargo_target_directory(root)?;
+    newest_timing_html_in_dirs(&[meta_target.join("cargo-timings")])
+}
+
+fn newest_timing_html_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
     let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
     for dir in dirs {
         let Ok(entries) = fs::read_dir(dir) else {

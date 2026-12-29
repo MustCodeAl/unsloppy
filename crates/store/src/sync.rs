@@ -173,6 +173,17 @@ impl SyncStore {
         )
     }
 
+    /// Atomically upserts multiple companion tool cache entries in one SQL transaction synchronously.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if serializing findings or committing the transaction fails.
+    pub fn upsert_companion_entries(
+        &self,
+        entries: &[(&str, &str, &[Finding])],
+    ) -> Result<(), StoreError> {
+        block_on_sync(self.inner.upsert_companion_entries(entries))
+    }
+
     /// Returns up to `limit` stored [`Finding`] rows for a specific `run_id` synchronously.
     ///
     /// # Errors
