@@ -13,7 +13,7 @@ fn scan_async_src(src: &str) -> Vec<Finding> {
         FileScope::Production,
     );
     let raw_lines: Vec<&str> = src.lines().collect();
-    let parsed = syn::parse_file(src).unwrap();
+    let parsed = syn::parse_file(src).expect("parse Rust file AST");
     let stripped = strip_rust_with_parsed_ast(src, Some(&parsed));
     let full_code: String = stripped
         .iter()
@@ -183,7 +183,8 @@ async fn f(m: &std::sync::Mutex<i32>) {
         Lang::Rust,
         FileScope::Test,
     );
-    let parsed = syn::parse_file("async fn f() { std::fs::read(\"a\"); }").unwrap();
+    let parsed =
+        syn::parse_file("async fn f() { std::fs::read(\"a\"); }").expect("read test file bytes");
     let stripped = crate::strip::strip_rust_file("async fn f() { std::fs::read(\"a\"); }");
     let mut out = Vec::new();
     collect_async_findings(&file, &[], &stripped, &parsed, "std::fs", &mut out);

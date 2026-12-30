@@ -1,5 +1,7 @@
 //! Actionable, hotspot-ranked Batch-Fix Plan renderer for `unsloppy check`.
 
+use std::fmt::Write as _;
+
 use serde_json::Value;
 use unsloppy_schema::types::Finding;
 use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
@@ -57,15 +59,16 @@ pub(crate) fn render_batch_plan(
     };
 
     let rail = style.paint(Tone::Blue, "│");
-    out.push_str(&format!(
-        "{} {} {}\n",
+    let _ = writeln!(
+        out,
+        "{} {} {}",
         style.paint(Tone::BrightBlueBold, "╭─"),
         style.pill(Tone::InfoPill, "BATCH PLAN"),
         style.paint(
             Tone::Cyan,
             &format!("{waves} wave(s) · up to {max_p} parallel worker(s){fp_note}")
         ),
-    ));
+    );
 
     let blockers: Vec<&BatchEditHint> = repeatable
         .iter()
@@ -80,15 +83,17 @@ pub(crate) fn render_batch_plan(
 
     let mut step_num = 1usize;
     if !blockers.is_empty() && !cleanup.is_empty() {
-        out.push_str(&format!(
-            "  {}\n",
+        let _ = writeln!(
+            out,
+            "  {}",
             style.paint(Tone::RedBold, "Wave A · Blockers (P0/P1)")
-        ));
+        );
         render_hint_items(out, style, &blockers, verbosity, &mut step_num);
-        out.push_str(&format!(
-            "  {}\n",
+        let _ = writeln!(
+            out,
+            "  {}",
             style.paint(Tone::YellowBold, "Wave B · Cleanup & Style (P2/P3)")
-        ));
+        );
         render_hint_items(out, style, &cleanup, verbosity, &mut step_num);
     } else {
         render_hint_items(out, style, &repeatable, verbosity, &mut step_num);
@@ -110,26 +115,29 @@ pub(crate) fn render_batch_plan(
         })
         .collect();
     if !top_hotspots.is_empty() {
-        out.push_str(&format!(
-            "{rail} {} {}\n",
+        let _ = writeln!(
+            out,
+            "{rail} {} {}",
             style.paint(Tone::BrightYellowBold, "Hotspots:"),
             style.paint(Tone::BrightCyan, &top_hotspots.join(", ")),
-        ));
+        );
     }
 
     if let Some(first) = repeatable.first() {
-        out.push_str(&format!(
-            "{rail} {} {}\n",
+        let _ = writeln!(
+            out,
+            "{rail} {} {}",
             style.paint(Tone::BrightBlueBold, "Verify  :"),
             style.paint(Tone::BrightGreenBold, &first.verify_cmd),
-        ));
-        out.push_str(&format!(
-            "{rail} {} {}\n",
+        );
+        let _ = writeln!(
+            out,
+            "{rail} {} {}",
             style.paint(Tone::BrightMagentaBold, "Script  :"),
             style.paint(Tone::Cyan, "unsloppy plan --script python -o fix.py"),
-        ));
+        );
     }
-    out.push_str(&format!("{}\n\n", style.paint(Tone::Blue, "╰───")));
+    let _ = writeln!(out, "{}\n", style.paint(Tone::Blue, "╰───"));
 }
 
 fn render_hint_items(
@@ -148,29 +156,32 @@ fn render_hint_items(
         let file_count = h.targets.len();
         let file_label = if file_count == 1 { "file" } else { "files" };
 
-        out.push_str(&format!(
-            "  {}. [{} · {} · {mode_badge}] {} {} ({file_count} {file_label})\n",
+        let _ = writeln!(
+            out,
+            "  {}. [{} · {} · {mode_badge}] {} {} ({file_count} {file_label})",
             *step_num,
             style.paint(priority_tone(h.priority), h.priority),
             style.paint(Tone::Blue, h.patch_kind),
             style.paint(Tone::Bold, &h.rule_id),
             style.paint(Tone::Dim, &format!("×{}", h.count)),
-        ));
+        );
         *step_num += 1;
 
         let playbook = actionable_playbook(h);
-        out.push_str(&format!(
-            "     {} {}\n",
+        let _ = writeln!(
+            out,
+            "     {} {}",
             style.paint(Tone::GreenBold, "plan :"),
             style.paint(Tone::Green, &playbook),
-        ));
+        );
 
         let top_targets = format_top_targets(h, verbosity);
-        out.push_str(&format!(
-            "     {} {}\n\n",
+        let _ = writeln!(
+            out,
+            "     {} {}\n",
             style.paint(Tone::Dim, "start:"),
             style.paint(Tone::Cyan, &top_targets),
-        ));
+        );
     }
 }
 

@@ -85,105 +85,89 @@ impl WorkspaceRoots {
     /// Bounded filesystem discovery (up to depth 3) for `detect`, `collect_provenance`, and `gate` hooks.
     #[must_use]
     pub fn discover_on_disk(root: &Path) -> Self {
-        let mut rust_all = BTreeSet::new();
-        let mut rust_workspaces = BTreeSet::new();
-        let mut go_all = BTreeSet::new();
-        let mut ts_all = BTreeSet::new();
-        let mut ts_workspaces = BTreeSet::new();
-
-        collect_roots_recursive(
-            root,
-            "",
-            0,
-            &mut rust_all,
-            &mut rust_workspaces,
-            &mut go_all,
-            &mut ts_all,
-            &mut ts_workspaces,
-        );
-
-        Self {
-            rust_roots: filter_covered_children(rust_all, &rust_workspaces),
-            go_roots: go_all.into_iter().collect(),
-            ts_roots: filter_covered_children(ts_all, &ts_workspaces),
-        }
+        let mut discovered = DiscoveredRoots::default();
+        discovered.collect_recursive(root, "", 0);
+        discovered.into_workspace_roots()
     }
 }
 
 pub use unsloppy_schema::glob::path_glob_matches;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Recursive bounded directory traversal populates language root sets in one pass"
-)]
-fn collect_roots_recursive(
-    dir: &Path,
-    prefix: &str,
-    depth: usize,
-    rust_all: &mut BTreeSet<String>,
-    rust_workspaces: &mut BTreeSet<String>,
-    go_all: &mut BTreeSet<String>,
-    ts_all: &mut BTreeSet<String>,
-    ts_workspaces: &mut BTreeSet<String>,
-) {
-    let cargo = dir.join("Cargo.toml");
-    if cargo.is_file() {
-        rust_all.insert(prefix.to_string());
-        if fs::read_to_string(&cargo).is_ok_and(|raw| raw.contains("[workspace]")) {
-            rust_workspaces.insert(prefix.to_string());
-        }
-    }
-    if dir.join("go.mod").is_file() {
-        go_all.insert(prefix.to_string());
-    }
-    let pkg_json = dir.join("package.json");
-    let tsconfig = dir.join("tsconfig.json");
-    if pkg_json.is_file() || tsconfig.is_file() {
-        ts_all.insert(prefix.to_string());
-        if (pkg_json.is_file()
-            && fs::read_to_string(&pkg_json).is_ok_and(|raw| raw.contains("\"workspaces\"")))
-            || dir.join("pnpm-workspace.yaml").is_file()
-        {
-            ts_workspaces.insert(prefix.to_string());
+#[derive(Default)]
+struct DiscoveredRoots {
+    rust_all: BTreeSet<String>,
+    rust_workspaces: BTreeSet<String>,
+    go_all: BTreeSet<String>,
+    ts_all: BTreeSet<String>,
+    ts_workspaces: BTreeSet<String>,
+}
+
+impl DiscoveredRoots {
+    fn into_workspace_roots(self) -> WorkspaceRoots {
+        WorkspaceRoots {
+            rust_roots: filter_covered_children(self.rust_all, &self.rust_workspaces),
+            go_roots: self.go_all.into_iter().collect(),
+            ts_roots: filter_covered_children(self.ts_all, &self.ts_workspaces),
         }
     }
 
-    if depth >= 3 {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
+    fn collect_recursive(&mut self, dir: &Path, prefix: &str, depth: usize) {
+        let cargo = dir.join("Cargo.toml");
+        if cargo.is_file() {
+            self.rust_all.insert(prefix.to_string());
+            if fs::read_to_string(&cargo).is_ok_and(|raw| raw.contains("[workspace]")) {
+                self.rust_workspaces.insert(prefix.to_string());
+            }
         }
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with('.')
-            || matches!(
-                name_str.as_ref(),
-                "archive" | "target" | "node_modules" | "vendor" | "third_party" | "build" | "dist"
-            )
-        {
-            continue;
+        if dir.join("go.mod").is_file() {
+            self.go_all.insert(prefix.to_string());
         }
-        let next_prefix = if prefix.is_empty() {
-            name_str.into_owned()
-        } else {
-            format!("{prefix}/{name_str}")
+        let pkg_json = dir.join("package.json");
+        let tsconfig = dir.join("tsconfig.json");
+        if pkg_json.is_file() || tsconfig.is_file() {
+            self.ts_all.insert(prefix.to_string());
+            if (pkg_json.is_file()
+                && fs::read_to_string(&pkg_json).is_ok_and(|raw| raw.contains("\"workspaces\"")))
+                || dir.join("pnpm-workspace.yaml").is_file()
+            {
+                self.ts_workspaces.insert(prefix.to_string());
+            }
+        }
+
+        if depth >= 3 {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
         };
-        collect_roots_recursive(
-            &path,
-            &next_prefix,
-            depth + 1,
-            rust_all,
-            rust_workspaces,
-            go_all,
-            ts_all,
-            ts_workspaces,
-        );
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.')
+                || matches!(
+                    name_str.as_ref(),
+                    "archive"
+                        | "target"
+                        | "node_modules"
+                        | "vendor"
+                        | "third_party"
+                        | "build"
+                        | "dist"
+                )
+            {
+                continue;
+            }
+            let next_prefix = if prefix.is_empty() {
+                name_str.into_owned()
+            } else {
+                format!("{prefix}/{name_str}")
+            };
+            self.collect_recursive(&path, &next_prefix, depth + 1);
+        }
     }
 }
 
@@ -224,26 +208,27 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("unsloppy-wsroots-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("crates/core")).unwrap();
-        fs::create_dir_all(dir.join("tools")).unwrap();
-        fs::create_dir_all(dir.join("web")).unwrap();
+        fs::create_dir_all(dir.join("crates/core")).expect("create test directory");
+        fs::create_dir_all(dir.join("tools")).expect("create test directory");
+        fs::create_dir_all(dir.join("web")).expect("create test directory");
         fs::write(
             dir.join("Cargo.toml"),
             "[workspace]\nmembers = [\"crates/*\"]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/core/Cargo.toml"),
             "[package]\nname=\"c\"\n",
         )
-        .unwrap();
-        fs::write(dir.join("go.mod"), "module example.com/root\ngo 1.23\n").unwrap();
+        .expect("write test fixture file");
+        fs::write(dir.join("go.mod"), "module example.com/root\ngo 1.23\n")
+            .expect("write test fixture file");
         fs::write(
             dir.join("tools/go.mod"),
             "module example.com/tools\ngo 1.23\n",
         )
-        .unwrap();
-        fs::write(dir.join("web/package.json"), "{}\n").unwrap();
+        .expect("write test fixture file");
+        fs::write(dir.join("web/package.json"), "{}\n").expect("write test fixture file");
 
         let roots = WorkspaceRoots::discover_on_disk(&dir);
         assert_eq!(roots.rust_roots(), &[""]);

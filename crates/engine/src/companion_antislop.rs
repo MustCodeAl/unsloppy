@@ -510,18 +510,18 @@ mod tests {
             "unsloppy-antislop-ui-{}-{entropy:x}",
             std::process::id()
         ));
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&dir).expect("create test directory");
         fs::write(
             dir.join("package.json"),
             r#"{"name":"web","dependencies":{"react":"19.0.0"}}"#,
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         assert!(is_ui_web_project(&dir));
         let missing = collect_antislop_findings(&dir);
         assert!(missing.iter().any(|f| f.rule_id == "ANTISLOP_R_37"));
 
-        fs::write(dir.join("DESIGN.md"), "# Visual Direction\n").unwrap();
+        fs::write(dir.join("DESIGN.md"), "# Visual Direction\n").expect("write test fixture file");
         let clean = collect_antislop_findings(&dir);
         assert!(clean.is_empty());
 

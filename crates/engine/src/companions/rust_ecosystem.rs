@@ -184,13 +184,12 @@ pub(crate) fn parse_cargo_audit_json(stdout: &str) -> Vec<Finding> {
                 .get("versions")
                 .and_then(|v| v.get("patched"))
                 .and_then(Value::as_array)
-                .map(|arr| {
+                .map_or_default(|arr| {
                     arr.iter()
                         .filter_map(Value::as_str)
                         .collect::<Vec<_>>()
                         .join(", ")
-                })
-                .unwrap_or_default();
+                });
             let fix = if patched.is_empty() {
                 format!("Upgrade or replace `{pkg}` ({ver}) and re-run `cargo audit`.")
             } else {
@@ -298,13 +297,15 @@ pub(crate) fn parse_cargo_vet_json(stdout: &str) -> Vec<Finding> {
         let missing = item
             .get("missing_criteria")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .unwrap_or_else(|| "safe-to-deploy".to_string());
+            .map_or_else(
+                || "safe-to-deploy".to_string(),
+                |a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+            );
         out.push(Finding {
             rule_id: "CARGO_VET_UNAUDITED_CRATE".to_string(),
             lang: Lang::Rust,
@@ -481,8 +482,7 @@ pub(crate) fn parse_cargo_anneal_output(root: &Path, raw: &str) -> Vec<Finding> 
             let file = item
                 .get("file")
                 .and_then(Value::as_str)
-                .map(|p| normalize_path(root, p))
-                .unwrap_or_else(|| "anneal.toml".to_string());
+                .map_or_else(|| "anneal.toml".to_string(), |p| normalize_path(root, p));
             let line = item
                 .get("line")
                 .and_then(Value::as_u64)

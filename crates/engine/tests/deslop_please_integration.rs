@@ -125,18 +125,19 @@ fn builds_rust_feature_and_target_args_cleanly() {
 #[test]
 fn live_deslop_please_v03_gate_and_check_integration() {
     let dir = fresh_temp_dir("live-rust");
-    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
     fs::write(
         dir.join("Cargo.toml"),
         "[package]\nname = \"dp-live\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), "pub fn ok() -> usize { 1 }\n").unwrap();
+    .expect("write test fixture file");
+    fs::write(dir.join("src/lib.rs"), "pub fn ok() -> usize { 1 }\n")
+        .expect("write test fixture file");
     fs::write(
         dir.join(".deslop-please.allow"),
         "module-cycle dp_live::a,dp_live::b\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let doc = probe_deslop_please(&dir);
     assert_eq!(doc.name, "deslop-please");
@@ -166,7 +167,8 @@ fn live_deslop_please_v03_gate_and_check_integration() {
             );
 
             // `run_check` surfaces DESLOP_PLEASE_FIXED_ALLOWED when not disabled.
-            let rep = run_check(&dir, &CheckOptions::default_now(), &[]).unwrap();
+            let rep = run_check(&dir, &CheckOptions::default_now(), &[])
+                .expect("run_check should succeed");
             assert!(
                 rep.findings
                     .iter()
@@ -177,8 +179,10 @@ fn live_deslop_please_v03_gate_and_check_integration() {
 
             // Go & TS D1 gate steps work cleanly with `--lang go` / `--lang typescript`.
             let go_dir = fresh_temp_dir("live-go");
-            fs::write(go_dir.join("go.mod"), "module example.com/demo\ngo 1.22\n").unwrap();
-            fs::write(go_dir.join("main.go"), "package main\nfunc main() {}\n").unwrap();
+            fs::write(go_dir.join("go.mod"), "module example.com/demo\ngo 1.22\n")
+                .expect("write test fixture file");
+            fs::write(go_dir.join("main.go"), "package main\nfunc main() {}\n")
+                .expect("write test fixture file");
             let go_step = run_deslop_please_gate_step("go_deslop_please", "go", &go_dir, &cfg);
             assert_eq!(
                 go_step.status,
@@ -188,9 +192,11 @@ fn live_deslop_please_v03_gate_and_check_integration() {
             );
 
             let ts_dir = fresh_temp_dir("live-ts");
-            fs::create_dir_all(ts_dir.join("src")).unwrap();
-            fs::write(ts_dir.join("package.json"), "{\"name\":\"demo\"}\n").unwrap();
-            fs::write(ts_dir.join("src/index.ts"), "export const v = 1;\n").unwrap();
+            fs::create_dir_all(ts_dir.join("src")).expect("create test directory");
+            fs::write(ts_dir.join("package.json"), "{\"name\":\"demo\"}\n")
+                .expect("write test fixture file");
+            fs::write(ts_dir.join("src/index.ts"), "export const v = 1;\n")
+                .expect("write test fixture file");
             let ts_step =
                 run_deslop_please_gate_step("ts_deslop_please", "typescript", &ts_dir, &cfg);
             assert_eq!(

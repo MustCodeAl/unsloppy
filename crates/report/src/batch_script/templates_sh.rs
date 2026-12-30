@@ -199,7 +199,7 @@ pub(super) fn render_shell(
         );
         let _ = writeln!(out, "# Fix   : {}", g.fix);
         let _ = writeln!(out, "# Verify: {}", g.rule_verify_cmd);
-        let _ = writeln!(out, "if rule_matches {}; then", posix_quote(&g.rule_id),);
+        let _ = writeln!(out, "if rule_matches {}; then", posix_quote(&g.rule_id));
         let _ = writeln!(
             out,
             "  printf '  [%s %s %s] %s (%s hits)\\n' {} {} {} {} {}",

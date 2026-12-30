@@ -281,8 +281,11 @@ fn scan_html_styles_and_copy(
     disabled: &BTreeSet<&str>,
     findings: &mut Vec<Finding>,
 ) {
-    // Analyze embedded `<style>` blocks using `cssparser` + `csscolorparser`.
     static SEL_STYLE: OnceLock<Option<Selector>> = OnceLock::new();
+    static SEL_INLINE_STYLE: OnceLock<Option<Selector>> = OnceLock::new();
+    static SEL_COPY: OnceLock<Option<Selector>> = OnceLock::new();
+
+    // Analyze embedded `<style>` blocks using `cssparser` + `csscolorparser`.
     if let Some(style_sel) = cached_selector(&SEL_STYLE, "style") {
         let mut search_from = 0usize;
         for style_el in doc.select(style_sel) {
@@ -296,7 +299,6 @@ fn scan_html_styles_and_copy(
     }
 
     // Analyze inline `style="..."` attributes.
-    static SEL_INLINE_STYLE: OnceLock<Option<Selector>> = OnceLock::new();
     if let Some(inline_sel) = cached_selector(&SEL_INLINE_STYLE, "[style]") {
         for el in doc.select(inline_sel) {
             if let Some(style_val) = el.attr("style")
@@ -309,7 +311,6 @@ fn scan_html_styles_and_copy(
     }
 
     // Check visible text nodes for AI copy clichés and decorative emojis.
-    static SEL_COPY: OnceLock<Option<Selector>> = OnceLock::new();
     if let Some(copy_sel) = cached_selector(
         &SEL_COPY,
         "h1, h2, h3, h4, h5, h6, button, p, label, a, li, title, span",
@@ -373,8 +374,7 @@ fn find_block_line_offset(content: &str, snippet: &str, cursor: &mut usize) -> u
     let first_non_empty = snippet
         .lines()
         .find(|l| !l.trim().is_empty())
-        .map(str::trim)
-        .unwrap_or("");
+        .map_or("", str::trim);
     if first_non_empty.is_empty() {
         return 0;
     }

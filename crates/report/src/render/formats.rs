@@ -1,6 +1,7 @@
 //! Compact structured output format renderers: Markdown, JSONL, TSV, and Compact pipe-delimited.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use unsloppy_schema::types::{AuditSummary, Finding, Severity};
 use unsloppy_sys::sanitize_terminal_text;
@@ -24,10 +25,11 @@ pub(crate) fn render_check_markdown(
         "PASS"
     };
     let counts = plain_counts(summary.errors, summary.warnings);
-    out.push_str(&format!(
-        "## unsloppy {verdict} — {counts} · score {}/100 ({} files · {}ms)\n\n",
+    let _ = writeln!(
+        out,
+        "## unsloppy {verdict} — {counts} · score {}/100 ({} files · {}ms)\n",
         summary.score, summary.files_scanned, summary.duration_ms
-    ));
+    );
     if findings.is_empty() {
         out.push_str("_Zero active findings._\n");
         return out;
@@ -49,11 +51,7 @@ pub(crate) fn render_check_markdown(
                 .then_with(|| a.file.cmp(&b.file))
                 .then_with(|| a.line.cmp(&b.line))
         });
-        out.push_str(&format!(
-            "### `{}` ({})\n\n",
-            escape_md(&bucket),
-            items.len()
-        ));
+        let _ = writeln!(out, "### `{}` ({})\n", escape_md(&bucket), items.len());
         let collapsed = collapse_by_rule(&items);
         if opts.verbosity == Verbosity::Verbose {
             out.push_str(
@@ -64,8 +62,9 @@ pub(crate) fn render_check_markdown(
                 let (prio, _, _) = finding_priority(first);
                 let fac = classify_finding(first);
                 let locs = collapsed_locs_plain(&group);
-                out.push_str(&format!(
-                    "| {prio} | {} | `{}` | {} | `{}` | {} | {} | {} |\n",
+                let _ = writeln!(
+                    out,
+                    "| {prio} | {} | `{}` | {} | `{}` | {} | {} | {} |",
                     sev_word(first.severity),
                     escape_md(&first.rule_id),
                     group.len(),
@@ -73,7 +72,7 @@ pub(crate) fn render_check_markdown(
                     fac.finding_type,
                     fac.tool,
                     escape_md(&first.fix),
-                ));
+                );
             }
         } else {
             out.push_str("| Prio | Sev | Rule | Locations | Fix |\n|---|---|---|---|---|\n");
@@ -81,13 +80,14 @@ pub(crate) fn render_check_markdown(
                 let first = group[0];
                 let (prio, _, _) = finding_priority(first);
                 let locs = collapsed_locs_plain(&group);
-                out.push_str(&format!(
-                    "| {prio} | {} | `{}` | `{}` | {} |\n",
+                let _ = writeln!(
+                    out,
+                    "| {prio} | {} | `{}` | `{}` | {} |",
                     sev_word(first.severity),
                     escape_md(&first.rule_id),
                     escape_md(&locs),
                     escape_md(&first.fix),
-                ));
+                );
             }
         }
         out.push('\n');
@@ -138,13 +138,14 @@ pub(crate) fn render_check_tsv(findings: &[Finding], opts: &RenderOptions) -> St
         for group in collapse_by_rule(&refs) {
             let first = group[0];
             let (prio, _, _) = finding_priority(first);
-            out.push_str(&format!(
-                "{prio}\t{}\t{}\t{}\t{}\n",
+            let _ = writeln!(
+                out,
+                "{prio}\t{}\t{}\t{}\t{}",
                 sev_word(first.severity),
                 clean_tsv(&first.rule_id),
                 clean_tsv(&collapsed_locs_plain(&group)),
                 clean_tsv(&first.fix),
-            ));
+            );
         }
         return out;
     }
@@ -155,8 +156,9 @@ pub(crate) fn render_check_tsv(findings: &[Finding], opts: &RenderOptions) -> St
     for f in findings {
         let (prio, _, _) = finding_priority(f);
         let fac = classify_finding(f);
-        out.push_str(&format!(
-            "{prio}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        let _ = writeln!(
+            out,
+            "{prio}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             sev_word(f.severity),
             clean_tsv(&f.rule_id),
             fac.finding_type,
@@ -170,7 +172,7 @@ pub(crate) fn render_check_tsv(findings: &[Finding], opts: &RenderOptions) -> St
             f.line,
             clean_tsv(&f.what),
             clean_tsv(&f.fix),
-        ));
+        );
     }
     out
 }
@@ -183,21 +185,23 @@ pub(crate) fn render_check_compact(findings: &[Finding], summary: &AuditSummary)
     for group in collapse_by_rule(&refs) {
         let first = group[0];
         let (prio, _, _) = finding_priority(first);
-        out.push_str(&format!(
-            "{}|{prio}|{}|{}|{}\n",
+        let _ = writeln!(
+            out,
+            "{}|{prio}|{}|{}|{}",
             sev_word(first.severity),
             clean_pipe(&first.rule_id),
             clean_pipe(&collapsed_locs_plain(&group)),
             clean_pipe(&first.fix),
-        ));
+        );
     }
-    out.push_str(&format!(
-        "#summary:{}|score:{}/100|files:{}|{}ms\n",
+    let _ = writeln!(
+        out,
+        "#summary:{}|score:{}/100|files:{}|{}ms",
         plain_counts(summary.errors, summary.warnings),
         summary.score,
         summary.files_scanned,
         summary.duration_ms
-    ));
+    );
     out
 }
 

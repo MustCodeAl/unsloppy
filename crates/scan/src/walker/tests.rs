@@ -144,10 +144,10 @@ fn parse_porcelain_z_handles_renames_copies_short_tokens_and_unicode() {
 fn read_file_text_rejects_oversized_agnostic_files_and_accepts_rust() {
     let dir = std::env::temp_dir().join(format!("unsloppy-walker-cap-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("create test directory");
 
     let exact_ag_path = dir.join("exact.txt");
-    fs::write(&exact_ag_path, vec![b'a'; 2 * 1024 * 1024]).unwrap();
+    fs::write(&exact_ag_path, vec![b'a'; 2 * 1024 * 1024]).expect("write test fixture file");
     let exact_ag = new_scanned_file(
         "exact.txt".to_string(),
         exact_ag_path,
@@ -157,7 +157,7 @@ fn read_file_text_rejects_oversized_agnostic_files_and_accepts_rust() {
     assert!(read_file_text(&exact_ag).is_some());
 
     let over_ag_path = dir.join("over.txt");
-    fs::write(&over_ag_path, vec![b'a'; 2 * 1024 * 1024 + 1]).unwrap();
+    fs::write(&over_ag_path, vec![b'a'; 2 * 1024 * 1024 + 1]).expect("write test fixture file");
     let over_ag = new_scanned_file(
         "over.txt".to_string(),
         over_ag_path,
@@ -167,7 +167,7 @@ fn read_file_text_rejects_oversized_agnostic_files_and_accepts_rust() {
     assert!(read_file_text(&over_ag).is_none());
 
     let two_mb_rust_path = dir.join("lib.rs");
-    fs::write(&two_mb_rust_path, vec![b' '; 2 * 1024 * 1024]).unwrap();
+    fs::write(&two_mb_rust_path, vec![b' '; 2 * 1024 * 1024]).expect("write test fixture file");
     let two_mb_rust = new_scanned_file(
         "lib.rs".to_string(),
         two_mb_rust_path,
@@ -183,15 +183,15 @@ fn read_file_text_rejects_oversized_agnostic_files_and_accepts_rust() {
 fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
     let dir = std::env::temp_dir().join(format!("unsloppy-walker-ignore-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::create_dir_all(dir.join("target")).unwrap();
-    fs::create_dir_all(dir.join("custom_skip")).unwrap();
-    fs::write(dir.join(".gitignore"), "*.gen.rs\n!keep.gen.rs\n").unwrap();
-    fs::write(dir.join("skip.gen.rs"), "pub fn skipped() {}\n").unwrap();
-    fs::write(dir.join("keep.gen.rs"), "pub fn kept() {}\n").unwrap();
-    fs::write(dir.join("target/build.rs"), "fn build() {}\n").unwrap();
-    fs::write(dir.join("custom_skip/gen.rs"), "fn g() {}\n").unwrap();
-    fs::write(dir.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
+    fs::create_dir_all(dir.join("target")).expect("create test directory");
+    fs::create_dir_all(dir.join("custom_skip")).expect("create test directory");
+    fs::write(dir.join(".gitignore"), "*.gen.rs\n!keep.gen.rs\n").expect("write test fixture file");
+    fs::write(dir.join("skip.gen.rs"), "pub fn skipped() {}\n").expect("write test fixture file");
+    fs::write(dir.join("keep.gen.rs"), "pub fn kept() {}\n").expect("write test fixture file");
+    fs::write(dir.join("target/build.rs"), "fn build() {}\n").expect("write test fixture file");
+    fs::write(dir.join("custom_skip/gen.rs"), "fn g() {}\n").expect("write test fixture file");
+    fs::write(dir.join("src/lib.rs"), "pub fn ok() {}\n").expect("write test fixture file");
     #[cfg(unix)]
     let _ = std::os::unix::fs::symlink(dir.join("src/lib.rs"), dir.join("link.rs"));
 
@@ -216,7 +216,7 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
             .args(["init", "-q"])
             .current_dir(&dir)
             .status()
-            .unwrap()
+            .expect("run subprocess command")
             .success()
     );
     for args in [
@@ -230,7 +230,7 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
                 .args(args)
                 .current_dir(&dir)
                 .status()
-                .unwrap()
+                .expect("run subprocess command")
                 .success()
         );
     }
@@ -249,7 +249,7 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
                 .args(args)
                 .current_dir(&dir)
                 .status()
-                .unwrap()
+                .expect("run subprocess command")
                 .success()
         );
     }
@@ -258,10 +258,14 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
     assert!(!dirty2);
     assert_eq!(git_changed_files(&dir), Some(BTreeSet::new()));
 
-    fs::write(dir.join("src/lib.rs"), "pub fn changed() {}\n").unwrap();
+    fs::write(dir.join("src/lib.rs"), "pub fn changed() {}\n").expect("write test fixture file");
     let (_, dirty3) = git_head_and_dirty(&dir);
     assert!(dirty3);
-    assert!(git_changed_files(&dir).unwrap().contains("src/lib.rs"));
+    assert!(
+        git_changed_files(&dir)
+            .expect("query git changed files")
+            .contains("src/lib.rs")
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

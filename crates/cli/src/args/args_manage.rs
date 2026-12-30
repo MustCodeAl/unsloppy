@@ -18,6 +18,17 @@ pub(crate) enum InstallMethodArg {
     Archive,
 }
 
+/// Shared preview and output-format flags flattened into self-management commands.
+#[derive(Debug, Args)]
+pub(crate) struct ManageOutputArgs {
+    /// Preview planned steps without modifying the machine.
+    #[usage(long)]
+    pub(crate) dry_run: bool,
+    /// Emit structured JSON report.
+    #[usage(long)]
+    pub(crate) json: bool,
+}
+
 /// Arguments for `unsloppy install`.
 #[derive(Debug, Args)]
 #[usage(
@@ -27,10 +38,6 @@ pub(crate) enum InstallMethodArg {
         "unsloppy install --all",
         help = "Install binary, agent/git hooks, and MCP registrations in one step"
     )
-)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "usage-rs derives one bool field per CLI switch flag"
 )]
 pub(crate) struct InstallArgs {
     /// Target repository directory for optional `--hooks` (default: `.`).
@@ -51,12 +58,9 @@ pub(crate) struct InstallArgs {
     /// Shorthand for `--hooks --mcp`.
     #[usage(long)]
     pub(crate) all: bool,
-    /// Preview planned steps without modifying the machine.
-    #[usage(long)]
-    pub(crate) dry_run: bool,
-    /// Emit structured JSON report.
-    #[usage(long)]
-    pub(crate) json: bool,
+    /// Shared preview and JSON output flags (`--dry-run`, `--json`).
+    #[usage(flatten)]
+    pub(crate) out: ManageOutputArgs,
 }
 
 /// Arguments for `unsloppy upgrade` (alias: `update`).
@@ -68,10 +72,6 @@ pub(crate) struct InstallArgs {
         "unsloppy upgrade --check",
         help = "Check if a newer unsloppy release is available"
     )
-)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "usage-rs derives one bool field per CLI switch flag"
 )]
 pub(crate) struct UpgradeArgs {
     /// Working directory for update checks (default: `.`).
@@ -89,12 +89,9 @@ pub(crate) struct UpgradeArgs {
     /// Reinstall even when already at the target version.
     #[usage(long)]
     pub(crate) force: bool,
-    /// Preview planned upgrade commands without running them.
-    #[usage(long)]
-    pub(crate) dry_run: bool,
-    /// Emit structured JSON report.
-    #[usage(long)]
-    pub(crate) json: bool,
+    /// Shared preview and JSON output flags (`--dry-run`, `--json`).
+    #[usage(flatten)]
+    pub(crate) out: ManageOutputArgs,
 }
 
 /// Arguments for `unsloppy uninstall`.
@@ -106,10 +103,6 @@ pub(crate) struct UpgradeArgs {
         "unsloppy uninstall --dry-run",
         help = "Preview what uninstall would remove"
     )
-)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "usage-rs derives one bool field per CLI switch flag"
 )]
 pub(crate) struct UninstallArgs {
     /// Working directory (default: `.`).
@@ -124,10 +117,7 @@ pub(crate) struct UninstallArgs {
     /// Remove binary and all user-scope MCP registrations.
     #[usage(long)]
     pub(crate) all: bool,
-    /// Preview planned removal without modifying disk.
-    #[usage(long)]
-    pub(crate) dry_run: bool,
-    /// Emit structured JSON report.
-    #[usage(long)]
-    pub(crate) json: bool,
+    /// Shared preview and JSON output flags (`--dry-run`, `--json`).
+    #[usage(flatten)]
+    pub(crate) out: ManageOutputArgs,
 }

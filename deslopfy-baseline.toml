@@ -97,7 +97,6 @@ swallowed-error = 1
 
 ["crates/lang-rust/src/timings.rs"]
 flattened-error = 2
-result-to-default = 1
 swallowed-error = 1
 
 ["crates/lang-rust/tests/able_to_fail.rs"]

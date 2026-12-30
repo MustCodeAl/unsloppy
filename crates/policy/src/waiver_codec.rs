@@ -189,8 +189,10 @@ pub(crate) fn serialize_waivers(waivers: &[Waiver]) -> String {
         schema_version: 1,
         waivers,
     })
-    .map(|s| format!("{s}\n"))
-    .unwrap_or_else(|_| "{\n  \"schema_version\": 1,\n  \"waivers\": []\n}\n".to_string())
+    .map_or_else(
+        |_| "{\n  \"schema_version\": 1,\n  \"waivers\": []\n}\n".to_string(),
+        |s| format!("{s}\n"),
+    )
 }
 
 fn waiver_error_finding(

@@ -32,19 +32,20 @@ fn detects_kani_proofs_ignoring_target_and_triggers_only_on_pre_pr() {
     let id = KANI_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("deslop-kani-gate-{}-{id}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::create_dir_all(dir.join("target")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
+    fs::create_dir_all(dir.join("target")).expect("create test directory");
     fs::write(
         dir.join("Cargo.toml"),
         "[package]\nname = \"kani-demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), "pub fn safe(x: u32) -> u32 { x }\n").unwrap();
+    .expect("write test fixture file");
+    fs::write(dir.join("src/lib.rs"), "pub fn safe(x: u32) -> u32 { x }\n")
+        .expect("write test fixture file");
     fs::write(
         dir.join("target/generated.rs"),
         "#[kani::proof]\nfn ignored_target() {}\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     assert!(!repo_has_kani_proofs(&dir));
 
@@ -63,7 +64,7 @@ fn detects_kani_proofs_ignoring_target_and_triggers_only_on_pre_pr() {
         dir.join("src/lib.rs"),
         "pub fn safe(x: u32) -> u32 { x }\n#[cfg(kani)]\n#[kani::proof]\nfn check_id() {}\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     assert!(repo_has_kani_proofs(&dir));
 
     let post_build_ctx = GateContext {

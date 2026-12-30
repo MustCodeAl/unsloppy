@@ -196,7 +196,7 @@ pub(super) fn parse_arch_yaml(raw: &str) -> ArchSpec {
             } else if top == "vendors" && key == "in" && !val.is_empty() {
                 append_globs(&mut spec.vendors, &sub, parse_inline_or_scalar(val));
             } else if top == "deps" {
-                let entry = spec.deps.entry(sub.to_string()).or_default();
+                let entry = spec.deps.entry(sub.clone()).or_default();
                 match key {
                     "mayDependOn" if !val.is_empty() => {
                         entry.may_depend_on.extend(parse_inline_list(val));

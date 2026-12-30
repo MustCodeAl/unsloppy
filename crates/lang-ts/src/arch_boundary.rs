@@ -247,8 +247,8 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("deslop-ts-arch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src/domain")).unwrap();
-        std::fs::create_dir_all(dir.join("src/ui")).unwrap();
+        std::fs::create_dir_all(dir.join("src/domain")).expect("create test directory");
+        std::fs::create_dir_all(dir.join("src/ui")).expect("create test directory");
 
         let bad_disk = new_scanned_file(
             bad.rel_path.clone(),
@@ -266,12 +266,12 @@ mod tests {
             &bad_disk.abs_path,
             "import { Button } from '../ui/button';\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         std::fs::write(
             &good_disk.abs_path,
             "import type { User } from '@/domain/user';\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         let hits = check_ts_arch_boundaries(&[bad_disk, good_disk], &layers);
         assert_eq!(hits.len(), 1);

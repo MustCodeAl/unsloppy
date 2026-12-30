@@ -417,8 +417,7 @@ impl<'ast> Visit<'ast> for FileTypeIndex {
             let trait_ident = trait_path
                 .segments
                 .last()
-                .map(|s| s.ident.to_string())
-                .unwrap_or_default();
+                .map_or_default(|s| s.ident.to_string());
             if let Some(ty_name) = self_name {
                 match trait_ident.as_str() {
                     "Ord" | "PartialOrd" => {

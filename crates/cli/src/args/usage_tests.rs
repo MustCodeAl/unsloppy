@@ -19,9 +19,9 @@ fn assert_or_update(rel_path: &str, generated: &str) {
     let path = repo_root().join(rel_path);
     if std::env::var_os("UNSLOPPY_UPDATE_COMPLETIONS").is_some() {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
+            std::fs::create_dir_all(parent).expect("create test directory");
         }
-        std::fs::write(&path, generated).unwrap();
+        std::fs::write(&path, generated).expect("write test fixture file");
         return;
     }
     let committed = std::fs::read_to_string(&path).unwrap_or_default();
@@ -93,8 +93,8 @@ fn usage_spec_exposes_subcommands_completions_conflicts_and_defaults() {
 
     // Unknown flag rejected
     let words = harness::argv(["check", "--definitely-unknown-flag"]);
-    let err =
-        harness::parse(UnsloppyCli::spec(), &words.words(), UnsloppyCli::parse_from).unwrap_err();
+    let err = harness::parse(UnsloppyCli::spec(), &words.words(), UnsloppyCli::parse_from)
+        .expect_err("invalid CLI invocation should fail parsing");
     assert!(err.contains("unknown") || err.contains("definitely-unknown-flag"));
 
     // Conflicting --quiet + --verbose rejected declaratively by usage-rs
@@ -113,13 +113,12 @@ fn usage_spec_exposes_subcommands_completions_conflicts_and_defaults() {
 
     // Bare --receipt uses default_missing without manual argv rewriting
     let bare = harness::argv(["gate", "--phase", "pre-commit", "--receipt"]);
-    let parsed = UnsloppyCli::parse_from(&bare.words()).unwrap();
-    let receipt = match parsed.command {
-        Some(super::CliCommand::Gate(g)) => g.receipt,
-        _ => {
-            assert!(matches!(parsed.command, Some(super::CliCommand::Gate(_))));
-            None
-        }
+    let parsed = UnsloppyCli::parse_from(&bare.words()).expect("parse CLI arguments");
+    let receipt = if let Some(super::CliCommand::Gate(g)) = parsed.command {
+        g.receipt
+    } else {
+        assert!(matches!(parsed.command, Some(super::CliCommand::Gate(_))));
+        None
     };
     assert_eq!(receipt.as_deref(), Some(".unsloppy/receipt.json"));
 
@@ -239,7 +238,7 @@ fn mcp_bridge_completions_render_schema_and_sdk_modules() -> Result<(), Box<dyn 
 
     let schema = completion_script(CompletionTarget::McpBridge(McpBridgeTarget::Schema))?;
     let parsed: serde_json::Value = serde_json::from_str(&schema)?;
-    if !parsed.as_array().is_some_and(|tools| !tools.is_empty()) {
+    if parsed.as_array().is_none_or(Vec::is_empty) {
         return Err("expected non-empty MCP tool array".into());
     }
     if !schema.contains("unsloppy_") {

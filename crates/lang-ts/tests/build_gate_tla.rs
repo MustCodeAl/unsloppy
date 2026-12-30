@@ -38,33 +38,33 @@ fn write_mock_tla(dir: &std::path::Path, script_body: &str) {
 fn discovers_all_tla_ts_suffixes_honors_exclude_dirs_and_ignores_vendor_and_bare_tla() {
     let dir = fresh_temp_dir("discover");
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::create_dir_all(dir.join("specs")).unwrap();
-    fs::create_dir_all(dir.join("fixtures")).unwrap();
-    fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
-    fs::create_dir_all(dir.join("dist")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
+    fs::create_dir_all(dir.join("specs")).expect("create test directory");
+    fs::create_dir_all(dir.join("fixtures")).expect("create test directory");
+    fs::create_dir_all(dir.join("node_modules/pkg")).expect("create test directory");
+    fs::create_dir_all(dir.join("dist")).expect("create test directory");
 
-    fs::write(dir.join("package.json"), "{\"name\":\"demo\"}\n").unwrap();
+    fs::write(dir.join("package.json"), "{\"name\":\"demo\"}\n").expect("write test fixture file");
     fs::write(
         dir.join("node_modules/pkg/ignored.tla.ts"),
         "export const inv = () => true;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("dist/ignored.tla.ts"),
         "export const inv = () => true;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("fixtures/excluded.tla.ts"),
         "export const inv = () => true;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("specs/Helper.tla"),
         "---- MODULE Helper ----\n====\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let cfg_excluded = RepoConfig {
         exclude_dirs: vec!["fixtures".to_string()],
@@ -83,27 +83,29 @@ fn discovers_all_tla_ts_suffixes_honors_exclude_dirs_and_ignores_vendor_and_bare
         ) == vec!["fixtures/excluded.tla.ts".to_string()]
     );
 
-    fs::write(dir.join("unsloppy.toml"), "exclude_dirs = [\"fixtures\"]\n").unwrap();
+    fs::write(dir.join("unsloppy.toml"), "exclude_dirs = [\"fixtures\"]\n")
+        .expect("write test fixture file");
     assert!(!repo_has_tla_specs(&dir));
 
     fs::write(
         dir.join("src/counter.tla.ts"),
         "let n = 0;\nexport const inc = () => { n += 1; };\nexport const ok = () => n < 3;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("src/alt.tla.mts"),
         "export const ok = () => true;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("src/legacy.tla.js"),
         "export const ok = () => true;\n",
     )
-    .unwrap();
-    fs::write(dir.join("specs/Lock.tla"), "---- MODULE Lock ----\n====\n").unwrap();
-    fs::write(dir.join("specs/Lock.cfg"), "SPECIFICATION Spec\n").unwrap();
-    fs::write(dir.join("src/state.ts"), "export const x = 1;\n").unwrap();
+    .expect("write test fixture file");
+    fs::write(dir.join("specs/Lock.tla"), "---- MODULE Lock ----\n====\n")
+        .expect("write test fixture file");
+    fs::write(dir.join("specs/Lock.cfg"), "SPECIFICATION Spec\n").expect("write test fixture file");
+    fs::write(dir.join("src/state.ts"), "export const x = 1;\n").expect("write test fixture file");
 
     let cfg_with_specs = RepoConfig {
         exclude_dirs: vec!["fixtures".to_string()],
@@ -127,9 +129,10 @@ fn discovers_all_tla_ts_suffixes_honors_exclude_dirs_and_ignores_vendor_and_bare
 fn triggers_only_on_pre_pr_and_fails_loudly_on_missing_or_traversal_specs() {
     let dir = fresh_temp_dir("phase");
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("package.json"), "{\"name\":\"demo\"}\n").unwrap();
-    fs::write(dir.join("src/app.ts"), "export const ok = true;\n").unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
+    fs::write(dir.join("package.json"), "{\"name\":\"demo\"}\n").expect("write test fixture file");
+    fs::write(dir.join("src/app.ts"), "export const ok = true;\n")
+        .expect("write test fixture file");
 
     let cfg = RepoConfig::default();
     let skips = d1_skips();
@@ -146,7 +149,7 @@ fn triggers_only_on_pre_pr_and_fails_loudly_on_missing_or_traversal_specs() {
         dir.join("src/counter.tla.ts"),
         "export const ok = () => true;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let post_build_ctx = GateContext {
         root: &dir,
@@ -185,7 +188,7 @@ fn triggers_only_on_pre_pr_and_fails_loudly_on_missing_or_traversal_specs() {
         config: &bad_cfg,
     };
     let bad_steps = TypeScriptPack.run_build_steps(&bad_ctx);
-    let miss = bad_steps.last().unwrap();
+    let miss = bad_steps.last().expect("expected non-empty collection");
     assert_eq!(miss.name, "ts_tla");
     assert_eq!(miss.layer, Layer::RuntimeD2);
     assert_eq!(miss.status, Status::Fail);
@@ -213,25 +216,26 @@ fn mock_tla_binary_passes_fails_loudly_and_handles_monorepo_doctor_and_provenanc
     let _ = fs::remove_dir_all(&dir);
     let web = dir.join("web");
     let api = dir.join("api");
-    fs::create_dir_all(web.join("src")).unwrap();
-    fs::create_dir_all(web.join("fixtures")).unwrap();
-    fs::create_dir_all(api.join("src")).unwrap();
-    fs::create_dir_all(dir.join("shared")).unwrap();
+    fs::create_dir_all(web.join("src")).expect("create test directory");
+    fs::create_dir_all(web.join("fixtures")).expect("create test directory");
+    fs::create_dir_all(api.join("src")).expect("create test directory");
+    fs::create_dir_all(dir.join("shared")).expect("create test directory");
 
-    fs::write(web.join("package.json"), "{\"name\":\"web\"}\n").unwrap();
-    fs::write(api.join("package.json"), "{\"name\":\"api\"}\n").unwrap();
-    fs::write(web.join("src/counter.ts"), "export let n = 0;\n").unwrap();
-    fs::write(web.join("fixtures/bad.tla.ts"), "export const x = 1;\n").unwrap();
+    fs::write(web.join("package.json"), "{\"name\":\"web\"}\n").expect("write test fixture file");
+    fs::write(api.join("package.json"), "{\"name\":\"api\"}\n").expect("write test fixture file");
+    fs::write(web.join("src/counter.ts"), "export let n = 0;\n").expect("write test fixture file");
+    fs::write(web.join("fixtures/bad.tla.ts"), "export const x = 1;\n")
+        .expect("write test fixture file");
     fs::write(
         dir.join("shared/protocol.tla.ts"),
         "export const ok = () => true;\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("unsloppy.toml"),
         "exclude_dirs = [\"web/fixtures\"]\nts_tla_specs = [\"web/src/counter.ts\", \"shared/protocol.tla.ts\"]\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     // Install mock `tla` ONLY inside `web/node_modules/.bin/tla` and support `-h` fallback only.
     write_mock_tla(
@@ -240,14 +244,17 @@ fn mock_tla_binary_passes_fails_loudly_and_handles_monorepo_doctor_and_provenanc
     );
 
     let doctor = TypeScriptPack.doctor_probes(&dir);
-    let tla_check = doctor.iter().find(|c| c.name == "tla").unwrap();
+    let tla_check = doctor
+        .iter()
+        .find(|c| c.name == "tla")
+        .expect("expected matching item");
     assert_eq!(tla_check.level, ProbeLevel::Healthy);
     assert_eq!(tla_check.observation, "tla-ts CLI");
 
     let (tools, _locks) = TypeScriptPack.collect_provenance(&dir);
     assert_eq!(tools.get("tla").map(String::as_str), Some("tla-ts CLI"));
 
-    let cfg = unsloppy_schema::config::load_repo_config(&dir).unwrap();
+    let cfg = unsloppy_schema::config::load_repo_config(&dir).expect("load repo config");
     let skips = d1_skips();
     let ctx = GateContext {
         root: &dir,
@@ -307,21 +314,26 @@ fn covers_single_vs_multi_target_fallback_whitespace_specs_and_exclude_sub_rules
     let _ = fs::remove_dir_all(&dir);
     let web = dir.join("web");
     let api = dir.join("api");
-    fs::create_dir_all(web.join("src")).unwrap();
-    fs::create_dir_all(web.join("fixtures")).unwrap();
-    fs::create_dir_all(web.join("vendor_specs")).unwrap();
-    fs::create_dir_all(api.join("src")).unwrap();
-    fs::write(web.join("package.json"), "{\"name\":\"web\"}\n").unwrap();
-    fs::write(web.join("src/counter.ts"), "export let n = 0;\n").unwrap();
-    fs::write(web.join("fixtures/a.tla.ts"), "export const a = 1;\n").unwrap();
-    fs::write(web.join("vendor_specs/b.tla.ts"), "export const b = 1;\n").unwrap();
-    fs::write(dir.join("unsloppy.toml"), "ts_tla_specs = [\"   \"]\n").unwrap();
+    fs::create_dir_all(web.join("src")).expect("create test directory");
+    fs::create_dir_all(web.join("fixtures")).expect("create test directory");
+    fs::create_dir_all(web.join("vendor_specs")).expect("create test directory");
+    fs::create_dir_all(api.join("src")).expect("create test directory");
+    fs::write(web.join("package.json"), "{\"name\":\"web\"}\n").expect("write test fixture file");
+    fs::write(web.join("src/counter.ts"), "export let n = 0;\n").expect("write test fixture file");
+    fs::write(web.join("fixtures/a.tla.ts"), "export const a = 1;\n")
+        .expect("write test fixture file");
+    fs::write(web.join("vendor_specs/b.tla.ts"), "export const b = 1;\n")
+        .expect("write test fixture file");
+    fs::write(dir.join("unsloppy.toml"), "ts_tla_specs = [\"   \"]\n")
+        .expect("write test fixture file");
     let _ = fs::remove_file(web.join("fixtures/a.tla.ts"));
     let _ = fs::remove_file(web.join("vendor_specs/b.tla.ts"));
     assert!(!repo_has_tla_specs(&dir));
 
-    fs::write(web.join("fixtures/a.tla.ts"), "export const a = 1;\n").unwrap();
-    fs::write(web.join("vendor_specs/b.tla.ts"), "export const b = 1;\n").unwrap();
+    fs::write(web.join("fixtures/a.tla.ts"), "export const a = 1;\n")
+        .expect("write test fixture file");
+    fs::write(web.join("vendor_specs/b.tla.ts"), "export const b = 1;\n")
+        .expect("write test fixture file");
 
     let cfg = RepoConfig {
         exclude_dirs: vec![
@@ -347,7 +359,7 @@ fn covers_single_vs_multi_target_fallback_whitespace_specs_and_exclude_sub_rules
     assert!(single_part.missing_or_invalid.is_empty());
     assert!(single_part.unowned_root_specs.is_empty());
 
-    fs::write(api.join("package.json"), "{\"name\":\"api\"}\n").unwrap();
+    fs::write(api.join("package.json"), "{\"name\":\"api\"}\n").expect("write test fixture file");
     let multi_part = partition_configured_tla_specs(
         &dir,
         &[("web".to_string(), web), ("api".to_string(), api)],
@@ -361,8 +373,9 @@ fn covers_single_vs_multi_target_fallback_whitespace_specs_and_exclude_sub_rules
     // Repo with no package.json still detects standalone auto-discovered specs.
     let solo = fresh_temp_dir("solo");
     let _ = fs::remove_dir_all(&solo);
-    fs::create_dir_all(solo.join("specs")).unwrap();
-    fs::write(solo.join("specs/m.tla.ts"), "export const ok = true;\n").unwrap();
+    fs::create_dir_all(solo.join("specs")).expect("create test directory");
+    fs::write(solo.join("specs/m.tla.ts"), "export const ok = true;\n")
+        .expect("write test fixture file");
     assert!(repo_has_tla_specs(&solo));
     let _ = fs::remove_dir_all(&solo);
 
@@ -378,12 +391,14 @@ fn resolves_local_subpackage_bin_before_hoisted_root_bin() {
     let _ = fs::remove_dir_all(&dir);
     let web = dir.join("web");
     let api = dir.join("api");
-    fs::create_dir_all(web.join("src")).unwrap();
-    fs::create_dir_all(api.join("src")).unwrap();
-    fs::write(web.join("package.json"), "{\"name\":\"web\"}\n").unwrap();
-    fs::write(api.join("package.json"), "{\"name\":\"api\"}\n").unwrap();
-    fs::write(web.join("src/a.tla.ts"), "export const ok = true;\n").unwrap();
-    fs::write(api.join("src/b.tla.ts"), "export const ok = true;\n").unwrap();
+    fs::create_dir_all(web.join("src")).expect("create test directory");
+    fs::create_dir_all(api.join("src")).expect("create test directory");
+    fs::write(web.join("package.json"), "{\"name\":\"web\"}\n").expect("write test fixture file");
+    fs::write(api.join("package.json"), "{\"name\":\"api\"}\n").expect("write test fixture file");
+    fs::write(web.join("src/a.tla.ts"), "export const ok = true;\n")
+        .expect("write test fixture file");
+    fs::write(api.join("src/b.tla.ts"), "export const ok = true;\n")
+        .expect("write test fixture file");
 
     write_mock_tla(
         &dir,
@@ -405,8 +420,14 @@ fn resolves_local_subpackage_bin_before_hoisted_root_bin() {
     };
     let steps = TypeScriptPack.run_build_steps(&ctx);
     assert_eq!(steps.len(), 2);
-    let api_step = steps.iter().find(|s| s.name == "ts_tla(api)").unwrap();
-    let web_step = steps.iter().find(|s| s.name == "ts_tla(web)").unwrap();
+    let api_step = steps
+        .iter()
+        .find(|s| s.name == "ts_tla(api)")
+        .expect("expected matching item");
+    let web_step = steps
+        .iter()
+        .find(|s| s.name == "ts_tla(web)")
+        .expect("expected matching item");
     assert_eq!(api_step.status, Status::Pass);
     assert_eq!(web_step.status, Status::Fail);
     assert!(web_step.details.iter().any(|l| l.contains("from-web:")));

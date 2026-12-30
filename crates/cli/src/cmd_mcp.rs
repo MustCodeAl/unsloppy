@@ -26,10 +26,10 @@ pub(crate) enum McpOp {
 }
 
 pub(crate) fn handle_mcp_action(
-    action: McpAction,
+    action: &McpAction,
     packs: &'static [&'static dyn LanguagePack],
 ) -> i32 {
-    match action {
+    match *action {
         McpAction::Serve => match unsloppy_mcp::run_stdio_server(packs, all_help_pages()) {
             Ok(()) => 0,
             Err(err) => {

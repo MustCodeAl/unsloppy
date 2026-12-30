@@ -324,9 +324,8 @@ fn stmt_contains_await(stmt: &Stmt) -> bool {
 }
 
 fn stmt_dropped_ident(stmt: &Stmt) -> Option<String> {
-    let expr = match stmt {
-        Stmt::Expr(e, _) => e,
-        _ => return None,
+    let Stmt::Expr(expr, _) = stmt else {
+        return None;
     };
     let Expr::Call(call) = unwrap_expr_parens(expr) else {
         return None;
@@ -334,11 +333,11 @@ fn stmt_dropped_ident(stmt: &Stmt) -> Option<String> {
     let Expr::Path(func_path) = unwrap_expr_parens(&call.func) else {
         return None;
     };
-    if !func_path
+    if func_path
         .path
         .segments
         .last()
-        .is_some_and(|s| s.ident == "drop")
+        .is_none_or(|s| s.ident != "drop")
         || call.args.len() != 1
     {
         return None;

@@ -26,9 +26,9 @@ pub type WorkspaceGraph = BTreeMap<String, CrateNode>;
 pub struct CrateMetrics {
     /// Crate package name.
     pub name: String,
-    /// Afferent coupling ($C_a$): number of workspace crates depending on this crate.
+    /// Afferent coupling (`Ca`): number of workspace crates depending on this crate.
     pub fan_in: usize,
-    /// Efferent coupling ($C_e$): number of workspace crates this crate depends on.
+    /// Efferent coupling (`Ce`): number of workspace crates this crate depends on.
     pub fan_out: usize,
     /// Instability metric in thousandths (`Ce * 1000 / (Ca + Ce)`, or `0` when isolated).
     pub instability_milli: u32,
@@ -67,7 +67,7 @@ impl DsmReport {
         out.push('\n');
 
         for (i, name) in self.order.iter().enumerate() {
-            let _ = write!(out, "{i:>2} {name:<width$} ", width = name_width);
+            let _ = write!(out, "{i:>2} {name:<name_width$} ");
             for (j, &has_edge) in self.matrix[i].iter().enumerate() {
                 if i == j {
                     out.push_str("  .");
@@ -388,7 +388,7 @@ pub fn build_dsm(
             {
                 matrix[i][j] = true;
                 if j >= i {
-                    upper_violations.push((name.to_string(), dep.to_string()));
+                    upper_violations.push((name.clone(), dep.clone()));
                 }
                 if i != j {
                     fan_out[i] += 1;
@@ -411,7 +411,7 @@ pub fn build_dsm(
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(0);
             CrateMetrics {
-                name: name.to_string(),
+                name: name.clone(),
                 fan_in: ca,
                 fan_out: ce,
                 instability_milli,
@@ -437,12 +437,12 @@ fn compute_order(
         let mut seen = BTreeSet::new();
         for item in crate_order {
             if graph.contains_key(item) && seen.insert(item.as_str()) {
-                order.push(item.to_string());
+                order.push(item.clone());
             }
         }
         for name in graph.keys() {
             if seen.insert(name.as_str()) {
-                order.push(name.to_string());
+                order.push(name.clone());
             }
         }
         return order;
@@ -505,7 +505,7 @@ fn compute_order(
         .filter(|k| !placed.contains(k.as_str()))
         .map(|k| (layer_rank(k), k.as_str()))
         .collect();
-    remaining.sort();
+    remaining.sort_unstable();
     for (_, name) in remaining {
         order.push(name.to_string());
     }

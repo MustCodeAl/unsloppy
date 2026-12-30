@@ -58,42 +58,34 @@ fn check_layer_ordering(
                 continue;
             };
             if dep_rank > src_rank {
-                findings.push(Finding {
-                    rule_id: "CORE_BOUNDARY_DAG".to_string(),
-                    lang: Lang::Agnostic,
-                    layer: Layer::StaticD0,
-                    severity: Severity::Error,
-                    file: meta.rel_manifest.clone(),
-                    line: *line,
-                    what: format!(
+                findings.push(dag_finding(
+                    &meta.rel_manifest,
+                    *line,
+                    format!(
                         "Lower-layer crate '{crate_name}' depends on higher-layer crate '{dep_name}' (layer order: {}).",
                         layer_order.join(" -> ")
                     ),
-                    why: "Upward dependencies invert the architecture, pull heavy dependencies into core modules, and cause rebuild cascades or dependency cycles.".to_string(),
-                    fix: format!(
+                    "Upward dependencies invert the architecture, pull heavy dependencies into core modules, and cause rebuild cascades or dependency cycles.",
+                    format!(
                         "Remove '{dep_name}' from '{}' and move shared types or traits down into a 'core-*' crate.",
                         meta.rel_manifest
                     ),
-                    snippet: dep_name.clone(),
-                });
+                    dep_name,
+                ));
             } else if src_layer == "pack" && dep_layer == "pack" && dep_name != crate_name {
-                findings.push(Finding {
-                    rule_id: "CORE_BOUNDARY_DAG".to_string(),
-                    lang: Lang::Agnostic,
-                    layer: Layer::StaticD0,
-                    severity: Severity::Error,
-                    file: meta.rel_manifest.clone(),
-                    line: *line,
-                    what: format!(
+                findings.push(dag_finding(
+                    &meta.rel_manifest,
+                    *line,
+                    format!(
                         "Language pack '{crate_name}' depends directly on sibling pack '{dep_name}'."
                     ),
-                    why: "Language packs must stay isolated from each other so Rust, Go, and TypeScript support remain modular and independently testable.".to_string(),
-                    fix: format!(
+                    "Language packs must stay isolated from each other so Rust, Go, and TypeScript support remain modular and independently testable.",
+                    format!(
                         "Remove sibling pack dependency '{dep_name}' from '{}' and share cross-pack contracts via `core-*` instead.",
                         meta.rel_manifest
                     ),
-                    snippet: dep_name.clone(),
-                });
+                    dep_name,
+                ));
             }
         }
     }
@@ -112,23 +104,18 @@ fn check_crate_ordering(
 
     for (crate_name, meta) in crates {
         let Some(&src_pos) = rank.get(crate_name.as_str()) else {
-            findings.push(Finding {
-                rule_id: "CORE_BOUNDARY_DAG".to_string(),
-                lang: Lang::Agnostic,
-                layer: Layer::StaticD0,
-                severity: Severity::Error,
-                file: meta.rel_manifest.to_string(),
-                line: 1,
-                what: format!(
+            findings.push(dag_finding(
+                &meta.rel_manifest,
+                1,
+                format!(
                     "Workspace crate '{crate_name}' is missing from `crate_order` in unsloppy.toml."
                 ),
-                why: "Explicit `crate_order` prevents unreviewed intra-layer coupling and accidental upward edges."
-                    .to_string(),
-                fix: format!(
+                "Explicit `crate_order` prevents unreviewed intra-layer coupling and accidental upward edges.",
+                format!(
                     "Add \"{crate_name}\" to `crate_order` in unsloppy.toml at its intended lower-triangular position."
                 ),
-                snippet: crate_name.to_string(),
-            });
+                crate_name,
+            ));
             continue;
         };
 
@@ -140,23 +127,19 @@ fn check_crate_ordering(
                 continue;
             };
             if dep_pos >= src_pos {
-                findings.push(Finding {
-                    rule_id: "CORE_BOUNDARY_DAG".to_string(),
-                    lang: Lang::Agnostic,
-                    layer: Layer::StaticD0,
-                    severity: Severity::Error,
-                    file: meta.rel_manifest.to_string(),
-                    line: *line,
-                    what: format!(
+                findings.push(dag_finding(
+                    &meta.rel_manifest,
+                    *line,
+                    format!(
                         "Dependency '{crate_name}' -> '{dep_name}' creates an upper-triangular DSM entry relative to `crate_order`."
                     ),
-                    why: "Dependencies must stay strictly below the DSM diagonal so foundational crates never pull in sibling or higher-level peers.".to_string(),
-                    fix: format!(
+                    "Dependencies must stay strictly below the DSM diagonal so foundational crates never pull in sibling or higher-level peers.",
+                    format!(
                         "Remove '{dep_name}' from '{}' or invert the dependency into an earlier crate in `crate_order`.",
                         meta.rel_manifest
                     ),
-                    snippet: dep_name.to_string(),
-                });
+                    dep_name,
+                ));
             }
         }
     }
@@ -204,19 +187,21 @@ fn dfs_cycle<'a>(
                     if let Some(pos) = path.iter().position(|&n| n == dep_str) {
                         let cycle_nodes = &path[pos..];
                         let cycle_label = format!("{} -> {dep_str}", cycle_nodes.join(" -> "));
-                        if reported.insert(cycle_label.clone()) {
-                            findings.push(Finding {
-                                rule_id: "CORE_BOUNDARY_DAG".to_string(),
-                                lang: Lang::Agnostic,
-                                layer: Layer::StaticD0,
-                                severity: Severity::Error,
-                                file: meta.rel_manifest.clone(),
-                                line: *line,
-                                what: format!("Workspace crate dependency cycle detected: {cycle_label}."),
-                                why: "Circular crate dependencies fail Cargo compilation and destroy modular layering.".to_string(),
-                                fix: format!("Break the cycle by extracting shared abstractions between '{node}' and '{dep_str}' into a lower-layer crate."),
-                                snippet: dep_str.to_string(),
-                            });
+                        if !reported.contains(&cycle_label) {
+                            let what = format!(
+                                "Workspace crate dependency cycle detected: {cycle_label}."
+                            );
+                            reported.insert(cycle_label);
+                            findings.push(dag_finding(
+                                &meta.rel_manifest,
+                                *line,
+                                what,
+                                "Circular crate dependencies fail Cargo compilation and destroy modular layering.",
+                                format!(
+                                    "Break the cycle by extracting shared abstractions between '{node}' and '{dep_str}' into a lower-layer crate."
+                                ),
+                                dep_str,
+                            ));
                         }
                     }
                 }
@@ -229,6 +214,28 @@ fn dfs_cycle<'a>(
     state.insert(node, 2);
 }
 
+fn dag_finding(
+    file: &str,
+    line: usize,
+    what: String,
+    why: &str,
+    fix: String,
+    snippet: &str,
+) -> Finding {
+    Finding {
+        rule_id: "CORE_BOUNDARY_DAG".to_string(),
+        lang: Lang::Agnostic,
+        layer: Layer::StaticD0,
+        severity: Severity::Error,
+        file: file.to_string(),
+        line,
+        what,
+        why: why.to_string(),
+        fix,
+        snippet: snippet.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,25 +245,25 @@ mod tests {
     fn dag_detects_upward_and_sibling_pack_dependencies() {
         let dir = std::env::temp_dir().join(format!("unsloppy-dag-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("crates/core-a")).unwrap();
-        fs::create_dir_all(dir.join("crates/lang-rust")).unwrap();
-        fs::create_dir_all(dir.join("crates/lang-go")).unwrap();
+        fs::create_dir_all(dir.join("crates/core-a")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/lang-rust")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/lang-go")).expect("create test directory");
 
         fs::write(
             dir.join("crates/core-a/Cargo.toml"),
             "[package]\nname = \"core-a\"\n[dependencies]\npack-rust.workspace = true\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/lang-rust/Cargo.toml"),
             "[package]\nname = \"pack-rust\"\n[dependencies]\npack-go.workspace = true\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/lang-go/Cargo.toml"),
             "[package]\nname = \"pack-go\"\n[dependencies]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         let order = vec!["core".into(), "pack".into(), "cli".into()];
         let findings = check_workspace_dag(&dir, &order, &[]);
@@ -275,25 +282,25 @@ mod tests {
     fn crate_order_catches_missing_crate_and_upper_triangular_dsm_entry() {
         let dir = std::env::temp_dir().join(format!("unsloppy-dsm-order-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("crates/core-a")).unwrap();
-        fs::create_dir_all(dir.join("crates/core-b")).unwrap();
-        fs::create_dir_all(dir.join("crates/core-c")).unwrap();
+        fs::create_dir_all(dir.join("crates/core-a")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/core-b")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/core-c")).expect("create test directory");
 
         fs::write(
             dir.join("crates/core-a/Cargo.toml"),
             "[package]\nname = \"core-a\"\n[dependencies]\ncore-b.workspace = true\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/core-b/Cargo.toml"),
             "[package]\nname = \"core-b\"\n[dependencies]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/core-c/Cargo.toml"),
             "[package]\nname = \"core-c\"\n[dependencies]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         let crate_order = vec!["core-a".into(), "core-b".into()];
         let findings = check_workspace_dag(&dir, &[], &crate_order);
@@ -322,29 +329,29 @@ mod tests {
     fn dag_catches_renamed_and_target_specific_upward_dependencies() {
         let dir = std::env::temp_dir().join(format!("unsloppy-dag-alias-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("crates/schema")).unwrap();
-        fs::create_dir_all(dir.join("crates/lang-rust")).unwrap();
-        fs::create_dir_all(dir.join("crates/cli")).unwrap();
+        fs::create_dir_all(dir.join("crates/schema")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/lang-rust")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/cli")).expect("create test directory");
         fs::write(
             dir.join("Cargo.toml"),
             "[workspace]\nmembers = [\"crates/*\"]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/schema/Cargo.toml"),
             "[package]\nname = \"core-contract\"\n[dependencies]\nalias = { package = \"cli-app\", path = \"../cli-app\" }\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/lang-rust/Cargo.toml"),
             "[package]\nname = \"pack-rust\"\n[target.'cfg(unix)'.dependencies]\ncli-app = { path = \"../cli-app\" }\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/cli/Cargo.toml"),
             "[package]\nname = \"cli-app\"\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         let order = vec!["core-contract".into(), "pack-rust".into(), "cli-app".into()];
         let findings =
@@ -369,25 +376,25 @@ mod tests {
     fn dag_allows_downward_pack_and_cli_edges_and_detects_cycles() {
         let dir = std::env::temp_dir().join(format!("unsloppy-dag-cycles-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("crates/core-a")).unwrap();
-        fs::create_dir_all(dir.join("crates/pack-a")).unwrap();
-        fs::create_dir_all(dir.join("crates/cli-a")).unwrap();
+        fs::create_dir_all(dir.join("crates/core-a")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/pack-a")).expect("create test directory");
+        fs::create_dir_all(dir.join("crates/cli-a")).expect("create test directory");
 
         fs::write(
             dir.join("crates/core-a/Cargo.toml"),
             "[package]\nname = \"core-a\"\n[dependencies]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/pack-a/Cargo.toml"),
             "[package]\nname = \"pack-a\"\n[dependencies]\ncore-a.workspace = true\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("crates/cli-a/Cargo.toml"),
             "[package]\nname = \"cli-a\"\n[dependencies]\npack-a.workspace = true\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         let layers = vec!["core".into(), "pack".into(), "cli".into()];
         let clean = check_workspace_dag(&dir, &layers, &[]);
@@ -397,7 +404,7 @@ mod tests {
             dir.join("crates/core-a/Cargo.toml"),
             "[package]\nname = \"core-a\"\n[dependencies]\ncli-a.workspace = true\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         let cyclic = check_workspace_dag(&dir, &[], &[]);
         let _ = fs::remove_dir_all(&dir);
 

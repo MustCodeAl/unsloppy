@@ -127,16 +127,15 @@ pub(crate) fn scan_inline_style(
     let empty_vars = BTreeMap::new();
     let mut state = CssScanState::default();
     let mut parser = Parser::new(style_attr);
-    parse_declaration_block(
-        &mut parser,
-        line.saturating_sub(1),
-        RootVarCapture::Ignore,
-        &empty_vars,
-        &mut state,
-        Some(file),
+    let mut ctx = CssWalkCtx {
+        line_offset: line.saturating_sub(1),
+        root_vars: &empty_vars,
+        state: &mut state,
+        file: Some(file),
         disabled,
         findings,
-    );
+    };
+    parse_declaration_block(&mut parser, RootVarCapture::Ignore, &mut ctx);
 }
 
 fn collect_stylesheet_pass(
@@ -150,32 +149,27 @@ fn collect_stylesheet_pass(
 ) {
     let mut parser = Parser::new(css);
     let root_vars_snapshot = state.root_vars.clone();
-    walk_css_rules(
-        &mut parser,
+    let mut ctx = CssWalkCtx {
         line_offset,
-        pass_mode,
-        &root_vars_snapshot,
+        root_vars: &root_vars_snapshot,
         state,
         file,
         disabled,
         findings,
-    );
+    };
+    walk_css_rules(&mut parser, pass_mode, &mut ctx);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Recursive CSS rule walker threads parser, offset, metadata snapshot, and findings"
-)]
-fn walk_css_rules(
-    parser: &mut Parser<'_>,
+struct CssWalkCtx<'a> {
     line_offset: usize,
-    pass_mode: CssPassMode,
-    root_vars: &BTreeMap<String, Color>,
-    state: &mut CssScanState,
-    file: Option<&ScannedFile>,
-    disabled: &BTreeSet<&str>,
-    findings: &mut Vec<Finding>,
-) {
+    root_vars: &'a BTreeMap<String, Color>,
+    state: &'a mut CssScanState,
+    file: Option<&'a ScannedFile>,
+    disabled: &'a BTreeSet<&'a str>,
+    findings: &'a mut Vec<Finding>,
+}
+
+fn walk_css_rules(parser: &mut Parser<'_>, pass_mode: CssPassMode, ctx: &mut CssWalkCtx<'_>) {
     let mut prelude_start = parser.position();
     let mut pending_at_rule: Option<String> = None;
 
@@ -185,8 +179,8 @@ fn walk_css_rules(
                 prelude_start = parser.position();
                 let lower = kw.to_ascii_lowercase();
                 if pass_mode == CssPassMode::EmitFindings && lower == "keyframes" {
-                    let line = source_line(parser, line_offset);
-                    state.animation_hits.push((line, format!("@{lower}")));
+                    let line = source_line(parser, ctx.line_offset);
+                    ctx.state.animation_hits.push((line, format!("@{lower}")));
                 }
                 pending_at_rule = Some(lower);
             }
@@ -202,12 +196,12 @@ fn walk_css_rules(
 
                 if pass_mode == CssPassMode::CollectMeta {
                     if prelude_lower.contains(":focus-visible") {
-                        state.has_focus_visible = true;
+                        ctx.state.has_focus_visible = true;
                     }
                     if pending_at_rule.as_deref() == Some("media")
                         && prelude_lower.contains("prefers-reduced-motion")
                     {
-                        state.has_reduced_motion = true;
+                        ctx.state.has_reduced_motion = true;
                     }
                 }
 
@@ -224,31 +218,22 @@ fn walk_css_rules(
 
                 let _ = parser.parse_nested_block(|nested| {
                     if is_nested_container {
-                        walk_css_rules(
-                            nested,
-                            line_offset,
-                            pass_mode,
-                            root_vars,
-                            state,
-                            file,
-                            disabled,
-                            findings,
-                        );
+                        walk_css_rules(nested, pass_mode, ctx);
                     } else if !is_keyframes {
-                        parse_declaration_block(
-                            nested,
-                            line_offset,
-                            capture,
-                            root_vars,
-                            state,
-                            if pass_mode == CssPassMode::CollectMeta {
-                                None
-                            } else {
-                                file
-                            },
-                            disabled,
-                            findings,
-                        );
+                        let decl_file = if pass_mode == CssPassMode::CollectMeta {
+                            None
+                        } else {
+                            ctx.file
+                        };
+                        let mut decl_ctx = CssWalkCtx {
+                            line_offset: ctx.line_offset,
+                            root_vars: ctx.root_vars,
+                            state: ctx.state,
+                            file: decl_file,
+                            disabled: ctx.disabled,
+                            findings: ctx.findings,
+                        };
+                        parse_declaration_block(nested, capture, &mut decl_ctx);
                     }
                     Ok::<(), cssparser::ParseError<()>>(())
                 });
@@ -261,19 +246,10 @@ fn walk_css_rules(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Declaration block parser evaluates paired properties inside a single CSS block"
-)]
 fn parse_declaration_block(
     parser: &mut Parser<'_>,
-    line_offset: usize,
     capture_root_vars: RootVarCapture,
-    root_vars: &BTreeMap<String, Color>,
-    state: &mut CssScanState,
-    file: Option<&ScannedFile>,
-    disabled: &BTreeSet<&str>,
-    findings: &mut Vec<Finding>,
+    ctx: &mut CssWalkCtx<'_>,
 ) {
     let mut fg_color: Option<(Color, usize, String)> = None;
     let mut bg_color: Option<(Color, usize, String)> = None;
@@ -281,7 +257,7 @@ fn parse_declaration_block(
     let mut has_dvh = false;
 
     while !parser.is_exhausted() {
-        let decl_line = source_line(parser, line_offset);
+        let decl_line = source_line(parser, ctx.line_offset);
         let prop_name = match parser.next() {
             Ok(Token::Ident(ident)) => ident.to_string(),
             Ok(Token::Semicolon) => continue,
@@ -320,28 +296,28 @@ fn parse_declaration_block(
         let val_lower = clean_val.to_ascii_lowercase();
 
         if capture_root_vars == RootVarCapture::Capture && prop_name.starts_with("--") {
-            if let Some(color) = resolve_css_color(clean_val, root_vars) {
-                state.root_vars.insert(prop_name, color);
+            if let Some(color) = resolve_css_color(clean_val, ctx.root_vars) {
+                ctx.state.root_vars.insert(prop_name, color);
             }
             continue;
         }
 
-        let Some(scanned_file) = file else {
+        let Some(scanned_file) = ctx.file else {
             continue;
         };
 
         if prop_lower == "color" {
-            if let Some(c) = resolve_css_color(clean_val, root_vars) {
+            if let Some(c) = resolve_css_color(clean_val, ctx.root_vars) {
                 fg_color = Some((c, decl_line, clean_val.to_string()));
             }
         } else if prop_lower == "background-color" || prop_lower == "background" {
-            if let Some(c) = extract_solid_bg_color(clean_val, root_vars) {
+            if let Some(c) = extract_solid_bg_color(clean_val, ctx.root_vars) {
                 bg_color = Some((c, decl_line, clean_val.to_string()));
             }
-            if !disabled.contains("UI_DEFAULT_AI_GRADIENT")
-                && is_default_ai_gradient(clean_val, root_vars)
+            if !ctx.disabled.contains("UI_DEFAULT_AI_GRADIENT")
+                && is_default_ai_gradient(clean_val, ctx.root_vars)
             {
-                findings.push(ui_finding(
+                ctx.findings.push(ui_finding(
                     "UI_DEFAULT_AI_GRADIENT",
                     scanned_file,
                     decl_line,
@@ -353,10 +329,10 @@ fn parse_declaration_block(
                 ));
             }
         } else if prop_lower == "background-image" {
-            if !disabled.contains("UI_DEFAULT_AI_GRADIENT")
-                && is_default_ai_gradient(clean_val, root_vars)
+            if !ctx.disabled.contains("UI_DEFAULT_AI_GRADIENT")
+                && is_default_ai_gradient(clean_val, ctx.root_vars)
             {
-                findings.push(ui_finding(
+                ctx.findings.push(ui_finding(
                     "UI_DEFAULT_AI_GRADIENT",
                     scanned_file,
                     decl_line,
@@ -370,13 +346,13 @@ fn parse_declaration_block(
         } else if prop_lower == "outline"
             && (val_lower == "none" || val_lower == "0" || val_lower == "0px")
         {
-            state
+            ctx.state
                 .outline_none_hits
                 .push((decl_line, format!("{prop_name}: {clean_val}")));
         } else if matches!(prop_lower.as_str(), "animation" | "animation-name")
             && val_lower != "none"
         {
-            state
+            ctx.state
                 .animation_hits
                 .push((decl_line, format!("{prop_name}: {clean_val}")));
         } else if matches!(
@@ -384,7 +360,7 @@ fn parse_declaration_block(
             "backdrop-filter" | "-webkit-backdrop-filter"
         ) && val_lower.contains("blur(")
         {
-            state
+            ctx.state
                 .backdrop_blur_hits
                 .push((decl_line, format!("{prop_name}: {clean_val}")));
         } else if matches!(prop_lower.as_str(), "height" | "min-height") {
@@ -393,11 +369,11 @@ fn parse_declaration_block(
             } else if val_lower == "100vh" {
                 vh_hits.push((decl_line, format!("{prop_name}: {clean_val}")));
             }
-        } else if !disabled.contains("UI_TRANSITION_ALL")
+        } else if !ctx.disabled.contains("UI_TRANSITION_ALL")
             && ((prop_lower == "transition-property" && has_all_transition_token(&val_lower))
                 || (prop_lower == "transition" && has_all_transition_token(&val_lower)))
         {
-            findings.push(ui_finding(
+            ctx.findings.push(ui_finding(
                 "UI_TRANSITION_ALL",
                 scanned_file,
                 decl_line,
@@ -409,18 +385,18 @@ fn parse_declaration_block(
         }
     }
 
-    let Some(scanned_file) = file else {
+    let Some(scanned_file) = ctx.file else {
         return;
     };
 
-    if !disabled.contains("UI_WCAG_LOW_CONTRAST")
+    if !ctx.disabled.contains("UI_WCAG_LOW_CONTRAST")
         && let (Some((fg, fg_line, fg_raw)), Some((bg, _, bg_raw))) = (fg_color, bg_color)
         && fg.a >= 0.9
         && bg.a >= 0.9
     {
         let ratio = wcag_contrast_ratio(&fg, &bg);
         if ratio < WCAG_AA_NORMAL_TEXT {
-            findings.push(ui_finding(
+            ctx.findings.push(ui_finding(
                 "UI_WCAG_LOW_CONTRAST",
                 scanned_file,
                 fg_line,
@@ -434,9 +410,9 @@ fn parse_declaration_block(
         }
     }
 
-    if !disabled.contains("UI_FULL_VIEWPORT_100VH") && !has_dvh {
+    if !ctx.disabled.contains("UI_FULL_VIEWPORT_100VH") && !has_dvh {
         for (line, snippet) in vh_hits {
-            findings.push(ui_finding(
+            ctx.findings.push(ui_finding(
                 "UI_FULL_VIEWPORT_100VH",
                 scanned_file,
                 line,

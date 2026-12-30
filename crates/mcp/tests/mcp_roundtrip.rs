@@ -108,7 +108,7 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}"#,
     )
     .await
-    .unwrap();
+    .expect("exchange JSON-RPC message with MCP server");
     assert_eq!(init["result"]["serverInfo"]["name"], "unsloppy");
     assert!(init["result"]["protocolVersion"].is_string());
 
@@ -116,8 +116,8 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     client_write
         .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
         .await
-        .unwrap();
-    client_write.flush().await.unwrap();
+        .expect("write bytes to stream");
+    client_write.flush().await.expect("flush output stream");
 
     // 2. tools/list
     let tools_resp = send_and_recv(
@@ -126,8 +126,10 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
     )
     .await
-    .unwrap();
-    let tools = tools_resp["result"]["tools"].as_array().unwrap();
+    .expect("exchange JSON-RPC message with MCP server");
+    let tools = tools_resp["result"]["tools"]
+        .as_array()
+        .expect("JSON value should be an array");
     assert_eq!(tools.len(), 16);
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_check"));
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_batch_script"));
@@ -140,9 +142,12 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
         r#"{"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{}}"#,
     )
     .await
-    .unwrap();
+    .expect("exchange JSON-RPC message with MCP server");
     assert_eq!(
-        prompts_resp["result"]["prompts"].as_array().unwrap().len(),
+        prompts_resp["result"]["prompts"]
+            .as_array()
+            .expect("JSON value should be an array")
+            .len(),
         6
     );
 
@@ -152,22 +157,23 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
         r#"{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"rust_best_practices","arguments":{"target":"E0382"}}}"#,
     )
     .await
-    .unwrap();
+    .expect("exchange JSON-RPC message with MCP server");
     let prompt_text = prompt_get["result"]["messages"][0]["content"]["text"]
         .as_str()
-        .unwrap();
+        .expect("JSON value should be a string");
     assert!(prompt_text.contains("E0382"));
 
     // 4. tools/call on a real temp repo (bad -> error, fixed -> ok)
-    let temp_dir = tempfile::tempdir().unwrap();
+    let temp_dir = tempfile::tempdir().expect("create temp directory");
     let dir = temp_dir.path();
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n")
+        .expect("write test fixture file");
     fs::write(
         dir.join("src/main.rs"),
         "fn main() { let _ = Some(1).unwrap(); }\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let bad_req = serde_json::json!({
         "jsonrpc": "2.0",
@@ -178,14 +184,14 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     .to_string();
     let bad_resp = send_and_recv(&mut client_write, &mut reader, &bad_req)
         .await
-        .unwrap();
+        .expect("exchange JSON-RPC message with MCP server");
     assert_eq!(bad_resp["result"]["isError"], Value::Bool(true));
 
     fs::write(
         dir.join("src/main.rs"),
         "fn main() { let _ = Some(1).unwrap_or(0); }\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     let good_req = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 6,
@@ -195,7 +201,7 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     .to_string();
     let good_resp = send_and_recv(&mut client_write, &mut reader, &good_req)
         .await
-        .unwrap();
+        .expect("exchange JSON-RPC message with MCP server");
     assert!(good_resp["result"]["isError"] != Value::Bool(true));
 
     // 5. Human-only waiver guard
@@ -205,12 +211,12 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
         r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"unsloppy_waive","arguments":{"rule":"RUST_PROD_UNWRAP","reason":"testing refusal"}}}"#,
     )
     .await
-    .unwrap();
+    .expect("exchange JSON-RPC message with MCP server");
     assert_eq!(waive_resp["result"]["isError"], Value::Bool(true));
     assert!(
         waive_resp["result"]["content"][0]["text"]
             .as_str()
-            .unwrap()
+            .expect("JSON value should be a string")
             .contains("human-only")
     );
 
@@ -221,26 +227,26 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
 
 #[tokio::test]
 async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
-    let temp_dir = tempfile::tempdir().unwrap();
+    let temp_dir = tempfile::tempdir().expect("create temp directory");
     let dir = temp_dir.path();
-    fs::create_dir_all(dir.join(".unsloppy")).unwrap();
+    fs::create_dir_all(dir.join(".unsloppy")).expect("create test directory");
 
     fs::write(
         dir.join("Cargo.toml"),
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[features]\nasync_io = []\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     fs::write(
         dir.join("Cargo.lock"),
         "version = 4\n\n[[package]]\nname = \"syn\"\nversion = \"2.0.1\"\n\n[[package]]\nname = \"syn\"\nversion = \"2.0.2\"\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     let timing_html = dir.join("cargo-timing-sample.html");
     fs::write(
         &timing_html,
         r#"<html><script>const UNIT_DATA = [{"name":"syn","target":"lib","duration":1.5}];</script></html>"#,
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let base_receipt =
         unsloppy_report::builder::build_receipt(unsloppy_report::builder::ReceiptInput {
@@ -254,9 +260,10 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
             assumptions: unsloppy_schema::types::CodeAssumptions::default(),
             audit: unsloppy_schema::types::AuditSummary::default(),
         });
-    let receipt_json = unsloppy_report::builder::receipt_to_json(&base_receipt).unwrap();
-    fs::write(dir.join(".unsloppy/receipt.json"), &receipt_json).unwrap();
-    fs::write(dir.join(".unsloppy/base.json"), &receipt_json).unwrap();
+    let receipt_json = unsloppy_report::builder::receipt_to_json(&base_receipt)
+        .expect("serialize verification receipt");
+    fs::write(dir.join(".unsloppy/receipt.json"), &receipt_json).expect("write test fixture file");
+    fs::write(dir.join(".unsloppy/base.json"), &receipt_json).expect("write test fixture file");
 
     let (client_stream, server_stream) = tokio::io::duplex(256 * 1024);
     let (server_read, server_write) = tokio::io::split(server_stream);
@@ -273,12 +280,12 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}"#,
     )
     .await
-    .unwrap();
+    .expect("exchange JSON-RPC message with MCP server");
     client_write
         .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
         .await
-        .unwrap();
-    client_write.flush().await.unwrap();
+        .expect("write bytes to stream");
+    client_write.flush().await.expect("flush output stream");
 
     let deps_req = serde_json::json!({
         "jsonrpc": "2.0",
@@ -289,7 +296,7 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
     .to_string();
     let deps_resp = send_and_recv(&mut client_write, &mut reader, &deps_req)
         .await
-        .unwrap();
+        .expect("exchange JSON-RPC message with MCP server");
     assert!(deps_resp["result"]["isError"] != Value::Bool(true));
     assert_eq!(
         deps_resp["result"]["structuredContent"]["total_packages"],
@@ -316,7 +323,7 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
     .to_string();
     let timings_resp = send_and_recv(&mut client_write, &mut reader, &timings_req)
         .await
-        .unwrap();
+        .expect("exchange JSON-RPC message with MCP server");
     assert!(timings_resp["result"]["isError"] != Value::Bool(true));
     assert_eq!(
         timings_resp["result"]["structuredContent"]["slowest_units"][0]["name"],
@@ -336,7 +343,7 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
     .to_string();
     let inspect_resp = send_and_recv(&mut client_write, &mut reader, &inspect_req)
         .await
-        .unwrap();
+        .expect("exchange JSON-RPC message with MCP server");
     assert!(inspect_resp["result"]["isError"] != Value::Bool(true));
     assert_eq!(
         inspect_resp["result"]["structuredContent"]["mode"],
@@ -359,7 +366,7 @@ async fn rmcp_async_fs_handlers_inspect_deps_and_timings_roundtrip() {
     .to_string();
     let diff_resp = send_and_recv(&mut client_write, &mut reader, &diff_req)
         .await
-        .unwrap();
+        .expect("exchange JSON-RPC message with MCP server");
     assert!(diff_resp["result"]["isError"] != Value::Bool(true));
     assert_eq!(diff_resp["result"]["structuredContent"]["mode"], "diff");
     assert_eq!(

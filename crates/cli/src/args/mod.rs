@@ -366,8 +366,8 @@ fn convert_command(sub: CliCommand) -> Result<Command, String> {
             hooks: a.hooks,
             mcp: a.mcp,
             all: a.all,
-            dry_run: a.dry_run,
-            output: if a.json {
+            dry_run: a.out.dry_run,
+            output: if a.out.json {
                 CliOutput::Json
             } else {
                 CliOutput::Human
@@ -379,8 +379,8 @@ fn convert_command(sub: CliCommand) -> Result<Command, String> {
             version: a.version,
             check: a.check,
             force: a.force,
-            dry_run: a.dry_run,
-            output: if a.json {
+            dry_run: a.out.dry_run,
+            output: if a.out.json {
                 CliOutput::Json
             } else {
                 CliOutput::Human
@@ -391,8 +391,8 @@ fn convert_command(sub: CliCommand) -> Result<Command, String> {
             method: a.method,
             mcp: a.mcp,
             all: a.all,
-            dry_run: a.dry_run,
-            output: if a.json {
+            dry_run: a.out.dry_run,
+            output: if a.out.json {
                 CliOutput::Json
             } else {
                 CliOutput::Human
@@ -443,9 +443,9 @@ fn convert_command(sub: CliCommand) -> Result<Command, String> {
             },
         }),
         CliCommand::Ai(a) => Ok(convert_ai(a)),
-        CliCommand::Selftest(a) => Ok(convert_selftest(a)),
+        CliCommand::Selftest(a) => Ok(convert_selftest(&a)),
         CliCommand::Mcp(a) => Ok(Command::Mcp(convert_mcp_args(a))),
-        CliCommand::Completions(a) => Ok(convert_completions(a)),
+        CliCommand::Completions(a) => Ok(convert_completions(&a)),
         CliCommand::Spec => Ok(Command::Spec),
     }
 }

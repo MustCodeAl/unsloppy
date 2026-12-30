@@ -2,6 +2,7 @@
 //! `unsloppy_hooks_install`, and `unsloppy_batch_script`) plus the shared `ToolCallResult` response type.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -143,14 +144,12 @@ pub(crate) fn parse_and_render_timings(
     html_raw: &str,
     lock_raw: Option<&str>,
 ) -> ToolCallResult {
-    let duplicate_names: BTreeSet<String> = lock_raw
-        .map(|raw| {
-            parse_cargo_lock_text(raw)
-                .duplicate_crates
-                .into_keys()
-                .collect()
-        })
-        .unwrap_or_default();
+    let duplicate_names: BTreeSet<String> = lock_raw.map_or_default(|raw| {
+        parse_cargo_lock_text(raw)
+            .duplicate_crates
+            .into_keys()
+            .collect()
+    });
     match parse_unit_data_from_html(html_raw, &duplicate_names) {
         Ok(mut units) => {
             units.sort_by_key(|a| std::cmp::Reverse(a.duration_ms));
@@ -164,7 +163,7 @@ pub(crate) fn parse_and_render_timings(
     }
 }
 
-pub(crate) fn run_timings_tool(root: &Path, params: TimingsParams) -> ToolCallResult {
+pub(crate) fn run_timings_tool(root: &Path, params: &TimingsParams) -> ToolCallResult {
     let file = params
         .file
         .as_deref()
@@ -176,7 +175,7 @@ pub(crate) fn run_timings_tool(root: &Path, params: TimingsParams) -> ToolCallRe
     }
 }
 
-pub(crate) fn run_rules_tool(params: RulesParams, packs: &[&dyn LanguagePack]) -> ToolCallResult {
+pub(crate) fn run_rules_tool(params: &RulesParams, packs: &[&dyn LanguagePack]) -> ToolCallResult {
     let lang_filter = match params.lang.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(raw) => match Lang::parse(raw) {
             Some(l) => Some(l),
@@ -216,15 +215,16 @@ pub(crate) fn run_rules_tool(params: RulesParams, packs: &[&dyn LanguagePack]) -
     let mut text = format!("Matched {} deterministic rule(s):\n", matched.len());
     let mut rows = Vec::with_capacity(matched.len());
     for r in &matched {
-        text.push_str(&format!(
-            "- {} [{} / {}]: {}\n  Why: {}\n  Fix: {}\n",
+        let _ = writeln!(
+            text,
+            "- {} [{} / {}]: {}\n  Why: {}\n  Fix: {}",
             r.id,
             r.lang.as_str(),
             r.default_severity.as_str(),
             r.summary,
             r.why,
             r.fix
-        ));
+        );
         rows.push(json!({
             "id": r.id,
             "lang": r.lang.as_str(),
@@ -248,7 +248,7 @@ pub(crate) fn run_rules_tool(params: RulesParams, packs: &[&dyn LanguagePack]) -
 
 pub(crate) fn run_init_tool(
     root: &Path,
-    params: InitParams,
+    params: &InitParams,
     packs: &[&dyn LanguagePack],
 ) -> ToolCallResult {
     let mode = if params.apply {
@@ -266,10 +266,11 @@ pub(crate) fn run_init_tool(
             let rows: Vec<Value> = actions
                 .iter()
                 .map(|a| {
-                    text.push_str(&format!(
-                        "  [{:<6}] {:<30} — {}\n",
+                    let _ = writeln!(
+                        text,
+                        "  [{:<6}] {:<30} — {}",
                         a.disposition, a.rel_path, a.purpose
-                    ));
+                    );
                     json!({
                         "path": a.rel_path,
                         "disposition": a.disposition,
@@ -290,7 +291,7 @@ pub(crate) fn run_init_tool(
     }
 }
 
-pub(crate) fn run_hooks_install_tool(root: &Path, params: HooksInstallParams) -> ToolCallResult {
+pub(crate) fn run_hooks_install_tool(root: &Path, params: &HooksInstallParams) -> ToolCallResult {
     let raw_provider = params
         .provider
         .as_deref()

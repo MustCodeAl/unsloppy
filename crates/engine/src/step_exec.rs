@@ -294,17 +294,19 @@ pub fn compute_audit_score(errors: usize, warnings: usize, files_scanned: usize)
     if errors == 0 && warnings == 0 {
         return 100;
     }
-    let penalty = (errors as f64).mul_add(15.0, (warnings as f64) * 5.0);
-    let scale = ((files_scanned.max(1) as f64) * 4.0).clamp(60.0, 600.0);
-    let raw = 100.0 / (1.0 + penalty / scale);
-    let rounded = raw.round().clamp(1.0, 99.0);
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to 1.0..=99.0"
-    )]
-    let score = rounded as u32;
-    score
+    let errors_u128 = u128::try_from(errors).unwrap_or(u128::MAX / 20);
+    let warnings_u128 = u128::try_from(warnings).unwrap_or(u128::MAX / 20);
+    let penalty = errors_u128
+        .saturating_mul(15)
+        .saturating_add(warnings_u128.saturating_mul(5));
+    let scale = u128::try_from(files_scanned.max(1))
+        .unwrap_or(600)
+        .saturating_mul(4)
+        .clamp(60, 600);
+    let num = 100_u128.saturating_mul(scale);
+    let den = scale.saturating_add(penalty);
+    let rounded = num.saturating_mul(2).saturating_add(den) / den.saturating_mul(2);
+    u32::try_from(rounded.clamp(1, 99)).unwrap_or(1)
 }
 
 /// Merges duplicate `unsloppy.toml` init actions across multiple detected language packs so
@@ -437,7 +439,10 @@ pub fn evaluate_optional_baseline(
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_failure_tail, count_rust_compile_errors, is_rust_compile_failure};
+    use super::{
+        collect_failure_tail, compute_audit_score, count_rust_compile_errors,
+        is_rust_compile_failure,
+    };
 
     #[test]
     fn detects_rustc_compile_failure_distinct_from_clippy_warnings() {
@@ -461,5 +466,20 @@ mod tests {
         let tail = collect_failure_tail("", &stderr);
         assert!(tail.iter().any(|l| l.contains("error[E0425]")));
         assert!(tail.iter().any(|l| l.contains("src/main.rs:12:9")));
+    }
+
+    #[test]
+    fn compute_audit_score_is_monotonic_bounded_and_overflow_safe() {
+        assert_eq!(compute_audit_score(0, 0, 100), 100);
+        // scale = clamp(10 * 4, 60, 600) = 60, penalty = 15 -> 100 * 60 / 75 = 80
+        assert_eq!(compute_audit_score(1, 0, 10), 80);
+        // Half-up tie check: scale = 60, penalty = 10 -> 6000 / 70 = 85.71 -> 86
+        assert_eq!(compute_audit_score(0, 2, 10), 86);
+        let many_errors = compute_audit_score(116, 0, 200);
+        let fewer_errors = compute_audit_score(23, 0, 200);
+        assert!(fewer_errors > many_errors);
+        assert!((1..=99).contains(&many_errors));
+        // Extreme counts never overflow or drop below 1
+        assert_eq!(compute_audit_score(usize::MAX, usize::MAX, usize::MAX), 1);
     }
 }

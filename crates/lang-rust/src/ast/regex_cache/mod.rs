@@ -276,7 +276,7 @@ impl Engine {
 }
 pub fn other_new() { let _ = OtherType::new("x"); }
 "#;
-        let parsed = syn::parse_file(src).unwrap();
+        let parsed = syn::parse_file(src).expect("parse Rust file AST");
         let file = new_scanned_file(
             "src/lib.rs".to_string(),
             "src/lib.rs".into(),

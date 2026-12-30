@@ -335,6 +335,7 @@ fn build_script_groups(
     shard_plan: &DisjointShardPlan,
     scope: BatchScriptScope,
 ) -> Vec<ScriptGroup> {
+    type SiteMap<'a> = BTreeMap<(&'a str, &'a str), BTreeMap<usize, (String, String)>>;
     let mut shard_by_file: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
     for s in &shard_plan.serial_shards {
         for f in &s.owned_files {
@@ -348,7 +349,6 @@ fn build_script_groups(
     }
 
     let mut notes_index: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
-    type SiteMap<'a> = BTreeMap<(&'a str, &'a str), BTreeMap<usize, (String, String)>>;
     let mut sites_index: SiteMap<'_> = BTreeMap::new();
     for f in findings {
         let key = (f.rule_id.as_str(), f.file.as_str());

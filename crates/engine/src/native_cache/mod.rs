@@ -541,9 +541,9 @@ mod tests {
 
     #[test]
     fn no_cache_env_and_disabled_policy_bypass_native_cache() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir().expect("create temp directory");
         let dir = tmp.path();
-        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::create_dir_all(dir.join(".git")).expect("create test directory");
 
         assert!(is_native_cache_enabled_with_env(
             dir,

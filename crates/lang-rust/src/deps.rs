@@ -268,10 +268,11 @@ version = "0.9.104"
     fn analyze_cargo_lock_fails_closed_on_corrupted_toml() {
         let dir = std::env::temp_dir().join(format!("deslop-deps-bad-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("Cargo.lock"), "[[package]\nbroken = [unterminated").unwrap();
+        fs::create_dir_all(&dir).expect("create test directory");
+        fs::write(dir.join("Cargo.lock"), "[[package]\nbroken = [unterminated")
+            .expect("write test fixture file");
 
-        let err = analyze_cargo_lock(&dir).unwrap_err();
+        let err = analyze_cargo_lock(&dir).expect_err("corrupted Cargo.lock should fail analysis");
         let _ = fs::remove_dir_all(&dir);
         assert!(err.contains("Invalid Cargo.lock"), "got: {err}");
     }

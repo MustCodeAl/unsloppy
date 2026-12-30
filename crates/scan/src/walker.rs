@@ -202,14 +202,11 @@ pub fn git_head_and_dirty(root: &Path) -> (Option<String>, bool) {
         .map(|out| out.stdout.trim().to_string())
         .filter(|s| !s.is_empty());
 
-    let dirty = if head.is_some() {
-        run_command_bounded("git", &["status", "--porcelain"], root, 3_000)
+    let dirty = head.is_some()
+        && run_command_bounded("git", &["status", "--porcelain"], root, 3_000)
             .ok()
             .filter(|out| out.exit_code == Some(0))
-            .is_some_and(|out| !out.stdout.trim().is_empty())
-    } else {
-        false
-    };
+            .is_some_and(|out| !out.stdout.trim().is_empty());
 
     (head, dirty)
 }

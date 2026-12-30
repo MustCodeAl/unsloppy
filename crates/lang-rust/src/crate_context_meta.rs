@@ -295,11 +295,10 @@ pub(crate) fn render_crate_context_markdown(
             let feat_suffix = dep_features
                 .get(name)
                 .filter(|fs| !fs.is_empty())
-                .map(|fs| {
+                .map_or_default(|fs| {
                     let list: Vec<&str> = fs.iter().map(String::as_str).collect();
                     format!(" (features: `{}`)", list.join(", "))
-                })
-                .unwrap_or_default();
+                });
             out.push_str(&format!("- `{name}`: `{v}`{feat_suffix}\n"));
         }
     }

@@ -82,10 +82,15 @@ fn diff_catches_test_count_shrink_and_ignored_creep() {
     assert!(!same.regressed);
 
     let json_str = diff_to_json(&diff_shrink);
-    let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("parse JSON payload");
     assert_eq!(parsed["regressed"], true);
     assert_eq!(parsed["tests_passed_delta"], -5);
-    assert!(!parsed["regression_reasons"].as_array().unwrap().is_empty());
+    assert!(
+        !parsed["regression_reasons"]
+            .as_array()
+            .expect("JSON value should be an array")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -196,7 +201,8 @@ fn diff_catches_newly_introduced_capability_surfaces_and_ignores_existing_ones()
     let creep = diff_receipts(&base, &added_net);
     assert!(creep.regressed);
     assert_eq!(creep.added_capabilities, vec!["network".to_string()]);
-    let json_val: serde_json::Value = serde_json::from_str(&diff_to_json(&creep)).unwrap();
+    let json_val: serde_json::Value =
+        serde_json::from_str(&diff_to_json(&creep)).expect("parse JSON payload");
     assert_eq!(
         json_val["added_capabilities"],
         serde_json::json!(["network"])

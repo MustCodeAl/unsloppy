@@ -125,16 +125,17 @@ mod tests {
     fn atomic_write_writes_and_refuses_symlinks() {
         let dir = std::env::temp_dir().join(format!("deslop-fs-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&dir).expect("create test directory");
         let file = dir.join("ok.txt");
-        atomic_write(&file, b"hello").unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), "hello");
+        atomic_write(&file, b"hello").expect("atomic_write test file");
+        assert_eq!(fs::read_to_string(&file).expect("read test file"), "hello");
 
         #[cfg(unix)]
         {
             let link = dir.join("sym.txt");
-            std::os::unix::fs::symlink(&file, &link).unwrap();
-            let err = atomic_write(&link, b"bad").unwrap_err();
+            std::os::unix::fs::symlink(&file, &link).expect("create test symlink");
+            let err =
+                atomic_write(&link, b"bad").expect_err("atomic_write should refuse symlink target");
             assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         }
         let _ = fs::remove_dir_all(&dir);

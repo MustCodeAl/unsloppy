@@ -216,8 +216,8 @@ mod tests {
         assert!(!receipt.git_dirty);
         assert_eq!(receipt.status, Status::Pass);
         assert_eq!(receipt.tests.passed, 47);
-        let serialized = receipt_to_json(&receipt).unwrap();
-        let reparsed = receipt_from_json(&serialized).unwrap();
+        let serialized = receipt_to_json(&receipt).expect("serialize verification receipt");
+        let reparsed = receipt_from_json(&serialized).expect("deserialize verification receipt");
         assert_eq!(receipt, reparsed);
     }
 
@@ -230,7 +230,7 @@ mod tests {
             r#""assumptions":{"waived_count":0,"expired_waivers":0,"allow_attributes":0,"unsafe_blocks":0,"ffi_externs":0,"inline_asm":0,"project_waivers":[]},"#,
             r#""audit":{"files_scanned":1,"errors":0,"warnings":0,"waived_count":0,"stale_waivers":0,"score":100,"duration_ms":1}}"#,
         );
-        let parsed = receipt_from_json(legacy).unwrap();
+        let parsed = receipt_from_json(legacy).expect("deserialize verification receipt");
         assert_eq!(parsed.tests, TestCounts::default());
     }
 

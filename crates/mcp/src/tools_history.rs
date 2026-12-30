@@ -36,7 +36,7 @@ struct RunDiffInput<'a> {
 }
 
 /// Synchronous `unsloppy_history` handler for [`crate::tools::execute_tool`].
-pub(crate) fn run_history_tool(root: &Path, params: HistoryParams) -> ToolCallResult {
+pub(crate) fn run_history_tool(root: &Path, params: &HistoryParams) -> ToolCallResult {
     let limit = clamp_limit(params.limit);
     let diff_mode = if params.diff_latest {
         DiffLatestMode::Compute

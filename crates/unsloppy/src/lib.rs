@@ -262,23 +262,25 @@ mod tests {
 
     #[test]
     fn programmatic_check_catches_unwrap_and_passes_clean_code() {
-        let temp_dir = tempfile::tempdir().unwrap();
+        let temp_dir = tempfile::tempdir().expect("create temp directory");
         let dir = temp_dir.path();
-        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::create_dir_all(dir.join("src")).expect("create test directory");
         std::fs::write(
             dir.join("Cargo.toml"),
             "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         std::fs::write(
             dir.join("src/lib.rs"),
             "pub fn f(x: Option<i32>) -> i32 { x.unwrap() }\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         let client = Unsloppy::new(dir);
         assert_eq!(CheckRequest::new(), CheckRequest::default());
-        let bad = client.check(CheckRequest::new().strict()).unwrap();
+        let bad = client
+            .check(CheckRequest::new().strict())
+            .expect("Unsloppy::check should succeed");
         assert!(!bad.is_clean());
         assert!(!bad.findings().is_empty());
         assert_eq!(bad.summary().errors, bad.report().summary.errors);
@@ -290,8 +292,10 @@ mod tests {
             dir.join("src/lib.rs"),
             "pub fn f(x: Option<i32>) -> i32 { x.unwrap_or(0) }\n",
         )
-        .unwrap();
-        let good = client.check(CheckRequest::full_repo().strict()).unwrap();
+        .expect("write test fixture file");
+        let good = client
+            .check(CheckRequest::full_repo().strict())
+            .expect("Unsloppy::check should succeed");
         assert!(good.is_clean());
         let first_rules = Unsloppy::rules();
         let second_rules = Unsloppy::rules();
@@ -302,13 +306,13 @@ mod tests {
             dir.join("src/lib.rs"),
             "/// Example\n/// ```\n/// let _n: u32 = \"7\".parse().unwrap();\n/// ```\npub fn f(x: Option<i32>) -> i32 { x.unwrap() }\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         let script = client
             .batch_script(
                 CheckRequest::full_repo(),
                 &BatchScriptOptions::new(BatchScriptFormat::Python),
             )
-            .unwrap();
+            .expect("generate batch script");
         assert_eq!(script.format, BatchScriptFormat::Python);
         assert!(script.mechanical_groups >= 1);
         assert!(script.content.contains("RUST_DOC_EXAMPLE_UNWRAP"));

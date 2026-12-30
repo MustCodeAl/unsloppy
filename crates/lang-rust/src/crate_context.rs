@@ -370,13 +370,12 @@ fn extract_toml_dep_features(spec: &toml::Value) -> Vec<String> {
     spec.as_table()
         .and_then(|t| t.get("features"))
         .and_then(toml::Value::as_array)
-        .map(|arr| {
+        .map_or_default(|arr| {
             arr.iter()
                 .filter_map(toml::Value::as_str)
                 .map(ToString::to_string)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn read_lock_versions(lock_path: &Path) -> BTreeMap<String, Vec<String>> {
@@ -405,7 +404,7 @@ mod tests {
         let id = CTX_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("deslop-ctx-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("src")).expect("create test directory");
         fs::write(
             dir.join("Cargo.toml"),
             r#"
@@ -423,15 +422,16 @@ default = []
 metrics = []
 "#,
         )
-        .unwrap();
-        fs::write(dir.join("src/lib.rs"), "pub fn init() {}\n").unwrap();
+        .expect("write test fixture file");
+        fs::write(dir.join("src/lib.rs"), "pub fn init() {}\n").expect("write test fixture file");
         fs::write(
             dir.join("Cargo.lock"),
             "version = 4\n\n[[package]]\nname = \"bevy\"\nversion = \"0.20.1\"\n\n[[package]]\nname = \"tokio\"\nversion = \"1.43.0\"\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
-        let (rep, out_path) = write_crate_context(&dir).unwrap();
+        let (rep, out_path) =
+            write_crate_context(&dir).expect("write_crate_context should succeed");
         assert_eq!(rep.edition.as_deref(), Some("2024"));
         assert_eq!(rep.rust_version.as_deref(), Some("1.85"));
         assert_eq!(
