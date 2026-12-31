@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 version = "0.10.1"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 rust-version = "1.101"
 authors = ["MustCodeAl"]
 repository = "https://github.com/MustCodeAl/unsloppy"
