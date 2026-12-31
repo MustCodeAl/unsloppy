@@ -14,7 +14,7 @@ use unsloppy_lang_wire::WirePack;
 use unsloppy_report::organize::FindingFilter;
 use unsloppy_report::render::{render_check_with_options, render_gate_human};
 use unsloppy_report::render_opts::RenderOptions;
-use unsloppy_schema::types::{Phase, Status, StrictMode};
+use unsloppy_schema::types::{Phase, StrictMode};
 
 use crate::args::{CliOutput, Command, TaintPolicy, completion_script, parse_args, usage_spec_kdl};
 use crate::cmd_ai::{
@@ -22,9 +22,9 @@ use crate::cmd_ai::{
 };
 use crate::cmd_arch::handle_dsm;
 use crate::cmd_catalog::{WaiversMode, handle_rules_list, handle_rules_show, handle_waivers};
-use crate::cmd_lifecycle::{handle_plan, handle_status};
+use crate::cmd_lifecycle::{PlanRequest, handle_plan, handle_status};
 use crate::cmd_manage::{
-    InstallRequest, UninstallRequest, UpgradeRequest, handle_config, handle_install,
+    InstallExtras, InstallRequest, UninstallRequest, UpgradeRequest, handle_config, handle_install,
     handle_uninstall, handle_upgrade,
 };
 use crate::cmd_mcp::handle_mcp_action;
@@ -92,10 +92,17 @@ fn dispatch_primary(
             cwd: &root,
             method,
             version: version.as_deref(),
-            hooks,
-            mcp,
-            all,
-            dry_run,
+            extras: match (hooks || all, mcp || all) {
+                (true, true) => InstallExtras::HooksAndMcp,
+                (true, false) => InstallExtras::Hooks,
+                (false, true) => InstallExtras::Mcp,
+                (false, false) => InstallExtras::BinaryOnly,
+            },
+            mode: if dry_run {
+                ApplyMode::DryRun
+            } else {
+                ApplyMode::Apply
+            },
             output,
         }),
         Command::Upgrade {
@@ -141,14 +148,16 @@ fn dispatch_primary(
             filter,
             render,
         } => handle_check(
-            &root,
-            scope,
-            strict,
-            lang,
-            format,
-            out_file.as_deref(),
-            &filter,
-            &render,
+            &CheckDispatch {
+                root: &root,
+                scope,
+                strict,
+                lang,
+                format,
+                out_file: out_file.as_deref(),
+                filter: &filter,
+                render: &render,
+            },
             packs,
         ),
         Command::Status {
@@ -166,14 +175,16 @@ fn dispatch_primary(
             script,
             out_file,
         } => handle_plan(
-            &root,
-            scope,
-            lang,
-            group_by,
-            format,
-            verbosity,
-            script.as_ref(),
-            out_file.as_deref(),
+            &PlanRequest {
+                root: &root,
+                scope,
+                lang,
+                group_by,
+                format,
+                verbosity,
+                script: script.as_ref(),
+                out_file: out_file.as_deref(),
+            },
             packs,
         ),
         Command::RulesList {
@@ -204,19 +215,21 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
             receipt,
             output,
         } => handle_gate(
-            &root,
-            phase,
-            strict,
-            taint,
-            fail_fast,
-            lang,
-            skip,
-            only,
-            timeout_secs,
-            with,
-            receipt,
+            GateDispatch {
+                root: &root,
+                phase,
+                strict,
+                taint,
+                fail_fast,
+                lang,
+                skip,
+                only,
+                timeout_secs,
+                with,
+                receipt,
+                output,
+            },
             packs,
-            output,
         ),
         Command::Inspect {
             root,
@@ -258,7 +271,7 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
             output,
         } => handle_ai_hooks(&root, provider, mode, output),
         Command::Selftest { keep, output } => handle_selftest(keep, packs, output),
-        Command::Mcp(action) => handle_mcp_action(action, packs),
+        Command::Mcp(action) => handle_mcp_action(&action, packs),
         Command::Completions { target } => match completion_script(target) {
             Ok(rendered) => {
                 write_out(&rendered);
@@ -327,7 +340,7 @@ fn handle_init(
                 write_out(heading);
                 for a in &actions {
                     write_out(&format!(
-                        "  [{:<6}] {:<30} — {}\n",
+                        "  [{:<6}] {:<30}: {}\n",
                         a.disposition, a.rel_path, a.purpose
                     ));
                 }
@@ -344,23 +357,35 @@ fn handle_init(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "CLI check handler forwards parsed Command::Check fields cleanly"
-)]
-fn handle_check(
-    root: &Path,
+struct CheckDispatch<'a> {
+    root: &'a Path,
     scope: ScanScope,
     strict: StrictMode,
     lang: Option<unsloppy_schema::types::Lang>,
     format: unsloppy_schema::types::OutputFormat,
-    out_file: Option<&Path>,
-    filter: &FindingFilter,
-    render: &RenderOptions,
-    packs: &[&dyn LanguagePack],
-) -> i32 {
+    out_file: Option<&'a Path>,
+    filter: &'a FindingFilter,
+    render: &'a RenderOptions,
+}
+
+struct GateDispatch<'a> {
+    root: &'a Path,
+    phase: Phase,
+    strict: StrictMode,
+    taint: TaintPolicy,
+    fail_fast: unsloppy_engine::pack::FailFastMode,
+    lang: Option<unsloppy_schema::types::Lang>,
+    skip: Vec<String>,
+    only: Vec<String>,
+    timeout_secs: Option<u64>,
+    with: Vec<String>,
+    receipt: Option<String>,
+    output: CliOutput,
+}
+
+fn handle_check(req: &CheckDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
     if matches!(
-        format,
+        req.format,
         unsloppy_schema::types::OutputFormat::Json
             | unsloppy_schema::types::OutputFormat::Jsonl
             | unsloppy_schema::types::OutputFormat::Sarif
@@ -369,13 +394,13 @@ fn handle_check(
         unsloppy_sys::set_color_choice(unsloppy_sys::ColorChoice::Never);
     }
     let mut opts = CheckOptions::default_now();
-    opts.scope = scope;
-    opts.lang_filter = lang;
-    opts.tool_filter.clone_from(&filter.tool);
-    match run_check(root, &opts, packs) {
+    opts.scope = req.scope;
+    opts.lang_filter = req.lang;
+    opts.tool_filter.clone_from(&req.filter.tool);
+    match run_check(req.root, &opts, packs) {
         Ok(mut rep) => {
-            if !filter.is_empty() {
-                rep.findings.retain(|f| filter.matches(f));
+            if !req.filter.is_empty() {
+                rep.findings.retain(|f| req.filter.matches(f));
                 rep.summary.errors = rep
                     .findings
                     .iter()
@@ -383,8 +408,9 @@ fn handle_check(
                     .count();
                 rep.summary.warnings = rep.findings.len().saturating_sub(rep.summary.errors);
             }
-            let rendered = render_check_with_options(&rep.findings, &rep.summary, format, render);
-            if let Some(target) = out_file {
+            let rendered =
+                render_check_with_options(&rep.findings, &rep.summary, req.format, req.render);
+            if let Some(target) = req.out_file {
                 if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
                     write_eyre_suggestion(
                         format!("Failed writing output to '{}': {err}", target.display()),
@@ -395,7 +421,8 @@ fn handle_check(
             } else {
                 write_out(&rendered);
             }
-            if rep.summary.errors > 0 || (strict == StrictMode::Strict && rep.summary.warnings > 0)
+            if rep.summary.errors > 0
+                || (req.strict == StrictMode::Strict && rep.summary.warnings > 0)
             {
                 2
             } else {
@@ -412,42 +439,20 @@ fn handle_check(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "CLI dispatch forwards already-parsed Command fields cleanly"
-)]
-fn handle_gate(
-    root: &Path,
-    phase: Phase,
-    strict: StrictMode,
-    taint: TaintPolicy,
-    fail_fast: unsloppy_engine::pack::FailFastMode,
-    lang: Option<unsloppy_schema::types::Lang>,
-    skip: Vec<String>,
-    only: Vec<String>,
-    timeout_secs: Option<u64>,
-    with: Vec<String>,
-    receipt: Option<String>,
-    packs: &[&dyn LanguagePack],
-    output: CliOutput,
-) -> i32 {
-    let mut opts = GateOptions::default_now(phase);
-    opts.lang_filter = lang;
-    opts.skip_steps = skip;
-    if !only.is_empty() && opts.skip_steps.is_empty() {
-        opts.skip_steps.push(format!("--only:{}", only.join(",")));
-    }
-    opts.with_steps = with;
-    opts.fail_fast = fail_fast;
-    opts.receipt_path = receipt;
-    unsloppy_engine::step_exec::set_gate_timeout_override_secs(timeout_secs);
-    unsloppy_engine::step_exec::set_gate_only_steps(only);
-    let outcome = run_gate(root, opts, packs);
-    unsloppy_engine::step_exec::set_gate_timeout_override_secs(None);
-    unsloppy_engine::step_exec::set_gate_only_steps(Vec::new());
+fn handle_gate(req: GateDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
+    let mut opts = GateOptions::default_now(req.phase);
+    opts.lang_filter = req.lang;
+    opts.skip_steps = req.skip;
+    opts.with_steps = req.with;
+    opts.fail_fast = req.fail_fast;
+    opts.receipt_path = req.receipt;
+    opts.strict = req.strict;
+    opts.timeout_secs = req.timeout_secs;
+    opts.only_steps = req.only;
+    let outcome = run_gate(req.root, opts, packs);
     match outcome {
         Ok(rep) => {
-            if output == CliOutput::Json {
+            if req.output == CliOutput::Json {
                 match unsloppy_report::builder::receipt_to_json(&rep.receipt) {
                     Ok(json) => write_out(&json),
                     Err(err) => {
@@ -461,10 +466,7 @@ fn handle_gate(
             } else {
                 write_out(&render_gate_human(&rep.steps, &rep.receipt));
             }
-            let failed = rep.receipt.status == Status::Fail
-                || (strict == StrictMode::Strict && rep.receipt.status == Status::Degraded)
-                || (strict == StrictMode::Strict && rep.check.summary.warnings > 0)
-                || (taint == TaintPolicy::Reject && rep.receipt.tainted);
+            let failed = !rep.passed() || (req.taint == TaintPolicy::Reject && rep.receipt.tainted);
             if failed { 2 } else { 0 }
         }
         Err(err) => {

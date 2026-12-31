@@ -143,7 +143,7 @@ pub trait LanguagePack: Send + Sync {
     /// Canonical rule specifications with self-explanatory summaries, reasons, and fixes.
     fn rules(&self) -> &'static [RuleSpec];
 
-    /// Planted broken/clean probes covering every rule in `rules()`; drives able_to_fail tests and `deslop selftest`.
+    /// Planted broken/clean probes covering every rule in `rules()`; drives `able_to_fail` tests and `unsloppy selftest`.
     fn rule_probes(&self) -> &'static [RuleProbe];
 
     /// Returns true if `root` contains projects belonging to this pack.

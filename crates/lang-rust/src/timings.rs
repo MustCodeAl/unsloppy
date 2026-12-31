@@ -83,9 +83,8 @@ pub fn analyze_build_timings(
         )
     })?;
 
-    let duplicate_names: BTreeSet<String> = analyze_cargo_lock(root)
-        .map(|rep| rep.duplicate_crates.into_keys().collect())
-        .unwrap_or_default();
+    let duplicate_names: BTreeSet<String> =
+        analyze_cargo_lock(root).map_or_default(|rep| rep.duplicate_crates.into_keys().collect());
 
     let mut units = parse_unit_data_from_html(&raw, &duplicate_names)?;
     units.sort_by_key(|a| std::cmp::Reverse(a.duration_ms));
@@ -144,12 +143,10 @@ pub fn parse_unit_data_from_html(
             .and_then(Value::as_f64)
             .filter(|f| *f >= 0.0)
             .unwrap_or(0.0);
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "Clamped non-negative duration in ms fits u64"
-        )]
-        let duration_ms = (secs * 1000.0).round().clamp(0.0, 86_400_000.0) as u64;
+        let clamped_secs = secs.clamp(0.0, 86_400.0);
+        let duration_ms = std::time::Duration::try_from_secs_f64(clamped_secs).map_or(0, |dur| {
+            u64::try_from((dur.as_nanos() + 500_000) / 1_000_000).unwrap_or(86_400_000)
+        });
 
         out.push(TimingUnit {
             is_duplicate_in_lock: duplicate_names.contains(&name),
@@ -267,11 +264,29 @@ mod tests {
     fn parses_unit_data_array_and_marks_duplicates() {
         let html = r#"<script>const UNIT_DATA = [{"name":"syn","target":"lib","duration":2.45},{"name":"core","target":"lib","duration":0.3}];</script>"#;
         let dups = BTreeSet::from(["syn".to_string()]);
-        let units = parse_unit_data_from_html(html, &dups).unwrap();
+        let units =
+            parse_unit_data_from_html(html, &dups).expect("parse UNIT_DATA from timing HTML");
         assert_eq!(units.len(), 2);
         assert_eq!(units[0].name, "syn");
         assert_eq!(units[0].duration_ms, 2450);
         assert!(units[0].is_duplicate_in_lock);
         assert!(!units[1].is_duplicate_in_lock);
+    }
+
+    #[test]
+    fn unit_duration_rounds_nearest_ms_and_clamps_extremes() {
+        let html = r#"<script>const UNIT_DATA = [
+            {"name":"neg","target":"lib","duration":-5.0},
+            {"name":"half","target":"lib","duration":0.0005},
+            {"name":"round","target":"lib","duration":1.2346},
+            {"name":"huge","target":"lib","duration":999999.0}
+        ];</script>"#;
+        let units = parse_unit_data_from_html(html, &BTreeSet::new())
+            .expect("parse boundary durations from timing HTML");
+        assert_eq!(units.len(), 4);
+        assert_eq!(units[0].duration_ms, 0);
+        assert_eq!(units[1].duration_ms, 1);
+        assert_eq!(units[2].duration_ms, 1235);
+        assert_eq!(units[3].duration_ms, 86_400_000);
     }
 }

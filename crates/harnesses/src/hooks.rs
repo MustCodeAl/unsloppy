@@ -137,7 +137,7 @@ pub fn install_hooks(
                 root,
                 "claude",
                 ".claude/settings.json",
-                claude_hooks_patch(),
+                &claude_hooks_patch(),
                 "PostToolUse + SubagentStop + Stop -> unsloppy check --changed",
                 mode,
             )?,
@@ -145,7 +145,7 @@ pub fn install_hooks(
                 root,
                 "codex",
                 ".codex/hooks.json",
-                codex_hooks_patch(),
+                &codex_hooks_patch(),
                 "after_file_edit + on_stop -> unsloppy check --changed",
                 mode,
             )?,
@@ -153,7 +153,7 @@ pub fn install_hooks(
                 root,
                 "cursor",
                 ".cursor/hooks.json",
-                cursor_hooks_patch(),
+                &cursor_hooks_patch(),
                 "afterFileEdit + stop -> unsloppy check --changed",
                 mode,
             )?,
@@ -161,7 +161,7 @@ pub fn install_hooks(
                 root,
                 "antigravity",
                 ".agents/hooks.json",
-                antigravity_hooks_patch(),
+                &antigravity_hooks_patch(),
                 "unsloppy-guard: SessionStart + PostToolUse + Stop -> unsloppy check --changed --strict",
                 mode,
             )?,
@@ -181,7 +181,7 @@ fn install_json_hook(
     root: &Path,
     provider: &str,
     rel_path: &str,
-    patch: Value,
+    patch: &Value,
     detail: &str,
     mode: HookMode,
 ) -> Result<HookAction, String> {
@@ -208,7 +208,7 @@ fn install_json_hook(
         _ => Value::Object(Map::new()),
     };
 
-    merge_json_object(&mut merged, &patch);
+    merge_json_object(&mut merged, patch);
     let rendered = format!(
         "{}\n",
         serde_json::to_string_pretty(&merged).map_err(|err| format!("JSON encode error: {err}"))?
@@ -434,47 +434,55 @@ mod tests {
     fn installs_hooks_for_all_clients_idempotently_and_preserves_existing_keys() {
         let dir = std::env::temp_dir().join(format!("unsloppy-hooks-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join(".claude")).unwrap();
-        fs::write(dir.join(".claude/settings.json"), r#"{"theme":"dark"}"#).unwrap();
+        fs::create_dir_all(dir.join(".claude")).expect("create test directory");
+        fs::write(dir.join(".claude/settings.json"), r#"{"theme":"dark"}"#)
+            .expect("write test fixture file");
 
-        let preview = install_hooks(&dir, HookProvider::All, HookMode::DryRun).unwrap();
+        let preview = install_hooks(&dir, HookProvider::All, HookMode::DryRun)
+            .expect("install_hooks should succeed");
         assert!(preview.dry_run);
         assert_eq!(preview.actions.len(), 5);
 
-        let applied = install_hooks(&dir, HookProvider::All, HookMode::Apply).unwrap();
+        let applied = install_hooks(&dir, HookProvider::All, HookMode::Apply)
+            .expect("install_hooks should succeed");
         assert!(!applied.dry_run);
         assert!(dir.join(".claude/settings.json").is_file());
         assert!(dir.join(".codex/hooks.json").is_file());
         assert!(dir.join(".cursor/hooks.json").is_file());
         assert!(dir.join(".agents/hooks.json").is_file());
 
-        let claude_json: Value =
-            serde_json::from_str(&fs::read_to_string(dir.join(".claude/settings.json")).unwrap())
-                .unwrap();
+        let claude_json: Value = serde_json::from_str(
+            &fs::read_to_string(dir.join(".claude/settings.json")).expect("read test file"),
+        )
+        .expect("read test file");
         assert_eq!(claude_json["theme"], "dark");
         assert!(claude_json["hooks"]["PostToolUse"].is_array());
 
-        let agy_json: Value =
-            serde_json::from_str(&fs::read_to_string(dir.join(".agents/hooks.json")).unwrap())
-                .unwrap();
+        let agy_json: Value = serde_json::from_str(
+            &fs::read_to_string(dir.join(".agents/hooks.json")).expect("read test file"),
+        )
+        .expect("read test file");
         assert_eq!(agy_json["unsloppy-guard"]["enabled"], true);
         assert!(agy_json["unsloppy-guard"]["PostToolUse"].is_array());
         assert!(agy_json["unsloppy-guard"]["Stop"].is_array());
 
         // Verify existing git pre-commit hook is preserved and appended, not overwritten.
-        fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+        fs::create_dir_all(dir.join(".git/hooks")).expect("create test directory");
         fs::write(
             dir.join(".git/hooks/pre-commit"),
             "#!/usr/bin/env sh\necho custom\n",
         )
-        .unwrap();
-        let git_upd = install_hooks(&dir, HookProvider::Git, HookMode::Apply).unwrap();
+        .expect("write test fixture file");
+        let git_upd = install_hooks(&dir, HookProvider::Git, HookMode::Apply)
+            .expect("install_hooks should succeed");
         assert_eq!(git_upd.actions[0].status, "updated");
-        let hook_body = fs::read_to_string(dir.join(".git/hooks/pre-commit")).unwrap();
+        let hook_body =
+            fs::read_to_string(dir.join(".git/hooks/pre-commit")).expect("read test file");
         assert!(hook_body.contains("echo custom"));
         assert!(hook_body.contains("unsloppy check --changed --strict"));
 
-        let second = install_hooks(&dir, HookProvider::All, HookMode::Apply).unwrap();
+        let second = install_hooks(&dir, HookProvider::All, HookMode::Apply)
+            .expect("install_hooks should succeed");
         assert!(second.actions.iter().all(|a| a.status == "unchanged"));
 
         let _ = fs::remove_dir_all(&dir);

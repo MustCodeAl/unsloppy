@@ -22,113 +22,195 @@ enum LexState {
     RawString(usize),
 }
 
+fn estimate_line_count(source: &str) -> usize {
+    source
+        .bytes()
+        .filter(|&b| b == b'\n')
+        .count()
+        .saturating_add(1)
+}
+
+#[derive(Default)]
+struct BraceRegionTracker {
+    depth_threshold: Option<isize>,
+    pending_sig: bool,
+}
+
+impl BraceRegionTracker {
+    fn mark_pending(&mut self) {
+        self.pending_sig = true;
+    }
+
+    fn advance(&mut self, trimmed: &str, brace_depth: isize, line_delta: isize) -> bool {
+        let active = self.depth_threshold.is_some() || self.pending_sig;
+        if self.pending_sig {
+            if trimmed.contains('{') {
+                if brace_depth + line_delta > brace_depth {
+                    self.depth_threshold = Some(brace_depth);
+                }
+                self.pending_sig = false;
+            } else if trimmed.ends_with(';') {
+                self.pending_sig = false;
+            }
+        }
+        active
+    }
+
+    fn close_at_depth(&mut self, brace_depth: isize) {
+        if let Some(thresh) = self.depth_threshold
+            && brace_depth <= thresh
+        {
+            self.depth_threshold = None;
+        }
+    }
+}
+
 /// Strips comments and string/char literals line-by-line while tracking test, async, and Drop regions.
 #[must_use]
 pub fn strip_rust_file(source: &str) -> Vec<StrippedLine> {
-    let raw_lines: Vec<&str> = source.lines().collect();
     let mut state = LexState::Normal;
-    let mut result = Vec::with_capacity(raw_lines.len());
+    let mut result = Vec::with_capacity(estimate_line_count(source));
+
+    let track_test = source.contains("test");
+    let track_async = source.contains("async");
+    let track_drop = source.contains("Drop");
 
     let mut pending_test = false;
     let mut test_attr_brackets = 0isize;
     let mut test_depth: Option<isize> = None;
 
     let mut brace_depth = 0isize;
-    let mut async_depth_threshold: Option<isize> = None;
-    let mut pending_async_sig = false;
+    let mut async_tracker = BraceRegionTracker::default();
+    let mut drop_tracker = BraceRegionTracker::default();
 
-    let mut drop_depth_threshold: Option<isize> = None;
-    let mut pending_drop_sig = false;
-
-    for raw in &raw_lines {
+    for raw in source.lines() {
         let (code, next_state) = strip_single_line(raw, state);
         state = next_state;
 
+        if !track_test && !track_async && !track_drop {
+            result.push(StrippedLine {
+                code,
+                in_test: false,
+                in_async_fn: false,
+                in_drop_impl: false,
+            });
+            continue;
+        }
+
         let trimmed = code.trim();
-        let line_opens = count_char(&code, '{');
-        let line_closes = count_char(&code, '}');
+        let line_opens = count_byte(&code, b'{');
+        let line_closes = count_byte(&code, b'}');
+        let line_delta = line_opens - line_closes;
 
-        if is_test_attribute(trimmed) && test_depth.is_none() {
-            pending_test = true;
-            test_attr_brackets = 0;
-        }
-        if pending_test {
-            test_attr_brackets += count_char(&code, '[') - count_char(&code, ']');
-        }
-        let mut line_in_test = test_depth.is_some();
-        if pending_test {
-            line_in_test = true;
-            if trimmed.contains('{') {
-                test_depth = Some(line_opens - line_closes);
-                pending_test = false;
+        let mut line_in_test = false;
+        if track_test {
+            if is_test_attribute(trimmed) && test_depth.is_none() {
+                pending_test = true;
                 test_attr_brackets = 0;
-                if test_depth == Some(0) && trimmed.contains('}') {
-                    test_depth = None;
-                }
-            } else if test_attr_brackets <= 0
-                && (trimmed.ends_with(';')
-                    || (brace_depth > 0 && (trimmed.ends_with(',') || trimmed.contains('}'))))
-            {
-                pending_test = false;
-                test_attr_brackets = 0;
-                if brace_depth > 0 && trimmed.starts_with('}') {
-                    line_in_test = false;
-                }
             }
-        } else if let Some(depth) = test_depth {
-            let next = depth + line_opens - line_closes;
-            test_depth = if next <= 0 { None } else { Some(next) };
-        }
-
-        if has_word(trimmed, "async") && has_word(trimmed, "fn") {
-            pending_async_sig = true;
-        }
-        let line_in_async = async_depth_threshold.is_some() || pending_async_sig;
-        if pending_async_sig {
-            if trimmed.contains('{') {
-                let target = brace_depth + line_opens - line_closes;
-                if target > brace_depth {
-                    async_depth_threshold = Some(brace_depth);
+            if pending_test {
+                test_attr_brackets += count_byte(&code, b'[') - count_byte(&code, b']');
+            }
+            line_in_test = test_depth.is_some();
+            if pending_test {
+                line_in_test = true;
+                if trimmed.contains('{') {
+                    test_depth = Some(line_delta);
+                    pending_test = false;
+                    test_attr_brackets = 0;
+                    if test_depth == Some(0) && trimmed.contains('}') {
+                        test_depth = None;
+                    }
+                } else if test_attr_brackets <= 0
+                    && (trimmed.ends_with(';')
+                        || (brace_depth > 0 && (trimmed.ends_with(',') || trimmed.contains('}'))))
+                {
+                    pending_test = false;
+                    test_attr_brackets = 0;
+                    if brace_depth > 0 && trimmed.starts_with('}') {
+                        line_in_test = false;
+                    }
                 }
-                pending_async_sig = false;
-            } else if trimmed.ends_with(';') {
-                pending_async_sig = false;
+            } else if let Some(depth) = test_depth {
+                let next = depth + line_delta;
+                test_depth = if next <= 0 { None } else { Some(next) };
             }
         }
 
-        if has_word(trimmed, "impl") && contains_drop_for(trimmed) {
-            pending_drop_sig = true;
-        }
-        let line_in_drop = drop_depth_threshold.is_some() || pending_drop_sig;
-        if pending_drop_sig {
-            if trimmed.contains('{') {
-                let target = brace_depth + line_opens - line_closes;
-                if target > brace_depth {
-                    drop_depth_threshold = Some(brace_depth);
-                }
-                pending_drop_sig = false;
-            } else if trimmed.ends_with(';') {
-                pending_drop_sig = false;
+        let line_in_async = if track_async {
+            if has_word(trimmed, "async") && has_word(trimmed, "fn") {
+                async_tracker.mark_pending();
             }
-        }
+            async_tracker.advance(trimmed, brace_depth, line_delta)
+        } else {
+            false
+        };
+        let line_in_drop = if track_drop {
+            if has_word(trimmed, "impl") && contains_drop_for(trimmed) {
+                drop_tracker.mark_pending();
+            }
+            drop_tracker.advance(trimmed, brace_depth, line_delta)
+        } else {
+            false
+        };
 
-        brace_depth += line_opens - line_closes;
-        if let Some(thresh) = async_depth_threshold
-            && brace_depth <= thresh
-        {
-            async_depth_threshold = None;
-        }
-        if let Some(thresh) = drop_depth_threshold
-            && brace_depth <= thresh
-        {
-            drop_depth_threshold = None;
-        }
+        brace_depth += line_delta;
+        async_tracker.close_at_depth(brace_depth);
+        drop_tracker.close_at_depth(brace_depth);
 
         result.push(StrippedLine {
             code,
             in_test: line_in_test,
             in_async_fn: line_in_async,
             in_drop_impl: line_in_drop,
+        });
+    }
+
+    result
+}
+
+/// Strips comments and string/char literals when AST region detection supplies `in_test`
+/// and `in_drop_impl`, skipping redundant lexical test/`Drop` tracking.
+#[must_use]
+pub(crate) fn strip_rust_file_for_ast(source: &str) -> Vec<StrippedLine> {
+    let mut state = LexState::Normal;
+    let mut result = Vec::with_capacity(estimate_line_count(source));
+
+    if !source.contains("async") {
+        for raw in source.lines() {
+            let (code, next_state) = strip_single_line(raw, state);
+            state = next_state;
+            result.push(StrippedLine {
+                code,
+                in_test: false,
+                in_async_fn: false,
+                in_drop_impl: false,
+            });
+        }
+        return result;
+    }
+
+    let mut brace_depth = 0isize;
+    let mut async_tracker = BraceRegionTracker::default();
+
+    for raw in source.lines() {
+        let (code, next_state) = strip_single_line(raw, state);
+        state = next_state;
+
+        let trimmed = code.trim();
+        let line_delta = count_byte(&code, b'{') - count_byte(&code, b'}');
+        if has_word(trimmed, "async") && has_word(trimmed, "fn") {
+            async_tracker.mark_pending();
+        }
+        let line_in_async = async_tracker.advance(trimmed, brace_depth, line_delta);
+        brace_depth += line_delta;
+        async_tracker.close_at_depth(brace_depth);
+
+        result.push(StrippedLine {
+            code,
+            in_test: false,
+            in_async_fn: line_in_async,
+            in_drop_impl: false,
         });
     }
 
@@ -157,15 +239,26 @@ pub fn has_word(haystack: &str, word: &str) -> bool {
 /// Checks whether `<method>(` occurs outside comments/strings (allowing whitespace before `(`).
 #[must_use]
 pub fn has_method_call(code: &str, method: &str) -> bool {
-    let needle = format!(".{method}");
+    if method.is_empty() {
+        return false;
+    }
+    let bytes = code.as_bytes();
     let mut from = 0usize;
-    while let Some(rel) = code[from..].find(&needle) {
-        let after = from + rel + needle.len();
-        let rest = code[after..].trim_start();
-        if rest.starts_with('(') {
-            return true;
+    while from < bytes.len() {
+        let Some(rel) = code[from..].find(method) else {
+            break;
+        };
+        let start = from + rel;
+        if start > 0 && bytes[start - 1] == b'.' {
+            let after = start + method.len();
+            if code[after..].trim_start().starts_with('(') {
+                return true;
+            }
         }
-        from += rel + 1;
+        from = start + 1;
+        while from < bytes.len() && !code.is_char_boundary(from) {
+            from += 1;
+        }
     }
     false
 }
@@ -197,8 +290,8 @@ fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn count_char(text: &str, target: char) -> isize {
-    isize::try_from(text.chars().filter(|&c| c == target).count()).unwrap_or(0)
+fn count_byte(text: &str, target: u8) -> isize {
+    isize::try_from(text.bytes().filter(|&b| b == target).count()).unwrap_or(0)
 }
 
 fn is_test_attribute(trimmed: &str) -> bool {
@@ -216,6 +309,9 @@ fn contains_drop_for(trimmed: &str) -> bool {
 
 fn strip_single_line(raw: &str, mut state: LexState) -> (String, LexState) {
     let bytes = raw.as_bytes();
+    if state == LexState::Normal && !bytes.iter().any(|&b| matches!(b, b'/' | b'"' | b'\'')) {
+        return (raw.to_owned(), LexState::Normal);
+    }
     let len = bytes.len();
     let mut out = String::with_capacity(len);
     let mut i = 0usize;
@@ -263,37 +359,46 @@ fn strip_single_line(raw: &str, mut state: LexState) -> (String, LexState) {
                 }
             }
             LexState::Normal => {
-                if bytes.get(i..i + 2) == Some(b"//") {
-                    break;
+                match bytes[i] {
+                    b'/' => {
+                        if bytes.get(i + 1) == Some(&b'/') {
+                            break;
+                        }
+                        if bytes.get(i + 1) == Some(&b'*') {
+                            state = LexState::BlockComment(1);
+                            i += 2;
+                            continue;
+                        }
+                    }
+                    b'r' | b'b' | b'c' => {
+                        if let Some((prefix_len, hashes, _)) = match_raw_string_start(bytes, i) {
+                            out.push_str(&raw[i..i + prefix_len]);
+                            i += prefix_len;
+                            state = LexState::RawString(hashes);
+                            continue;
+                        }
+                    }
+                    b'"' => {
+                        out.push('"');
+                        i += 1;
+                        state = LexState::StringLit;
+                        continue;
+                    }
+                    b'\'' => {
+                        if let Some(end) = match_char_literal(bytes, i) {
+                            out.push_str("''");
+                            i = end;
+                            continue;
+                        }
+                    }
+                    _ => {}
                 }
-                if bytes.get(i..i + 2) == Some(b"/*") {
-                    state = LexState::BlockComment(1);
-                    i += 2;
-                    continue;
-                }
-                if let Some((prefix_len, hashes, is_c_or_b)) = match_raw_string_start(bytes, i) {
-                    let _ = is_c_or_b;
-                    out.push_str(&raw[i..i + prefix_len]);
-                    i += prefix_len;
-                    state = LexState::RawString(hashes);
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    out.push('"');
+                let start = i;
+                i += 1;
+                while i < len && !matches!(bytes[i], b'/' | b'"' | b'\'' | b'r' | b'b' | b'c') {
                     i += 1;
-                    state = LexState::StringLit;
-                    continue;
                 }
-                if bytes[i] == b'\''
-                    && let Some(end) = match_char_literal(bytes, i)
-                {
-                    out.push_str("''");
-                    i = end;
-                    continue;
-                }
-                let ch = raw[i..].chars().next().unwrap_or(' ');
-                out.push(ch);
-                i += ch.len_utf8();
+                out.push_str(&raw[start..i]);
             }
         }
     }
@@ -434,5 +539,35 @@ pub fn prod_after_struct(v: Option<i32>) -> i32 {
             !prod_unwrap.in_test,
             "#[cfg(test)] struct field must not mark subsequent production function as in_test"
         );
+    }
+
+    #[test]
+    fn has_method_call_matches_dot_prefixed_calls_without_allocating() {
+        assert!(has_method_call("conn.transaction()", "transaction"));
+        assert!(has_method_call("conn.transaction  ()", "transaction"));
+        assert!(has_method_call("foo.bar().transaction()", "transaction"));
+        assert!(!has_method_call("transaction()", "transaction"));
+        assert!(!has_method_call("conn.transaction_id()", "transaction"));
+        assert!(!has_method_call("let café = 1;", "transaction"));
+        assert!(has_method_call(
+            "let café = conn.transaction();",
+            "transaction"
+        ));
+        assert!(!has_method_call("x.()", ""));
+    }
+
+    #[test]
+    fn strip_fast_path_and_span_copy_preserve_utf8_and_ast_strip_parity() {
+        let src = "let café = x + y;\nlet r = foo / bar; // trailing\nasync fn f<'a>(s: &'a str) { let _ = \"hi\"; }\n";
+        let full = strip_rust_file(src);
+        let for_ast = strip_rust_file_for_ast(src);
+        assert_eq!(full.len(), for_ast.len());
+        assert_eq!(full[0].code, "let café = x + y;");
+        assert_eq!(full[1].code, "let r = foo / bar; ");
+        assert_eq!(full[2].code, "async fn f<'a>(s: &'a str) { let _ = \"\"; }");
+        for (a, b) in full.iter().zip(for_ast.iter()) {
+            assert_eq!(a.code, b.code);
+            assert_eq!(a.in_async_fn, b.in_async_fn);
+        }
     }
 }

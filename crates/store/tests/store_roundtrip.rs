@@ -2,7 +2,6 @@
 //! filtering, pruning, schema validation, concurrent companion upserts, and sync/async bridging.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::error::Error;
 
 use unsloppy_schema::types::{
     AuditSummary, CodeAssumptions, Finding, Lang, Layer, Severity, Status, TestCounts,
@@ -12,8 +11,6 @@ use unsloppy_store::{
     MAX_RETAINED_RUNS, SCHEMA_KIND, SCHEMA_VERSION, StoreError, SyncStore, UnsloppyStore,
     repo_db_path,
 };
-
-type TestResult = Result<(), Box<dyn Error>>;
 
 fn sample_finding(
     rule_id: &str,
@@ -73,13 +70,11 @@ fn sample_receipt(summary: AuditSummary) -> VerificationReceipt {
     }
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test]
-async fn memory_schema_check_run_and_finding_filters_roundtrip() -> TestResult {
-    let store = UnsloppyStore::open_memory().await?;
+async fn memory_schema_check_run_and_finding_filters_roundtrip() {
+    let store = UnsloppyStore::open_memory()
+        .await
+        .expect("open in-memory store");
     let findings = vec![
         sample_finding(
             "RUST_PROD_UNWRAP",
@@ -134,10 +129,11 @@ async fn memory_schema_check_run_and_finding_filters_roundtrip() -> TestResult {
     let summary = sample_summary(3, 3, 1, 74);
     let run_id = store
         .record_check_run("full", &summary, &findings, Some("abc1234"))
-        .await?;
+        .await
+        .expect("record check run");
     assert!(run_id >= 1);
 
-    let runs = store.recent_runs(10).await?;
+    let runs = store.recent_runs(10).await.expect("query recent runs");
     assert_eq!(runs.len(), 1);
     let run = &runs[0];
     assert_eq!(run.id, run_id);
@@ -153,36 +149,40 @@ async fn memory_schema_check_run_and_finding_filters_roundtrip() -> TestResult {
     assert!(run.tainted);
     assert!(run.receipt_json.is_none());
 
-    let all = store.latest_findings(None, None, 50).await?;
+    let all = store
+        .latest_findings(None, None, 50)
+        .await
+        .expect("load all latest findings");
     assert_eq!(all, findings);
 
     let by_rule = store
         .latest_findings(Some("RUST_PROD_UNWRAP"), None, 50)
-        .await?;
+        .await
+        .expect("filter findings by rule");
     assert_eq!(by_rule.len(), 2);
     assert!(by_rule.iter().all(|f| f.rule_id == "RUST_PROD_UNWRAP"));
 
     // Verify `instr` treats `_` literally and does not match `fooXbar.rs`.
-    let by_file = store.latest_findings(None, Some("foo_bar"), 50).await?;
+    let by_file = store
+        .latest_findings(None, Some("foo_bar"), 50)
+        .await
+        .expect("filter findings by file substring");
     assert_eq!(by_file.len(), 1);
     assert_eq!(by_file[0].file, "src/api/foo_bar.rs");
 
     let combined_limited = store
         .latest_findings(Some("RUST_PROD_UNWRAP"), Some("src/api"), 1)
-        .await?;
+        .await
+        .expect("filter findings by rule and file with limit");
     assert_eq!(combined_limited.len(), 1);
     assert_eq!(combined_limited[0].file, "src/api/foo_bar.rs");
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test]
-async fn gate_receipt_roundtrip_preserves_latest_check_findings() -> TestResult {
-    let store = UnsloppyStore::open_memory().await?;
+async fn gate_receipt_roundtrip_preserves_latest_check_findings() {
+    let store = UnsloppyStore::open_memory()
+        .await
+        .expect("open in-memory store");
     let check_findings = vec![sample_finding(
         "RUST_PROD_UNWRAP",
         Lang::Rust,
@@ -198,13 +198,17 @@ async fn gate_receipt_roundtrip_preserves_latest_check_findings() -> TestResult 
             &check_findings,
             Some("deadbeef"),
         )
-        .await?;
+        .await
+        .expect("record check run");
 
     let receipt = sample_receipt(sample_summary(0, 1, 0, 96));
-    let gate_id = store.record_gate_receipt(&receipt).await?;
+    let gate_id = store
+        .record_gate_receipt(&receipt)
+        .await
+        .expect("record gate receipt");
     assert!(gate_id >= 2);
 
-    let runs = store.recent_runs(5).await?;
+    let runs = store.recent_runs(5).await.expect("query recent runs");
     assert_eq!(runs.len(), 2);
     assert_eq!(runs[0].id, gate_id);
     assert_eq!(runs[0].scope, "gate");
@@ -213,29 +217,30 @@ async fn gate_receipt_roundtrip_preserves_latest_check_findings() -> TestResult 
     assert!(runs[0].receipt_json.is_some());
     assert_eq!(runs[1].scope, "changed");
 
-    let raw_receipt = store.latest_gate_receipt_json().await?;
-    let Some(raw_json) = raw_receipt else {
-        return Err("expected latest_gate_receipt_json to return stored receipt".into());
-    };
-    let decoded: VerificationReceipt = serde_json::from_str(&raw_json)?;
+    let raw_json = store
+        .latest_gate_receipt_json()
+        .await
+        .expect("query latest gate receipt")
+        .expect("latest_gate_receipt_json should return stored receipt");
+    let decoded: VerificationReceipt =
+        serde_json::from_str(&raw_json).expect("deserialize verification receipt JSON");
     assert_eq!(decoded, receipt);
 
     // Latest check findings must remain queryable even after a gate receipt row is inserted.
-    let latest = store.latest_findings(None, None, 10).await?;
+    let latest = store
+        .latest_findings(None, None, 10)
+        .await
+        .expect("query latest check findings");
     assert_eq!(latest, check_findings);
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn companion_cache_concurrent_upserts_preserve_distinct_tools() -> TestResult {
-    let dir = tempfile::tempdir()?;
+async fn companion_cache_concurrent_upserts_preserve_distinct_tools() {
+    let dir = tempfile::tempdir().expect("create temp directory");
     let db_path = dir.path().join("concurrent.db");
-    let store = UnsloppyStore::open_file(&db_path).await?;
+    let store = UnsloppyStore::open_file(&db_path)
+        .await
+        .expect("open file-backed store");
 
     let tools = [
         ("deslopfy", "fp-deslopfy-1", "DESLOPFY_CLONE"),
@@ -264,15 +269,22 @@ async fn companion_cache_concurrent_upserts_preserve_distinct_tools() -> TestRes
     }
 
     for handle in handles {
-        handle.await??;
+        handle
+            .await
+            .expect("join companion upsert task")
+            .expect("concurrent companion upsert should succeed");
     }
 
     // Overwrite a single tool and verify all other tool rows stay intact.
     store
         .upsert_companion_entry("deslopfy", "fp-deslopfy-2", &[])
-        .await?;
+        .await
+        .expect("overwrite deslopfy cache entry");
 
-    let loaded = store.load_companion_cache().await?;
+    let loaded = store
+        .load_companion_cache()
+        .await
+        .expect("load companion cache");
     assert_eq!(loaded.len(), 5);
     assert_eq!(loaded["deslopfy"].0, "fp-deslopfy-2");
     assert!(loaded["deslopfy"].1.is_empty());
@@ -281,17 +293,13 @@ async fn companion_cache_concurrent_upserts_preserve_distinct_tools() -> TestRes
     assert_eq!(loaded["deslop_please"].0, "fp-please-1");
     assert_eq!(loaded["tokensave"].0, "fp-tokensave-1");
     assert_eq!(loaded["antislop"].0, "fp-antislop-1");
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test]
-async fn run_pruning_keeps_latest_fifty_runs_only() -> TestResult {
-    let store = UnsloppyStore::open_memory().await?;
+async fn run_pruning_keeps_latest_fifty_runs_only() {
+    let store = UnsloppyStore::open_memory()
+        .await
+        .expect("open in-memory store");
     let total_runs = MAX_RETAINED_RUNS + 5;
 
     for idx in 1..=total_runs {
@@ -305,41 +313,43 @@ async fn run_pruning_keeps_latest_fifty_runs_only() -> TestResult {
         );
         store
             .record_check_run("full", &sample_summary(0, 1, 0, 99), &[finding], None)
-            .await?;
+            .await
+            .expect("record check run for pruning test");
     }
 
-    let runs = store.recent_runs(100).await?;
+    let runs = store.recent_runs(100).await.expect("query recent runs");
     assert_eq!(runs.len(), MAX_RETAINED_RUNS);
     assert!(runs[0].id > runs[MAX_RETAINED_RUNS - 1].id);
 
-    let latest = store.latest_findings(None, None, 10).await?;
+    let latest = store
+        .latest_findings(None, None, 10)
+        .await
+        .expect("query latest findings");
     assert_eq!(latest.len(), 1);
     assert_eq!(latest[0].file, format!("src/file_{total_runs}.rs"));
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test]
-async fn schema_mismatch_rejects_foreign_or_future_databases() -> TestResult {
-    let dir = tempfile::tempdir()?;
+async fn schema_mismatch_rejects_foreign_or_future_databases() {
+    let dir = tempfile::tempdir().expect("create temp directory");
 
     let foreign_path = dir.path().join("foreign.db");
     let foreign_str = foreign_path
         .to_str()
-        .ok_or("temp foreign db path is not valid UTF-8")?;
-    let foreign_db = turso::Builder::new_local(foreign_str).build().await?;
-    let foreign_conn = foreign_db.connect()?;
+        .expect("temp foreign db path should be valid UTF-8");
+    let foreign_db = turso::Builder::new_local(foreign_str)
+        .build()
+        .await
+        .expect("create foreign turso db");
+    let foreign_conn = foreign_db.connect().expect("connect to foreign db");
     foreign_conn
         .execute_batch(
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              INSERT INTO meta (key, value) VALUES ('kind', 'other-app');
              INSERT INTO meta (key, value) VALUES ('version', '1');",
         )
-        .await?;
+        .await
+        .expect("seed foreign meta table");
     drop(foreign_conn);
     drop(foreign_db);
 
@@ -349,9 +359,12 @@ async fn schema_mismatch_rejects_foreign_or_future_databases() -> TestResult {
     let future_path = dir.path().join("future.db");
     let future_str = future_path
         .to_str()
-        .ok_or("temp future db path is not valid UTF-8")?;
-    let future_db = turso::Builder::new_local(future_str).build().await?;
-    let future_conn = future_db.connect()?;
+        .expect("temp future db path should be valid UTF-8");
+    let future_db = turso::Builder::new_local(future_str)
+        .build()
+        .await
+        .expect("create future turso db");
+    let future_conn = future_db.connect().expect("connect to future db");
     future_conn
         .execute_batch(&format!(
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -359,23 +372,18 @@ async fn schema_mismatch_rejects_foreign_or_future_databases() -> TestResult {
              INSERT INTO meta (key, value) VALUES ('version', '{}');",
             SCHEMA_VERSION + 99
         ))
-        .await?;
+        .await
+        .expect("seed future meta table");
     drop(future_conn);
     drop(future_db);
 
     let err = UnsloppyStore::open_file(&future_path).await;
     assert!(matches!(err, Err(StoreError::SchemaMismatch { .. })));
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[test]
-fn repo_db_path_stays_outside_repository_and_is_deterministic() -> TestResult {
-    let dir = tempfile::tempdir()?;
+fn repo_db_path_stays_outside_repository_and_is_deterministic() {
+    let dir = tempfile::tempdir().expect("create temp directory");
     let first = repo_db_path(dir.path());
     let second = repo_db_path(dir.path());
 
@@ -385,18 +393,13 @@ fn repo_db_path_stays_outside_repository_and_is_deterministic() -> TestResult {
     let rendered = first.to_string_lossy();
     assert!(rendered.contains("unsloppy"));
     assert!(rendered.contains("store"));
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[test]
-fn sync_store_roundtrips_in_plain_sync_thread() -> TestResult {
-    let dir = tempfile::tempdir()?;
+fn sync_store_roundtrips_in_plain_sync_thread() {
+    let dir = tempfile::tempdir().expect("create temp directory");
     let db_path = dir.path().join("sync-plain.db");
-    let store = SyncStore::open_file(&db_path)?;
+    let store = SyncStore::open_file(&db_path).expect("open sync store");
 
     let finding = sample_finding(
         "RUST_PROD_UNWRAP",
@@ -406,42 +409,46 @@ fn sync_store_roundtrips_in_plain_sync_thread() -> TestResult {
         "src/main.rs",
         42,
     );
-    store.upsert_companion_entry("deslopfy", "fp-sync-1", std::slice::from_ref(&finding))?;
-    let cache = store.load_companion_cache()?;
+    store
+        .upsert_companion_entry("deslopfy", "fp-sync-1", std::slice::from_ref(&finding))
+        .expect("upsert companion entry");
+    let cache = store.load_companion_cache().expect("load companion cache");
     assert_eq!(cache.len(), 1);
     assert_eq!(cache["deslopfy"].0, "fp-sync-1");
     assert_eq!(cache["deslopfy"].1, vec![finding.clone()]);
 
-    let run_id = store.record_check_run(
-        "full",
-        &sample_summary(1, 0, 0, 88),
-        std::slice::from_ref(&finding),
-        Some("11223344"),
-    )?;
+    let run_id = store
+        .record_check_run(
+            "full",
+            &sample_summary(1, 0, 0, 88),
+            std::slice::from_ref(&finding),
+            Some("11223344"),
+        )
+        .expect("record check run");
     assert!(run_id >= 1);
 
-    let runs = store.recent_runs(5)?;
+    let runs = store.recent_runs(5).expect("query recent runs");
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].id, run_id);
 
-    let latest = store.latest_findings(Some("RUST_PROD_UNWRAP"), None, 5)?;
+    let latest = store
+        .latest_findings(Some("RUST_PROD_UNWRAP"), None, 5)
+        .expect("query latest findings");
     assert_eq!(latest, vec![finding]);
 
     let receipt = sample_receipt(sample_summary(0, 0, 0, 100));
-    store.record_gate_receipt(&receipt)?;
-    let raw = store.latest_gate_receipt_json()?;
+    store
+        .record_gate_receipt(&receipt)
+        .expect("record gate receipt");
+    let raw = store
+        .latest_gate_receipt_json()
+        .expect("query latest gate receipt");
     assert!(raw.is_some());
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test]
-async fn sync_store_works_inside_current_thread_tokio_and_spawn_blocking() -> TestResult {
-    let dir = tempfile::tempdir()?;
+async fn sync_store_works_inside_current_thread_tokio_and_spawn_blocking() {
+    let dir = tempfile::tempdir().expect("create temp directory");
     let db_path = dir.path().join("sync-current-thread.db");
 
     // 1. Inside tokio::task::spawn_blocking (mirrors unsloppy-mcp execution).
@@ -452,24 +459,20 @@ async fn sync_store_works_inside_current_thread_tokio_and_spawn_blocking() -> Te
         store.record_check_run("changed", &sample_summary(0, 0, 0, 100), &[], None)?;
         Ok(())
     })
-    .await??;
+    .await
+    .expect("join spawn_blocking task")
+    .expect("sync store operations inside spawn_blocking should succeed");
 
     // 2. Directly on a current-thread Tokio worker thread (must not panic).
-    let direct = SyncStore::open_file(&db_path)?;
-    let cache = direct.load_companion_cache()?;
+    let direct = SyncStore::open_file(&db_path).expect("open sync store on current-thread runtime");
+    let cache = direct.load_companion_cache().expect("load companion cache");
     assert_eq!(cache["tokensave"].0, "fp-blocking-1");
-    assert_eq!(direct.recent_runs(5)?.len(), 1);
-
-    Ok(())
+    assert_eq!(direct.recent_runs(5).expect("query recent runs").len(), 1);
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sync_store_works_inside_multi_thread_tokio_and_spawn_blocking() -> TestResult {
-    let dir = tempfile::tempdir()?;
+async fn sync_store_works_inside_multi_thread_tokio_and_spawn_blocking() {
+    let dir = tempfile::tempdir().expect("create temp directory");
     let db_path = dir.path().join("sync-multi-thread.db");
 
     let blocking_path = db_path.clone();
@@ -478,32 +481,33 @@ async fn sync_store_works_inside_multi_thread_tokio_and_spawn_blocking() -> Test
         store.upsert_companion_entry("antislop", "fp-mt-1", &[])?;
         Ok(())
     })
-    .await??;
+    .await
+    .expect("join spawn_blocking task")
+    .expect("sync store upsert inside spawn_blocking should succeed");
 
-    let direct = SyncStore::open_file(&db_path)?;
-    direct.upsert_companion_entry("deslop_please", "fp-mt-2", &[])?;
-    let cache = direct.load_companion_cache()?;
+    let direct = SyncStore::open_file(&db_path).expect("open sync store on multi-thread runtime");
+    direct
+        .upsert_companion_entry("deslop_please", "fp-mt-2", &[])
+        .expect("upsert second companion entry");
+    let cache = direct.load_companion_cache().expect("load companion cache");
     assert_eq!(cache.len(), 2);
     assert_eq!(cache["antislop"].0, "fp-mt-1");
     assert_eq!(cache["deslop_please"].0, "fp-mt-2");
-
-    Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "Integration test combines `?` error propagation with standard assert macros"
-)]
 #[tokio::test]
-async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip() -> TestResult {
-    let dir = tempfile::tempdir()?;
+async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip() {
+    let dir = tempfile::tempdir().expect("create temp directory");
     let db_path = dir.path().join("legacy-v1.db");
     let db_str = db_path
         .to_str()
-        .ok_or("temp v1 db path is not valid UTF-8")?;
+        .expect("temp v1 db path should be valid UTF-8");
 
-    let v1_db = turso::Builder::new_local(db_str).build().await?;
-    let v1_conn = v1_db.connect()?;
+    let v1_db = turso::Builder::new_local(db_str)
+        .build()
+        .await
+        .expect("create legacy v1 turso db");
+    let v1_conn = v1_db.connect().expect("connect to legacy v1 db");
     v1_conn
         .execute_batch(&format!(
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -551,22 +555,31 @@ async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip
              INSERT INTO companion_cache (tool, fingerprint, findings_json, updated_at)
              VALUES ('deslopfy', 'fp-v1', '[]', '2026-12-20T00:00:00Z');"
         ))
-        .await?;
+        .await
+        .expect("seed legacy v1 schema and rows");
     drop(v1_conn);
     drop(v1_db);
 
-    let migrated = UnsloppyStore::open_file(&db_path).await?;
-    let runs = migrated.recent_runs(10).await?;
+    let migrated = UnsloppyStore::open_file(&db_path)
+        .await
+        .expect("migrate v1 store to v2");
+    let runs = migrated.recent_runs(10).await.expect("query migrated runs");
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].id, 1);
     assert_eq!(runs[0].score, 80);
 
-    let run_findings = migrated.findings_for_run(1, 50).await?;
+    let run_findings = migrated
+        .findings_for_run(1, 50)
+        .await
+        .expect("query migrated findings");
     assert_eq!(run_findings.len(), 1);
     assert_eq!(run_findings[0].rule_id, "RUST_PROD_UNWRAP");
     assert_eq!(run_findings[0].file, "src/lib.rs");
 
-    let comp = migrated.load_companion_cache().await?;
+    let comp = migrated
+        .load_companion_cache()
+        .await
+        .expect("load migrated companion cache");
     assert_eq!(
         comp.get("deslopfy").map(|(fp, _)| fp.as_str()),
         Some("fp-v1")
@@ -588,7 +601,8 @@ async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip
                 ),
             ],
         )
-        .await?;
+        .await
+        .expect("save core file scan cache entries");
     migrated
         .save_file_scan_entries(
             "pack:rust",
@@ -598,18 +612,35 @@ async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip
                 "{\"findings\":[]}".to_owned(),
             )],
         )
-        .await?;
-    let core_before = migrated.load_file_scan_cache("core").await?;
+        .await
+        .expect("save rust pack file scan cache entries");
+    let core_before = migrated
+        .load_file_scan_cache("core")
+        .await
+        .expect("load core file scan cache before prune");
     assert_eq!(core_before.len(), 2);
     assert_eq!(core_before["src/lib.rs"].0, "fp-a");
 
     let keep = BTreeSet::from(["src/lib.rs".to_owned()]);
-    migrated.prune_file_scan_cache("core", &keep).await?;
-    let core_after = migrated.load_file_scan_cache("core").await?;
+    migrated
+        .prune_file_scan_cache("core", &keep)
+        .await
+        .expect("prune stale core cache entries");
+    let core_after = migrated
+        .load_file_scan_cache("core")
+        .await
+        .expect("load core file scan cache after prune");
     assert_eq!(core_after.len(), 1);
     assert!(core_after.contains_key("src/lib.rs"));
     assert!(!core_after.contains_key("src/old.rs"));
-    assert_eq!(migrated.load_file_scan_cache("pack:rust").await?.len(), 1);
+    assert_eq!(
+        migrated
+            .load_file_scan_cache("pack:rust")
+            .await
+            .expect("load rust pack cache")
+            .len(),
+        1
+    );
 
     migrated
         .save_tool_probe_entries(&[
@@ -624,8 +655,12 @@ async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip
                 "cargo 1.101.0".to_owned(),
             ),
         ])
-        .await?;
-    let probes = migrated.load_tool_probe_cache().await?;
+        .await
+        .expect("save tool probe cache entries");
+    let probes = migrated
+        .load_tool_probe_cache()
+        .await
+        .expect("load tool probe cache");
     assert_eq!(probes.len(), 2);
     assert_eq!(
         probes["rustc"],
@@ -634,33 +669,49 @@ async fn v1_database_migrates_non_destructively_to_v2_and_cache_tables_roundtrip
 
     // Upsert updates existing entry cleanly and SyncStore mirrors async methods.
     let sync_path = db_path.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), StoreError> {
-        let sync = SyncStore::open_file(&sync_path)?;
-        assert_eq!(sync.findings_for_run(1, 10)?.len(), 1);
+    tokio::task::spawn_blocking(move || {
+        let sync = SyncStore::open_file(&sync_path).expect("open migrated sync store");
+        assert_eq!(
+            sync.findings_for_run(1, 10)
+                .expect("query sync findings")
+                .len(),
+            1
+        );
         sync.save_tool_probe_entries(&[(
             "rustc".to_owned(),
             "bin-fp-3".to_owned(),
             "rustc 1.102.0".to_owned(),
-        )])?;
-        let updated = sync.load_tool_probe_cache()?;
+        )])
+        .expect("update rustc tool probe");
+        let updated = sync
+            .load_tool_probe_cache()
+            .expect("reload updated tool probe cache");
         assert_eq!(updated["rustc"].1, "rustc 1.102.0");
-        let sync_core = sync.load_file_scan_cache("core")?;
+        let sync_core = sync
+            .load_file_scan_cache("core")
+            .expect("load core cache from sync store");
         assert_eq!(sync_core.len(), 1);
-        Ok(())
     })
-    .await??;
+    .await
+    .expect("join sync store verification task");
 
     drop(migrated);
-    let verify_db = turso::Builder::new_local(db_str).build().await?;
-    let verify_conn = verify_db.connect()?;
+    let verify_db = turso::Builder::new_local(db_str)
+        .build()
+        .await
+        .expect("reopen migrated db for schema check");
+    let verify_conn = verify_db.connect().expect("connect to verify db");
     let mut rows = verify_conn
         .query("SELECT value FROM meta WHERE key = 'version'", ())
-        .await?;
-    let ver_row = rows.next().await?.ok_or("missing meta version row")?;
+        .await
+        .expect("query meta version row");
+    let ver_row = rows
+        .next()
+        .await
+        .expect("advance meta version cursor")
+        .expect("meta version row should exist");
     assert_eq!(
-        ver_row.get_value(0)?,
+        ver_row.get_value(0).expect("read meta version value"),
         turso::Value::Text(SCHEMA_VERSION.to_string())
     );
-
-    Ok(())
 }

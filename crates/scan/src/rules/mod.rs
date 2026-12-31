@@ -12,11 +12,12 @@ use std::path::Path;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use unsloppy_policy::waiver::InlineWaiver;
-use unsloppy_schema::types::{CustomRule, FileScope, Finding, Lang, Layer, RepoConfig, Severity};
+use unsloppy_schema::types::{CustomRule, FileScope, Finding, Lang, RepoConfig, Severity};
 
 use self::predicates::{
-    TrivialWaiverPolicy, eval_inline_waiver, find_hardcoded_local_path, has_cryptic_error_literal,
-    has_hardcoded_secret, has_non_atomic_secret_write, may_contain_direct_write,
+    CoreFindingSpec, TrivialWaiverPolicy, core_finding, count_byte, eval_inline_waiver,
+    find_hardcoded_local_path, has_cryptic_error_literal, has_hardcoded_secret,
+    has_non_atomic_secret_write, is_generated_artifact, may_contain_direct_write,
     may_contain_error_call, may_contain_local_path, may_contain_secret,
 };
 use crate::alloc_util::{BumpVec, collect_lines_in_bump, with_scan_arena};
@@ -245,16 +246,18 @@ fn scan_single_core_file(
 
     if check_large_file && !is_generated && line_count > max_lines {
         out.findings.push(core_finding(
-            "CORE_LARGE_FILE",
-            Severity::Warning,
+            CoreFindingSpec {
+                rule_id: "CORE_LARGE_FILE",
+                severity: Severity::Warning,
+                why: "Oversized files mix unrelated logic and slow both human comprehension and agent edits.",
+                fix: "Extract cohesive submodules so each file focuses on one clear responsibility.",
+            },
             file,
             1,
             format!(
                 "File '{}' has {} lines, exceeding the {} line limit.",
                 file.rel_path, line_count, max_lines
             ),
-            "Oversized files mix unrelated logic and slow both human comprehension and agent edits.",
-            "Extract cohesive submodules so each file focuses on one clear responsibility.",
             &format!("total lines: {line_count}"),
         ));
     }
@@ -342,56 +345,64 @@ fn scan_file_lines(
 
         if check_secret && has_hardcoded_secret(trimmed) {
             out.findings.push(core_finding(
-                "CORE_HARDCODED_SECRET",
-                Severity::Error,
+                CoreFindingSpec {
+                    rule_id: "CORE_HARDCODED_SECRET",
+                    severity: Severity::Error,
+                    why: "Credentials checked into source control expose accounts and require immediate key revocation.",
+                    fix: "Load the secret at runtime from an environment variable or secret manager.",
+                },
                 file,
                 line_no,
                 "Suspected hardcoded API secret or private key literal found in source code."
                     .to_string(),
-                "Credentials checked into source control expose accounts and require immediate key revocation.",
-                "Load the secret at runtime from an environment variable or secret manager.",
                 "[redacted secret candidate]",
             ));
         }
 
         if check_local_path && let Some(leaked) = find_hardcoded_local_path(trimmed) {
             out.findings.push(core_finding(
-                "CORE_HARDCODED_LOCAL_PATH",
-                Severity::Warning,
+                CoreFindingSpec {
+                    rule_id: "CORE_HARDCODED_LOCAL_PATH",
+                    severity: Severity::Warning,
+                    why: "Machine-specific `/Users/<name>/`, `/home/<name>/`, or `C:\\Users\\<name>\\` paths fail on other developer machines and CI and leak local usernames.",
+                    fix: "Derive the directory from `$HOME`/`%USERPROFILE%`, `dirs`/`os.homedir()`, or a workspace-relative path.",
+                },
                 file,
                 line_no,
                 format!(
                     "Hardcoded local user directory path `{leaked}` breaks portability across machines."
                 ),
-                "Machine-specific `/Users/<name>/`, `/home/<name>/`, or `C:\\Users\\<name>\\` paths fail on other developer machines and CI and leak local usernames.",
-                "Derive the directory from `$HOME`/`%USERPROFILE%`, `dirs`/`os.homedir()`, or a workspace-relative path.",
                 trimmed,
             ));
         }
 
         if check_write && has_non_atomic_secret_write(trimmed) {
             out.findings.push(core_finding(
-                "CORE_NON_ATOMIC_SECRET_WRITE",
-                Severity::Error,
+                CoreFindingSpec {
+                    rule_id: "CORE_NON_ATOMIC_SECRET_WRITE",
+                    severity: Severity::Error,
+                    why: "Truncating and writing directly leaves empty or half-written credentials if the process crashes.",
+                    fix: "Write to a temporary file in the same directory, sync it, and rename atomically into place.",
+                },
                 file,
                 line_no,
                 "Direct non-atomic write detected on a secret, token, or config path.".to_string(),
-                "Truncating and writing directly leaves empty or half-written credentials if the process crashes.",
-                "Write to a temporary file in the same directory, sync it, and rename atomically into place.",
                 trimmed,
             ));
         }
 
         if check_cryptic && has_cryptic_error_literal(trimmed) {
             out.findings.push(core_finding(
-                "CORE_CRYPTIC_ERROR_COPY",
-                Severity::Warning,
+                CoreFindingSpec {
+                    rule_id: "CORE_CRYPTIC_ERROR_COPY",
+                    severity: Severity::Warning,
+                    why: "Self-explanatory errors let users fix problems immediately instead of hunting through source code.",
+                    fix: "Include what operation failed, which input caused it, and what step fixes it.",
+                },
                 file,
                 line_no,
                 "Error message uses a generic placeholder like \"error\" or \"failed\" with no actionable context."
                     .to_string(),
-                "Self-explanatory errors let users fix problems immediately instead of hunting through source code.",
-                "Include what operation failed, which input caused it, and what step fixes it.",
                 trimmed,
             ));
         }
@@ -403,13 +414,15 @@ fn scan_file_lines(
                 .any(|pat| trimmed.contains(pat.as_str()))
             {
                 out.findings.push(core_finding(
-                    &rule.id,
-                    rule.severity,
+                    CoreFindingSpec {
+                        rule_id: &rule.id,
+                        severity: rule.severity,
+                        why: &rule.why,
+                        fix: &rule.fix,
+                    },
                     file,
                     line_no,
                     rule.summary.clone(),
-                    &rule.why,
-                    &rule.fix,
                     trimmed,
                 ));
             }
@@ -417,58 +430,4 @@ fn scan_file_lines(
     }
 
     prod_line_count
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Shared internal constructor avoids repeating Finding struct literals across core rules"
-)]
-fn core_finding(
-    rule_id: &str,
-    severity: Severity,
-    file: &ScannedFile,
-    line: usize,
-    what: String,
-    why: &str,
-    fix: &str,
-    snippet: &str,
-) -> Finding {
-    Finding {
-        rule_id: rule_id.to_string(),
-        lang: file.lang,
-        layer: Layer::StaticD0,
-        severity,
-        file: file.rel_path.clone(),
-        line,
-        what,
-        why: why.to_string(),
-        fix: fix.to_string(),
-        snippet: snippet.to_string(),
-    }
-}
-
-fn count_byte(line: &str, needle: u8) -> isize {
-    isize::try_from(line.bytes().filter(|&b| b == needle).count()).unwrap_or(0)
-}
-
-/// Returns `true` for machine-generated files (completion specs or explicit generator headers)
-/// that should not trigger `CORE_LARGE_FILE` manual-splitting warnings.
-fn is_generated_artifact(rel_path: &str, lines: &[&str]) -> bool {
-    if rel_path.starts_with("completions/")
-        || rel_path.contains("/completions/")
-        || rel_path.ends_with(".generated.ts")
-        || rel_path.ends_with(".generated.rs")
-        || rel_path.ends_with(".pb.go")
-        || rel_path.ends_with(".pb.rs")
-    {
-        return true;
-    }
-    lines.iter().take(6).any(|line| {
-        let lower = line.to_ascii_lowercase();
-        lower.contains("auto-generated")
-            || lower.contains("autogenerated")
-            || lower.contains("@generated")
-            || lower.contains("do not edit")
-            || lower.contains("code generated by")
-    })
 }

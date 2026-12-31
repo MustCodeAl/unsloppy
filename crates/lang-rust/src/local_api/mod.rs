@@ -326,19 +326,19 @@ mod tests {
         let id = API_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("deslop-api-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("src")).expect("create test directory");
         fs::write(
             dir.join("Cargo.toml"),
             "[package]\nname = \"my_lib\"\nversion = \"0.3.2\"\ndescription = \"Demo crate\"\n[features]\nserde = []\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("src/lib.rs"),
             "//! Typed demo library.\n\npub struct Client {\n    id: u64,\n}\n\npub fn connect(\n    addr: &str,\n) -> Client {\n    let _ = addr;\n    Client { id: 1 }\n}\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
-        let api = inspect_local_crate(&dir, "my-lib", None).unwrap();
+        let api = inspect_local_crate(&dir, "my-lib", None).expect("inspect local crate surface");
         assert_eq!(api.name, "my_lib");
         assert_eq!(api.version.as_deref(), Some("0.3.2"));
         assert_eq!(api.features, vec!["serde".to_string()]);
@@ -359,29 +359,29 @@ mod tests {
         let id = API_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("deslop-api-ext-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("src/nested")).unwrap();
+        fs::create_dir_all(dir.join("src/nested")).expect("create test directory");
         fs::write(
             dir.join("Cargo.toml"),
             "[package]\nname = \"ext_lib\"\nversion = \"0.1.0\"\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("src/lib.rs"),
             "//! Root summary.\npub mod sub;\npub mod nested;\n#[cfg(test)]\npub mod test_only {}\n#[cfg(test)]\npub fn test_helper() {}\npub type Alias<T> = Option<T>;\npub const MAX_ITEMS: usize = 60;\npub use nested::Widget;\npub fn long_generic<\n    T: Clone,\n    U: Send,\n>(a: T, b: U) -> (T, U)\nwhere\n    T: Sync,\n{\n    (a, b)\n}\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("src/sub.rs"),
             "pub struct SubCfg { pub x: i32 }\npub fn init() {}\npub use crate::nested::Widget;\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
         fs::write(
             dir.join("src/nested/mod.rs"),
             "pub struct Widget;\npub enum Mode { Fast }\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
-        let api = inspect_local_crate(&dir, "ext_lib", None).unwrap();
+        let api = inspect_local_crate(&dir, "ext_lib", None).expect("inspect local crate surface");
         assert!(
             api.pub_items
                 .iter()
@@ -429,8 +429,9 @@ mod tests {
         );
         assert!(!api.pub_items.iter().any(|i| i.contains("sub::pub use")));
 
-        fs::write(dir.join("src/lib.rs"), "//! Fallback summary.\npub fn valid_after_broken(x: i32) { let _ = x; }\nfn broken( {\n").unwrap();
-        let fallback = inspect_local_crate(&dir, "ext_lib", None).unwrap();
+        fs::write(dir.join("src/lib.rs"), "//! Fallback summary.\npub fn valid_after_broken(x: i32) { let _ = x; }\nfn broken( {\n").expect("write test fixture file");
+        let fallback =
+            inspect_local_crate(&dir, "ext_lib", None).expect("inspect local crate surface");
         assert_eq!(fallback.doc_summary, vec!["Fallback summary.".to_string()]);
         assert!(
             fallback

@@ -2,6 +2,14 @@
 
 All notable changes to `unsloppy` are documented in this file.
 
+## [0.10.2] - 2026-12-31
+
+### Changed
+
+- **Engine runner and cache modularization (`crates/engine/src/runner/{mod,check,gate,helpers}.rs`, `crates/engine/src/native_cache/{mod,core,tags}.rs`, `crates/engine/src/companion_cache.rs`, `crates/engine/src/companion_findings.rs`)**: Grouped `runner`, `check`, `gate`, and `helpers` under `crates/engine/src/runner/` to keep `crates/engine/src/` within directory width limits while preserving `unsloppy_engine::runner::*`; extracted shared Turso cache policy, stamping, and pruning helpers into `native_cache/core.rs`; decomposed `CompanionFingerprints::compute` into cohesive helpers; and replaced five duplicated companion-cache closures with a shared `run_cached_companion` helper.
+- **Complexity and AST deduplication refactors (`crates/lang-rust/src/{ast/common,ast/macro_descent,ast/regions,doctor_init,scan/source}.rs`, `crates/report/src/render/{human,verbose}.rs`, `crates/scan/src/ui_rules/html.rs`)**: Moved `has_test_attr`/`item_attrs` ownership to `ast::common` with shared `item_attrs_mut`, replaced repeated doctor probe spawns with a declarative table, split `scan_single_rust_file`, `render_check_human`, `render_rule_entry`, `render_verbose_group`, and `scan_html_document` into cohesive helpers, and replaced direct prefix slicing in `find_block_line_offset` with checked slicing.
+- **Dependencies and copy hygiene (`Cargo.toml`, `crates/cli/Cargo.toml`, `crates/cli/src/args/usage_tests.rs`, `crates/cli/src/{cmd_catalog,cmd_lifecycle,cmd_manage,commands}.rs`, `crates/engine/src/{companion_antislop,companions/tokensave,selftest}.rs`)**: Upgraded `usage-rs` from `7.7` to `7.8` (aligned with `usage-ide-completions 0.1.0` and `usage-mcp-bridge 0.1.0`), upgraded `usage-lib` dev-dependency from `7.7` to `8.0`, refreshed patch dependencies (`rmcp`, `tokio`, `syn`, `proc-macro2`, `serde_json`, `thiserror`), replaced em dashes in authored CLI messages, docs, and companion strings with colons or commas, and updated the stale `deslop` doc reference in `companions/tokensave.rs`.
+
 ## [0.10.1] - 2026-12-29
 
 ### Changed

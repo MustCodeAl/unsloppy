@@ -96,8 +96,7 @@ pub(crate) fn parse_macro_body(mac: &Macro) -> Option<ParsedMacroBody> {
         .path
         .segments
         .last()
-        .map(|seg| seg.ident.to_string())
-        .unwrap_or_default();
+        .map_or_default(|seg| seg.ident.to_string());
     if is_non_control_flow_macro(mac, &last_ident) {
         return None;
     }
@@ -172,23 +171,8 @@ fn parse_cfg_if(input: ParseStream<'_>) -> syn::Result<File> {
 }
 
 fn prepend_item_attrs(item: &mut Item, branch_attrs: &[Attribute]) {
-    let target = match item {
-        Item::Const(i) => &mut i.attrs,
-        Item::Enum(i) => &mut i.attrs,
-        Item::ExternCrate(i) => &mut i.attrs,
-        Item::Fn(i) => &mut i.attrs,
-        Item::ForeignMod(i) => &mut i.attrs,
-        Item::Impl(i) => &mut i.attrs,
-        Item::Macro(i) => &mut i.attrs,
-        Item::Mod(i) => &mut i.attrs,
-        Item::Static(i) => &mut i.attrs,
-        Item::Struct(i) => &mut i.attrs,
-        Item::Trait(i) => &mut i.attrs,
-        Item::TraitAlias(i) => &mut i.attrs,
-        Item::Type(i) => &mut i.attrs,
-        Item::Union(i) => &mut i.attrs,
-        Item::Use(i) => &mut i.attrs,
-        _ => return,
+    let Some(target) = super::common::item_attrs_mut(item) else {
+        return;
     };
     let mut combined = branch_attrs.to_vec();
     combined.append(target);
@@ -371,7 +355,8 @@ mod tests {
         let dsl_mac = first_macro("html!(<div class=1 => />);");
         assert!(parse_macro_body(&dsl_mac).is_none());
 
-        let deep = syn::parse_file("m1!(m2!(m3!(m4!(m5!(leaf_beyond_limit())))));\n").unwrap();
+        let deep = syn::parse_file("m1!(m2!(m3!(m4!(m5!(leaf_beyond_limit())))));\n")
+            .expect("parse Rust file AST");
         let mut depth_vis = DepthCheckVisitor {
             macro_depth: 0,
             calls: 0,
@@ -379,7 +364,7 @@ mod tests {
         visit::visit_file(&mut depth_vis, &deep);
         assert_eq!(depth_vis.calls, 0);
 
-        let within = syn::parse_file("m1!(m2!(leaf_ok()));\n").unwrap();
+        let within = syn::parse_file("m1!(m2!(leaf_ok()));\n").expect("parse Rust file AST");
         visit::visit_file(&mut depth_vis, &within);
         assert_eq!(depth_vis.calls, 1);
 

@@ -48,14 +48,14 @@ fn all_9_ts_rules_prove_able_to_fail_and_pass_clean() {
     assert_eq!(tested_ids, catalog_ids);
 
     for probe in probes {
-        let bad = scan_ts_fixture(probe.bad_files).unwrap();
+        let bad = scan_ts_fixture(probe.bad_files).expect("scanner should succeed");
         assert!(
             bad.iter().any(|f| f.rule_id == probe.rule_id),
             "Rule {} failed on broken TS fixture",
             probe.rule_id
         );
 
-        let good = scan_ts_fixture(probe.good_files).unwrap();
+        let good = scan_ts_fixture(probe.good_files).expect("scanner should succeed");
         assert!(
             !good.iter().any(|f| f.rule_id == probe.rule_id),
             "Rule {} false-fired on clean TS fixture\nFindings: {good:?}",

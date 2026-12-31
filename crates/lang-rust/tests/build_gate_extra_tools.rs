@@ -30,9 +30,9 @@ fn doctor_probes_include_all_five_deep_rust_tools() {
     let id = EXTRA_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("deslop-doctor-extra-{}-{id}", std::process::id()));
     if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&dir).expect("remove test directory");
     }
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("create test directory");
 
     let probes = RustPack.doctor_probes(&dir);
     for expected in [
@@ -53,7 +53,7 @@ fn doctor_probes_include_all_five_deep_rust_tools() {
     }
 
     if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&dir).expect("remove test directory");
     }
 }
 
@@ -62,16 +62,18 @@ fn deep_rust_tools_trigger_via_config_and_coverage_threshold_and_respect_skip() 
     let id = EXTRA_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("deslop-extra-gate-{}-{id}", std::process::id()));
     if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&dir).expect("remove test directory");
     }
-    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
     fs::write(
         dir.join("Cargo.toml"),
         "[package]\nname = \"extra-demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), "pub fn ok() -> u32 { 42 }\n").unwrap();
-    fs::write(dir.join("Cargo.lock"), "# mock lockfile\nversion = 4\n").unwrap();
+    .expect("write test fixture file");
+    fs::write(dir.join("src/lib.rs"), "pub fn ok() -> u32 { 42 }\n")
+        .expect("write test fixture file");
+    fs::write(dir.join("Cargo.lock"), "# mock lockfile\nversion = 4\n")
+        .expect("write test fixture file");
 
     let skips = base_d1_skips();
 
@@ -156,6 +158,6 @@ fn deep_rust_tools_trigger_via_config_and_coverage_threshold_and_respect_skip() 
     assert!(RustPack.run_build_steps(&skipped_ctx).is_empty());
 
     if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&dir).expect("remove test directory");
     }
 }

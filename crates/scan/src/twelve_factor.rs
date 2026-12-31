@@ -129,56 +129,64 @@ pub(crate) fn scan_twelve_factor_file(
 
         if check_backing && has_hardcoded_backing_url(trimmed) {
             findings.push(twelve_factor_finding(
-                "CORE_12F_HARDCODED_BACKING_URL",
-                Severity::Warning,
+                TwelveFactorMeta {
+                    rule_id: "CORE_12F_HARDCODED_BACKING_URL",
+                    severity: Severity::Warning,
+                    why: "Hardcoding database, Redis, or broker DSNs couples code to one deploy and risks leaking credentials.",
+                    fix: "Read the attached resource URL from an environment variable (e.g. `DATABASE_URL` or `REDIS_URL`).",
+                },
                 file,
                 line_no,
                 "Hardcoded backing-service connection URL embedded in source code (Twelve-Factor III/IV)."
                     .to_string(),
-                "Hardcoding database, Redis, or broker DSNs couples code to one deploy and risks leaking credentials.",
-                "Read the attached resource URL from an environment variable (e.g. `DATABASE_URL` or `REDIS_URL`).",
                 trimmed,
             ));
         }
 
         if check_bind && !file_reads_port_env && has_hardcoded_server_bind(trimmed) {
             findings.push(twelve_factor_finding(
-                "CORE_12F_HARDCODED_SERVER_BIND",
-                Severity::Warning,
+                TwelveFactorMeta {
+                    rule_id: "CORE_12F_HARDCODED_SERVER_BIND",
+                    severity: Severity::Warning,
+                    why: "Port-bound services need the execution environment to inject the listen port across deploys and containers.",
+                    fix: "Read `PORT` from environment config (with a sensible local fallback) instead of hardcoding a fixed port.",
+                },
                 file,
                 line_no,
                 "Server binds a hardcoded literal port without reading `PORT` from the environment (Twelve-Factor VII)."
                     .to_string(),
-                "Port-bound services need the execution environment to inject the listen port across deploys and containers.",
-                "Read `PORT` from environment config (with a sensible local fallback) instead of hardcoding a fixed port.",
                 trimmed,
             ));
         }
 
         if check_daemon && !is_pattern_check_line(trimmed) && has_daemonize_or_pidfile(trimmed) {
             findings.push(twelve_factor_finding(
-                "CORE_12F_DAEMONIZE_OR_PIDFILE",
-                Severity::Warning,
+                TwelveFactorMeta {
+                    rule_id: "CORE_12F_DAEMONIZE_OR_PIDFILE",
+                    severity: Severity::Warning,
+                    why: "Twelve-factor processes must run in the foreground and let the platform or init system (systemd/Docker/k8s) supervise restarts.",
+                    fix: "Remove daemonization/PID-file management and run as a foreground process responding cleanly to `SIGTERM`.",
+                },
                 file,
                 line_no,
                 "Application process self-daemonizes or writes a `.pid` lockfile (Twelve-Factor VIII)."
                     .to_string(),
-                "Twelve-factor processes must run in the foreground and let the platform or init system (systemd/Docker/k8s) supervise restarts.",
-                "Remove daemonization/PID-file management and run as a foreground process responding cleanly to `SIGTERM`.",
                 trimmed,
             ));
         }
 
         if check_logfile && !is_pattern_check_line(trimmed) && has_logfile_routing(trimmed) {
             findings.push(twelve_factor_finding(
-                "CORE_12F_LOGFILE_ROUTING",
-                Severity::Warning,
+                TwelveFactorMeta {
+                    rule_id: "CORE_12F_LOGFILE_ROUTING",
+                    severity: Severity::Warning,
+                    why: "Writing and rotating files on local disk breaks ephemeral containers and splits log routing from the execution environment.",
+                    fix: "Emit unbuffered structured event logs to `stdout`/`stderr` and let the runtime collector route or archive them.",
+                },
                 file,
                 line_no,
                 "Application manages or rotates local log files directly instead of streaming to stdout/stderr (Twelve-Factor XI)."
                     .to_string(),
-                "Writing and rotating files on local disk breaks ephemeral containers and splits log routing from the execution environment.",
-                "Emit unbuffered structured event logs to `stdout`/`stderr` and let the runtime collector route or archive them.",
                 trimmed,
             ));
         }
@@ -215,24 +223,25 @@ fn scan_dotenv_file(file: &ScannedFile, content: &str, findings: &mut Vec<Findin
         if let Some(key) = DOTENV_SECRET_KEYS.iter().find(|k| upper.starts_with(**k)) {
             let val = trimmed
                 .split_once('=')
-                .map(|(_, v)| v.trim().trim_matches(['"', '\'']))
-                .unwrap_or("");
+                .map_or("", |(_, v)| v.trim().trim_matches(['"', '\'']));
             let val_lower = val.to_ascii_lowercase();
             if !DOTENV_PLACEHOLDERS.contains(&val_lower.as_str())
                 && !val.starts_with("${")
                 && !val.starts_with('<')
             {
                 findings.push(twelve_factor_finding(
-                    "CORE_12F_COMMITTED_DOTENV",
-                    Severity::Error,
+                    TwelveFactorMeta {
+                        rule_id: "CORE_12F_COMMITTED_DOTENV",
+                        severity: Severity::Error,
+                        why: "Checking real `.env` files into a repository violates strict config/code separation and leaks deploy credentials.",
+                        fix: "Add `.env*` to `.gitignore`, commit only `.env.example` with empty placeholders, and inject real values via the environment.",
+                    },
                     file,
                     idx + 1,
                     format!(
                         "Live `.env` file sets `{}` with a concrete value (Twelve-Factor III).",
                         key.trim_end_matches('=')
                     ),
-                    "Checking real `.env` files into a repository violates strict config/code separation and leaks deploy credentials.",
-                    "Add `.env*` to `.gitignore`, commit only `.env.example` with empty placeholders, and inject real values via the environment.",
                     "[redacted .env assignment]",
                 ));
                 break;
@@ -322,30 +331,31 @@ fn has_logfile_routing(line: &str) -> bool {
                 || line.contains("createWriteStream")))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Shared internal constructor avoids repeating Finding literals across Twelve-Factor rules"
-)]
-fn twelve_factor_finding(
-    rule_id: &str,
+#[derive(Clone, Copy)]
+struct TwelveFactorMeta {
+    rule_id: &'static str,
     severity: Severity,
+    why: &'static str,
+    fix: &'static str,
+}
+
+fn twelve_factor_finding(
+    meta: TwelveFactorMeta,
     file: &ScannedFile,
     line: usize,
     what: String,
-    why: &str,
-    fix: &str,
     snippet: &str,
 ) -> Finding {
     Finding {
-        rule_id: rule_id.to_string(),
+        rule_id: meta.rule_id.to_string(),
         lang: file.lang,
         layer: Layer::StaticD0,
-        severity,
+        severity: meta.severity,
         file: file.rel_path.clone(),
         line: line.max(1),
         what,
-        why: why.to_string(),
-        fix: fix.to_string(),
+        why: meta.why.to_string(),
+        fix: meta.fix.to_string(),
         snippet: snippet.trim().chars().take(140).collect(),
     }
 }

@@ -11,165 +11,76 @@ use crate::doctor_cache::{
     check_worktree_and_build_cache_from_inputs, probe_mbx_once, probe_worktree_cache_inputs,
 };
 
+const OPTIONAL_TOOLCHAIN_PROBES: &[(&str, &str)] = &[
+    ("rustfmt", "rustup component add rustfmt"),
+    ("cargo-clippy", "rustup component add clippy"),
+    ("cargo-deny", "cargo install cargo-deny --locked"),
+    ("cargo-audit", "cargo install cargo-audit --locked"),
+    ("cargo-outdated", "cargo install cargo-outdated --locked"),
+    ("cargo-geiger", "cargo install cargo-geiger --locked"),
+    (
+        "cargo-llvm-cov",
+        "cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview",
+    ),
+    ("cargo-mutants", "cargo install cargo-mutants --locked"),
+    (
+        "cargo-anneal",
+        "cargo install --locked cargo-anneal && cargo anneal setup",
+    ),
+    ("cargo-hakari", "cargo install cargo-hakari --locked"),
+    ("cargo-vet", "cargo install cargo-vet --locked"),
+    ("cargo-nextest", "cargo install cargo-nextest --locked"),
+    ("rust-analyzer", "rustup component add rust-analyzer"),
+];
+
+fn probe_shear_or_machete(root: &Path) -> DoctorCheck {
+    if let Some(ver) = probe_system_tool("cargo-shear", "--version", root) {
+        DoctorCheck {
+            name: "cargo-shear".to_string(),
+            level: ProbeLevel::Healthy,
+            observation: ver,
+            action: String::new(),
+        }
+    } else {
+        probe_optional(
+            "cargo-machete",
+            "--version",
+            root,
+            "cargo install cargo-shear --locked (or cargo-machete)",
+        )
+    }
+}
+
 /// Probes Rust toolchain binaries, `deslopfy`, `mbx`, and `RUSTC_WRAPPER` conflicts.
 #[must_use]
 pub fn probe_rust_environment(root: &Path) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
 
     std::thread::scope(|scope| {
-        let h_rustc = scope.spawn(|| {
+        let mut handles = Vec::with_capacity(OPTIONAL_TOOLCHAIN_PROBES.len() + 7);
+        handles.push(scope.spawn(|| {
             probe_required(
                 "rustc",
                 "--version",
                 root,
                 "Install Rust via https://rustup.rs",
             )
-        });
-        let h_cargo = scope
-            .spawn(|| probe_required("cargo", "--version", root, "Install Cargo alongside rustup"));
-        let h_fmt = scope
-            .spawn(|| probe_optional("rustfmt", "--version", root, "rustup component add rustfmt"));
-        let h_clippy = scope.spawn(|| {
-            probe_optional(
-                "cargo-clippy",
-                "--version",
-                root,
-                "rustup component add clippy",
-            )
-        });
-        let h_deny = scope.spawn(|| {
-            probe_optional(
-                "cargo-deny",
-                "--version",
-                root,
-                "cargo install cargo-deny --locked",
-            )
-        });
-        let h_audit = scope.spawn(|| {
-            probe_optional(
-                "cargo-audit",
-                "--version",
-                root,
-                "cargo install cargo-audit --locked",
-            )
-        });
-        let h_outdated = scope.spawn(|| {
-            probe_optional(
-                "cargo-outdated",
-                "--version",
-                root,
-                "cargo install cargo-outdated --locked",
-            )
-        });
-        let h_geiger = scope.spawn(|| {
-            probe_optional(
-                "cargo-geiger",
-                "--version",
-                root,
-                "cargo install cargo-geiger --locked",
-            )
-        });
-        let h_llvm_cov = scope.spawn(|| {
-            probe_optional(
-                "cargo-llvm-cov",
-                "--version",
-                root,
-                "cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview",
-            )
-        });
-        let h_careful = scope.spawn(|| probe_careful(root));
-        let h_mutants = scope.spawn(|| {
-            probe_optional(
-                "cargo-mutants",
-                "--version",
-                root,
-                "cargo install cargo-mutants --locked",
-            )
-        });
-        let h_anneal = scope.spawn(|| {
-            probe_optional(
-                "cargo-anneal",
-                "--version",
-                root,
-                "cargo install --locked cargo-anneal && cargo anneal setup",
-            )
-        });
-        let h_hakari = scope.spawn(|| {
-            probe_optional(
-                "cargo-hakari",
-                "--version",
-                root,
-                "cargo install cargo-hakari --locked",
-            )
-        });
-        let h_vet = scope.spawn(|| {
-            probe_optional(
-                "cargo-vet",
-                "--version",
-                root,
-                "cargo install cargo-vet --locked",
-            )
-        });
-        let h_machete = scope.spawn(|| {
-            if let Some(ver) = probe_system_tool("cargo-shear", "--version", root) {
-                DoctorCheck {
-                    name: "cargo-shear".to_string(),
-                    level: ProbeLevel::Healthy,
-                    observation: ver,
-                    action: String::new(),
-                }
-            } else {
-                probe_optional(
-                    "cargo-machete",
-                    "--version",
-                    root,
-                    "cargo install cargo-shear --locked (or cargo-machete)",
-                )
-            }
-        });
-        let h_nextest = scope.spawn(|| {
-            probe_optional(
-                "cargo-nextest",
-                "--version",
-                root,
-                "cargo install cargo-nextest --locked",
-            )
-        });
-        let h_deslop_please = scope.spawn(|| probe_deslop_please(root));
-        let h_deslopfy = scope.spawn(|| probe_deslopfy(root));
-        let h_ra = scope.spawn(|| {
-            probe_optional(
-                "rust-analyzer",
-                "--version",
-                root,
-                "rustup component add rust-analyzer",
-            )
-        });
+        }));
+        handles.push(scope.spawn(|| {
+            probe_required("cargo", "--version", root, "Install Cargo alongside rustup")
+        }));
+        for &(tool, hint) in OPTIONAL_TOOLCHAIN_PROBES {
+            handles.push(scope.spawn(move || probe_optional(tool, "--version", root, hint)));
+        }
+        handles.push(scope.spawn(|| probe_careful(root)));
+        handles.push(scope.spawn(|| probe_shear_or_machete(root)));
+        handles.push(scope.spawn(|| probe_deslop_please(root)));
+        handles.push(scope.spawn(|| probe_deslopfy(root)));
         let h_mbx_probe = scope.spawn(|| probe_mbx_once(root));
         let h_worktree_inputs = scope.spawn(|| probe_worktree_cache_inputs(root));
         let h_lints = scope.spawn(|| probe_workspace_lints(root));
 
-        for handle in [
-            h_rustc,
-            h_cargo,
-            h_fmt,
-            h_clippy,
-            h_deny,
-            h_audit,
-            h_outdated,
-            h_geiger,
-            h_llvm_cov,
-            h_careful,
-            h_mutants,
-            h_anneal,
-            h_hakari,
-            h_vet,
-            h_machete,
-            h_nextest,
-            h_deslop_please,
-            h_deslopfy,
-            h_ra,
-        ] {
+        for handle in handles {
             if let Ok(item) = handle.join() {
                 checks.push(item);
             }

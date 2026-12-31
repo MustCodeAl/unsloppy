@@ -124,8 +124,7 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
     let ui_reactive = full_code.contains("NewSignal")
         || full_code.contains("Signal[")
         || full_code.contains("PostUI");
-    let mut in_goroutine = false;
-    let mut goroutine_depth = 0isize;
+    let mut goroutines = GoroutineTracker::default();
 
     for (idx, line) in stripped.iter().enumerate() {
         let line_no = idx + 1;
@@ -145,16 +144,7 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
             ticker_line = Some((line_no, raw_line.to_string()));
         }
         if ui_reactive {
-            scan_go_reactive_ui_line(
-                &file.rel_path,
-                line_no,
-                code,
-                trimmed,
-                raw_line,
-                &mut in_goroutine,
-                &mut goroutine_depth,
-                &mut findings,
-            );
+            goroutines.scan_line(&line_ctx, line_no, line, raw_line, &mut findings);
         }
         scan_go_line_rules(&line_ctx, line_no, line, raw_line, &mut findings);
     }
@@ -185,40 +175,45 @@ pub(crate) fn scan_go_content(file: &ScannedFile, raw: &str, raw_lines: &[&str])
     findings
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Helper tracks goroutine brace state across lines inside scan_go_content"
-)]
-fn scan_go_reactive_ui_line(
-    rel_path: &str,
-    line_no: usize,
-    code: &str,
-    trimmed: &str,
-    raw_line: &str,
-    in_goroutine: &mut bool,
-    goroutine_depth: &mut isize,
-    findings: &mut Vec<Finding>,
-) {
-    if trimmed.starts_with("go func(") {
-        *in_goroutine = true;
-        *goroutine_depth = 0;
-    }
-    if *in_goroutine {
-        *goroutine_depth += isize::try_from(code.bytes().filter(|&b| b == b'{').count())
-            .unwrap_or(0)
-            - isize::try_from(code.bytes().filter(|&b| b == b'}').count()).unwrap_or(0);
-        if (code.contains(".Set(") || code.contains(".Update("))
-            && !(code.contains("PostUI(") || code.contains("postUI(") || code.contains("post_ui("))
-        {
-            findings.push(build_go_finding(
-                "GO_BG_UI_MUTATION",
-                rel_path,
-                line_no,
-                raw_line,
-            ));
+#[derive(Default)]
+struct GoroutineTracker {
+    active: bool,
+    depth: isize,
+}
+
+impl GoroutineTracker {
+    fn scan_line(
+        &mut self,
+        ctx: &GoLineScanCtx<'_>,
+        line_no: usize,
+        line: &crate::strip::GoStrippedLine,
+        raw_line: &str,
+        findings: &mut Vec<Finding>,
+    ) {
+        let code = line.code.as_str();
+        let trimmed = code.trim();
+        if trimmed.starts_with("go func(") {
+            self.active = true;
+            self.depth = 0;
         }
-        if *goroutine_depth <= 0 && code.contains('}') {
-            *in_goroutine = false;
+        if self.active {
+            self.depth += isize::try_from(code.bytes().filter(|&b| b == b'{').count()).unwrap_or(0)
+                - isize::try_from(code.bytes().filter(|&b| b == b'}').count()).unwrap_or(0);
+            if (code.contains(".Set(") || code.contains(".Update("))
+                && !(code.contains("PostUI(")
+                    || code.contains("postUI(")
+                    || code.contains("post_ui("))
+            {
+                findings.push(build_go_finding(
+                    "GO_BG_UI_MUTATION",
+                    ctx.rel_path,
+                    line_no,
+                    raw_line,
+                ));
+            }
+            if self.depth <= 0 && code.contains('}') {
+                self.active = false;
+            }
         }
     }
 }

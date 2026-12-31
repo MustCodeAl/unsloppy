@@ -286,7 +286,7 @@ mod tests {
         let mut regressed = current;
         regressed
             .get_mut("RUST_PROD_UNWRAP")
-            .unwrap()
+            .expect("expected mutable entry to exist")
             .insert("src/equal.rs".to_string(), 3);
         let fail = evaluate_ratchet(&baseline, &regressed, &existing, &degraded);
         assert!(fail.failed);
@@ -303,13 +303,15 @@ mod tests {
             )]),
         };
         let json = serialize_baseline_json(&baseline);
-        let parsed = parse_baseline_json(&json).unwrap();
+        let parsed = parse_baseline_json(&json).expect("parse ratchet baseline JSON");
         assert_eq!(parsed, baseline);
 
-        let zero_ver = parse_baseline_json(r#"{"schema_version": 0, "counts": {}}"#).unwrap();
+        let zero_ver = parse_baseline_json(r#"{"schema_version": 0, "counts": {}}"#)
+            .expect("parse ratchet baseline JSON");
         assert_eq!(zero_ver.schema_version, 1);
 
-        let v2 = parse_baseline_json(r#"{"schema_version": 2, "counts": {}}"#).unwrap();
+        let v2 = parse_baseline_json(r#"{"schema_version": 2, "counts": {}}"#)
+            .expect("parse ratchet baseline JSON");
         assert_eq!(v2.schema_version, 2);
 
         assert!(parse_baseline_json("[]").is_err());

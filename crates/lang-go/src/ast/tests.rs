@@ -12,7 +12,7 @@ fn scan_go_src(path: &str, src: &str) -> Vec<Finding> {
         FileScope::Production,
     );
     let raw_lines: Vec<&str> = src.lines().collect();
-    scan_go_ast(&file, src, &raw_lines).unwrap()
+    scan_go_ast(&file, src, &raw_lines).expect("scanner should succeed")
 }
 
 #[test]

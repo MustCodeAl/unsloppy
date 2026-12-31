@@ -1,6 +1,7 @@
 //! Static GitHub Actions workflow D0 rules (`CORE_GHA_*`), distilled from `zizmor`.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
 
@@ -27,7 +28,9 @@ const UNTRUSTED_GHA_CONTEXTS: &[&str] = &[
 #[must_use]
 pub fn is_gha_workflow_path(rel_path: &str) -> bool {
     rel_path.starts_with(".github/workflows/")
-        && (rel_path.ends_with(".yml") || rel_path.ends_with(".yaml"))
+        && Path::new(rel_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
 }
 
 /// Scans a `.github/workflows/*.yml` file for script template injections and unsafe triggers/permissions.
@@ -64,13 +67,10 @@ pub(crate) fn scan_gha_workflow(
             } else {
                 if check_injection && line_has_untrusted_interpolation(trimmed) {
                     findings.push(gha_finding(
-                        "CORE_GHA_TEMPLATE_INJECTION",
-                        Severity::Error,
+                        GHA_TEMPLATE_INJECTION,
                         file,
                         line_no,
                         "Untrusted GitHub event expression `${{ ... }}` interpolated directly into a workflow `run:` shell script.",
-                        "Attackers controlling issue/PR titles, bodies, branch names, or comments can inject arbitrary shell commands into CI.",
-                        "Bind `${{ ... }}` to an `env:` variable first and reference it safely via double-quoted `\"$VAR\"` inside `run:`.",
                         trimmed,
                     ));
                 }
@@ -79,13 +79,10 @@ pub(crate) fn scan_gha_workflow(
                     && line_has_unguarded_tar_create(trimmed)
                 {
                     findings.push(gha_finding(
-                        "CORE_GHA_TAR_MACOS_METADATA",
-                        Severity::Warning,
+                        GHA_TAR_MACOS_METADATA,
                         file,
                         line_no,
                         "`tar` archive creation in workflow `run:` script omits `COPYFILE_DISABLE=1` / `--no-mac-metadata`.",
-                        "macOS BSD `tar` embeds `._*` AppleDouble resource-fork entries inside release tarballs, breaking Linux/Windows unpackers and archive verifiers.",
-                        "Use `COPYFILE_DISABLE=1 tar ...` or pass `--no-mac-metadata` (or set `COPYFILE_DISABLE: \"1\"` in step `env:`).",
                         trimmed,
                     ));
                 }
@@ -98,13 +95,10 @@ pub(crate) fn scan_gha_workflow(
             } else {
                 if check_injection && line_has_untrusted_interpolation(after_run) {
                     findings.push(gha_finding(
-                        "CORE_GHA_TEMPLATE_INJECTION",
-                        Severity::Error,
+                        GHA_TEMPLATE_INJECTION,
                         file,
                         line_no,
                         "Untrusted GitHub event expression `${{ ... }}` interpolated directly into a workflow `run:` shell command.",
-                        "Attackers controlling issue/PR titles, bodies, branch names, or comments can inject arbitrary shell commands into CI.",
-                        "Bind `${{ ... }}` to an `env:` variable first and reference it safely via double-quoted `\"$VAR\"` inside `run:`.",
                         trimmed,
                     ));
                 }
@@ -113,13 +107,10 @@ pub(crate) fn scan_gha_workflow(
                     && line_has_unguarded_tar_create(after_run)
                 {
                     findings.push(gha_finding(
-                        "CORE_GHA_TAR_MACOS_METADATA",
-                        Severity::Warning,
+                        GHA_TAR_MACOS_METADATA,
                         file,
                         line_no,
                         "`tar` archive creation in workflow `run:` command omits `COPYFILE_DISABLE=1` / `--no-mac-metadata`.",
-                        "macOS BSD `tar` embeds `._*` AppleDouble resource-fork entries inside release tarballs, breaking Linux/Windows unpackers and archive verifiers.",
-                        "Use `COPYFILE_DISABLE=1 tar ...` or pass `--no-mac-metadata` (or set `COPYFILE_DISABLE: \"1\"` in step `env:`).",
                         trimmed,
                     ));
                 }
@@ -130,13 +121,15 @@ pub(crate) fn scan_gha_workflow(
             let normalized = strip_inline_yaml_comment(trimmed);
             if has_write_all_permissions(normalized) {
                 findings.push(gha_finding(
-                    "CORE_GHA_UNSAFE_TRIGGER_OR_PERMS",
-                    Severity::Warning,
+                    GhaRuleMeta {
+                        rule_id: "CORE_GHA_UNSAFE_TRIGGER_OR_PERMS",
+                        severity: Severity::Warning,
+                        why: "`write-all` gives every step read/write access across contents, packages, actions, and secrets.",
+                        fix: "Follow least privilege: declare `permissions: {}` at workflow top and grant only the exact job permissions needed (e.g. `contents: read`).",
+                    },
                     file,
                     line_no,
                     "Workflow grants overly broad `permissions: write-all`.",
-                    "`write-all` gives every step read/write access across contents, packages, actions, and secrets.",
-                    "Follow least privilege: declare `permissions: {}` at workflow top and grant only the exact job permissions needed (e.g. `contents: read`).",
                     trimmed,
                 ));
             }
@@ -154,13 +147,15 @@ pub(crate) fn scan_gha_workflow(
         && let Some((line_no, snip)) = pr_head_checkout_line
     {
         findings.push(gha_finding(
-            "CORE_GHA_UNSAFE_TRIGGER_OR_PERMS",
-            Severity::Warning,
+            GhaRuleMeta {
+                rule_id: "CORE_GHA_UNSAFE_TRIGGER_OR_PERMS",
+                severity: Severity::Warning,
+                why: "`pull_request_target` runs with base-repo write tokens and secrets; checking out untrusted fork code allows secret exfiltration.",
+                fix: "Switch to `pull_request` for untrusted code execution, or avoid checking out `github.event.pull_request.head.*` under `pull_request_target`.",
+            },
             file,
             line_no,
             "Workflow uses `pull_request_target` while checking out untrusted PR head ref/SHA.",
-            "`pull_request_target` runs with base-repo write tokens and secrets; checking out untrusted fork code allows secret exfiltration.",
-            "Switch to `pull_request` for untrusted code execution, or avoid checking out `github.event.pull_request.head.*` under `pull_request_target`.",
             &snip,
         ));
     }
@@ -242,30 +237,45 @@ fn is_pr_head_ref_line(trimmed: &str) -> bool {
             || trimmed.contains("github.head_ref"))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Shared internal constructor avoids repeating Finding struct literals for GHA rules"
-)]
-fn gha_finding(
-    rule_id: &str,
+#[derive(Clone, Copy)]
+struct GhaRuleMeta {
+    rule_id: &'static str,
     severity: Severity,
+    why: &'static str,
+    fix: &'static str,
+}
+
+const GHA_TEMPLATE_INJECTION: GhaRuleMeta = GhaRuleMeta {
+    rule_id: "CORE_GHA_TEMPLATE_INJECTION",
+    severity: Severity::Error,
+    why: "Attackers controlling issue/PR titles, bodies, branch names, or comments can inject arbitrary shell commands into CI.",
+    fix: "Bind `${{ ... }}` to an `env:` variable first and reference it safely via double-quoted `\"$VAR\"` inside `run:`.",
+};
+
+const GHA_TAR_MACOS_METADATA: GhaRuleMeta = GhaRuleMeta {
+    rule_id: "CORE_GHA_TAR_MACOS_METADATA",
+    severity: Severity::Warning,
+    why: "macOS BSD `tar` embeds `._*` AppleDouble resource-fork entries inside release tarballs, breaking Linux/Windows unpackers and archive verifiers.",
+    fix: "Use `COPYFILE_DISABLE=1 tar ...` or pass `--no-mac-metadata` (or set `COPYFILE_DISABLE: \"1\"` in step `env:`).",
+};
+
+fn gha_finding(
+    meta: GhaRuleMeta,
     file: &ScannedFile,
     line: usize,
     what: &str,
-    why: &str,
-    fix: &str,
     snippet: &str,
 ) -> Finding {
     Finding {
-        rule_id: rule_id.to_string(),
+        rule_id: meta.rule_id.to_string(),
         lang: Lang::Agnostic,
         layer: Layer::StaticD0,
-        severity,
+        severity: meta.severity,
         file: file.rel_path.clone(),
         line,
         what: what.to_string(),
-        why: why.to_string(),
-        fix: fix.to_string(),
+        why: meta.why.to_string(),
+        fix: meta.fix.to_string(),
         snippet: snippet.to_string(),
     }
 }

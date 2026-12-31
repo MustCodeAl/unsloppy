@@ -12,6 +12,7 @@ use unsloppy_sys::probe_tool;
 /// Runs TypeScript D1 verification steps across discovered TS roots honoring `--skip` and `--fail-fast`.
 #[must_use]
 pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
+    type TsStepFn = fn(&Path) -> StepResult;
     let discovered = WorkspaceRoots::discover_on_disk(ctx.root);
     let ts_roots = discovered.ts_roots();
     let targets: Vec<(String, PathBuf)> = if ts_roots.is_empty() {
@@ -30,7 +31,6 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             .collect()
     };
 
-    type TsStepFn = fn(&Path) -> StepResult;
     let planned: &[(&str, TsStepFn)] = &[
         ("ts_typecheck", run_typecheck_step),
         ("ts_lint", run_lint_step),

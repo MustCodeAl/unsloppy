@@ -66,7 +66,7 @@ impl SelftestReport {
         );
         for row in &self.rows {
             out.push_str(&format!(
-                "  [{:<14}] {:<26} ({}) — {}\n",
+                "  [{:<14}] {:<26} ({}) : {}\n",
                 row.outcome.as_str(),
                 row.id,
                 row.expected_check,

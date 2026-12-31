@@ -47,6 +47,7 @@ use crate::tools_history::run_history_tool_async;
 const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: `unsloppy_check` returns lean, zero-ANSI rule-deduplicated agent diagnostics backed by 122 native D0 rules + Turso-cached companions (use `files`, `hunks_only`, `fast`, or `include_details` to control scope and detail). Use `unsloppy_history` to inspect recent Turso runs and fixed/introduced finding deltas, `unsloppy_batch_script` for multi-file cleanup waves, `unsloppy_crate_context` before editing Rust crates, and `unsloppy_gate` before PRs. Waivers stay human-only in the CLI.";
 
 /// Errors returned while starting or running the `rmcp` MCP server.
+#[non_exhaustive]
 #[derive(Debug, thiserror::Error)]
 pub enum McpServerError {
     /// Initializing the `rmcp` transport handshake failed.
@@ -86,7 +87,7 @@ impl std::fmt::Debug for UnsloppyMcpServer {
         f.debug_struct("UnsloppyMcpServer")
             .field("pack_count", &self.packs.len())
             .field("help_pages", &self.cli_helps.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -168,7 +169,7 @@ impl UnsloppyMcpServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_blocking(move |packs, _| {
             let root = cwd_path(params.cwd.as_deref());
-            run_check_tool(&root, params, packs)
+            run_check_tool(&root, &params, packs)
         })
         .await
     }
@@ -244,7 +245,7 @@ impl UnsloppyMcpServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_blocking(move |_, _| {
             let root = cwd_path(params.cwd.as_deref());
-            run_ai_sync_tool(&root, params)
+            run_ai_sync_tool(&root, &params)
         })
         .await
     }
@@ -278,7 +279,7 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(params): Parameters<SelftestParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_blocking(move |packs, _| run_selftest_tool(params, packs))
+        self.run_blocking(move |packs, _| run_selftest_tool(&params, packs))
             .await
     }
 
@@ -297,7 +298,7 @@ impl UnsloppyMcpServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_blocking(move |_, _| {
             let root = cwd_path(params.cwd.as_deref());
-            run_crate_context_tool(&root, params)
+            run_crate_context_tool(&root, &params)
         })
         .await
     }
@@ -351,7 +352,7 @@ impl UnsloppyMcpServer {
         &self,
         Parameters(params): Parameters<RulesParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        Ok(run_rules_tool(params, &self.packs).into_call_tool_result())
+        Ok(run_rules_tool(&params, &self.packs).into_call_tool_result())
     }
 
     #[tool(
@@ -369,7 +370,7 @@ impl UnsloppyMcpServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_blocking(move |packs, _| {
             let root = cwd_path(params.cwd.as_deref());
-            run_init_tool(&root, params, packs)
+            run_init_tool(&root, &params, packs)
         })
         .await
     }
@@ -389,7 +390,7 @@ impl UnsloppyMcpServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_blocking(move |_, _| {
             let root = cwd_path(params.cwd.as_deref());
-            run_hooks_install_tool(&root, params)
+            run_hooks_install_tool(&root, &params)
         })
         .await
     }
@@ -460,10 +461,6 @@ fn attach_output_schema(mut tool: Tool) -> Tool {
     tool
 }
 
-#[expect(
-    clippy::manual_async_fn,
-    reason = "rmcp::ServerHandler declares these methods returning `impl Future`"
-)]
 impl ServerHandler for UnsloppyMcpServer {
     fn get_info(&self) -> ServerConfig {
         let mut capabilities = ServerCapabilities::builder().enable_tools().build();
@@ -473,57 +470,51 @@ impl ServerHandler for UnsloppyMcpServer {
             .with_instructions(SERVER_INSTRUCTIONS)
     }
 
-    fn list_tools(
+    async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> + '_ {
-        async move {
-            Ok(ListToolsResult {
-                tools: self.list_tool_defs(),
-                ..Default::default()
-            })
-        }
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult {
+            tools: self.list_tool_defs(),
+            ..Default::default()
+        })
     }
 
-    fn list_prompts(
+    async fn list_prompts(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<ListPromptsResult, ErrorData>> + '_ {
-        async move { Ok(ListPromptsResult::with_all_items(self.list_prompt_defs())) }
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(self.list_prompt_defs()))
     }
 
-    fn get_prompt(
+    async fn get_prompt(
         &self,
         request: GetPromptRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<GetPromptResponse, ErrorData>> + '_ {
-        async move {
-            let pctx = rmcp::handler::server::prompt::PromptContext::new(
-                self,
-                request.name,
-                request.arguments,
-                context,
-            );
-            self.prompt_router.get_prompt(pctx).await
-        }
+    ) -> Result<GetPromptResponse, ErrorData> {
+        let pctx = rmcp::handler::server::prompt::PromptContext::new(
+            self,
+            request.name,
+            request.arguments,
+            context,
+        );
+        self.prompt_router.get_prompt(pctx).await
     }
 
-    fn call_tool(
+    async fn call_tool(
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<CallToolResponse, ErrorData>> + '_ {
-        async move {
-            if request.name.as_ref() == "unsloppy_waive" {
-                return Ok(CallToolResponse::Complete(
-                    waive_blocked_result().into_call_tool_result(),
-                ));
-            }
-            let tcc = ToolCallContext::new(self, request, context);
-            self.tool_router.call(tcc).await
+    ) -> Result<CallToolResponse, ErrorData> {
+        if request.name.as_ref() == "unsloppy_waive" {
+            return Ok(CallToolResponse::Complete(
+                waive_blocked_result().into_call_tool_result(),
+            ));
         }
+        let tcc = ToolCallContext::new(self, request, context);
+        self.tool_router.call(tcc).await
     }
 }
 

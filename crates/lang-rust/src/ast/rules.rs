@@ -198,7 +198,7 @@ mod tests {
             FileScope::Production,
         );
         let raw_lines: Vec<&str> = src.lines().collect();
-        let parsed = syn::parse_file(src).unwrap();
+        let parsed = syn::parse_file(src).expect("parse Rust file AST");
         let stripped = strip_rust_with_parsed_ast(src, Some(&parsed));
         let mut findings = Vec::new();
         collect_ast_signature_findings(&file, &raw_lines, &stripped, &parsed, &mut findings);

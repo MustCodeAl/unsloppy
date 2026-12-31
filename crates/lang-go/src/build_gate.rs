@@ -31,6 +31,7 @@ pub fn discover_go_module_roots(root: &Path) -> Vec<PathBuf> {
 /// Runs Go D1 checks across root and discovered monorepo Go modules honoring `--skip` and `--fail-fast`.
 #[must_use]
 pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
+    type GoStepFn = fn(&Path) -> StepResult;
     let discovered = WorkspaceRoots::discover_on_disk(ctx.root);
     let go_roots = discovered.go_roots();
     let targets: Vec<(String, PathBuf)> = if go_roots.is_empty() {
@@ -49,7 +50,6 @@ pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             .collect()
     };
 
-    type GoStepFn = fn(&Path) -> StepResult;
     let planned: &[(&str, GoStepFn)] = &[
         ("go_fmt", run_gofmt_step),
         ("go_vet", run_govet_step),

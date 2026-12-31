@@ -48,7 +48,7 @@ fn core_rules_fail_on_bad_code_and_pass_on_good_code() {
         ),
         1,
     )
-    .unwrap();
+    .expect("write test fixture file");
     let rules: BTreeSet<&str> = bad.findings.iter().map(|f| f.rule_id.as_str()).collect();
     assert!(rules.contains("CORE_HARDCODED_SECRET"));
     assert!(rules.contains("CORE_LARGE_FILE"));
@@ -60,7 +60,7 @@ fn core_rules_fail_on_bad_code_and_pass_on_good_code() {
         "fn ok() -> Result<(), String> { Err(\"Failed reading config file '/etc/app.toml': permission denied.\".into()) }\n",
         50,
     )
-    .unwrap();
+    .expect("scanner should succeed");
     assert!(
         good.findings.is_empty(),
         "expected clean scan, got {:?}",
@@ -75,7 +75,7 @@ fn core_trivial_waiver_rejects_placeholder_and_honors_valid() {
         "// unsloppy:allow RUST_PROD_UNWRAP reason=\"fix\"\nfn f() {}\n",
         50,
     )
-    .unwrap();
+    .expect("scanner should succeed");
     assert!(
         bad.findings
             .iter()
@@ -88,7 +88,7 @@ fn core_trivial_waiver_rejects_placeholder_and_honors_valid() {
         "// unsloppy:allow RUST_PROD_UNWRAP reason=\"Static compile-time constant guarantees valid regex\"\nfn f() {}\n",
         50,
     )
-    .unwrap();
+    .expect("scanner should succeed");
     assert!(good.findings.is_empty());
     assert_eq!(good.inline_waivers.len(), 1);
 }
@@ -105,7 +105,8 @@ fn core_rules_catalog_has_self_explanatory_copy() {
 #[test]
 fn core_large_file_ignores_agnostic_non_source_files() {
     let long_readme = "documentation line\n".repeat(600);
-    let out = scan_single_file("README.md", &long_readme, Lang::Agnostic, 500).unwrap();
+    let out = scan_single_file("README.md", &long_readme, Lang::Agnostic, 500)
+        .expect("scanner should succeed");
     assert!(
         !out.findings.iter().any(|f| f.rule_id == "CORE_LARGE_FILE"),
         "expected no CORE_LARGE_FILE on README.md, got {:?}",
@@ -121,7 +122,7 @@ fn custom_rules_in_unsloppy_toml_enforce_project_patterns_and_respect_waivers() 
     let dir =
         std::env::temp_dir().join(format!("unsloppy-custom-rule-{}-{id}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
     fs::write(
         dir.join("unsloppy.toml"),
         r#"
@@ -137,11 +138,11 @@ why = "Untyped raw SQL helpers bypass query sanitization and typed DTO decoding.
 fix = "Move queries into src/db/ and invoke typed repository helpers."
 "#,
     )
-    .unwrap();
-    let cfg = load_repo_config(&dir).unwrap();
+    .expect("write test fixture file");
+    let cfg = load_repo_config(&dir).expect("load repo config");
 
     let bad_path = dir.join("src/handler.rs");
-    fs::write(&bad_path, "fn run() { raw_sql(\"SELECT 1\"); }\n").unwrap();
+    fs::write(&bad_path, "fn run() { raw_sql(\"SELECT 1\"); }\n").expect("write test fixture file");
     let bad_file = new_scanned_file(
         "src/handler.rs".to_string(),
         bad_path,
@@ -150,8 +151,9 @@ fix = "Move queries into src/db/ and invoke typed repository helpers."
     );
 
     let exempt_path = dir.join("src/db/repo.rs");
-    fs::create_dir_all(dir.join("src/db")).unwrap();
-    fs::write(&exempt_path, "fn run() { raw_sql(\"SELECT 1\"); }\n").unwrap();
+    fs::create_dir_all(dir.join("src/db")).expect("create test directory");
+    fs::write(&exempt_path, "fn run() { raw_sql(\"SELECT 1\"); }\n")
+        .expect("write test fixture file");
     let exempt_file = new_scanned_file(
         "src/db/repo.rs".to_string(),
         exempt_path,
@@ -174,7 +176,7 @@ fn custom_rules_support_forbid_any_and_multiple_exclude_globs() {
     let dir =
         std::env::temp_dir().join(format!("unsloppy-custom-multi-{}-{id}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src/seed")).unwrap();
+    fs::create_dir_all(dir.join("src/seed")).expect("create test directory");
     fs::write(
         dir.join("unsloppy.toml"),
         r#"
@@ -188,27 +190,27 @@ why = "Branching on entity names blocks user-defined roles and decks."
 fix = "Use capability flags or declarative settings instead of IDs."
 "#,
     )
-    .unwrap();
-    let cfg = load_repo_config(&dir).unwrap();
+    .expect("write test fixture file");
+    let cfg = load_repo_config(&dir).expect("load repo config");
 
     let bad_path = dir.join("src/dispatch.rs");
     fs::write(
         &bad_path,
         "fn pick() { let who = \"scholar\"; let _ = who; }\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     let seed_path = dir.join("src/seed/defaults.rs");
     fs::write(
         &seed_path,
         "fn seed() { let who = \"ayuta\"; let _ = who; }\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
     let alias_path = dir.join("src/aliases.rs");
     fs::write(
         &alias_path,
         "fn alias() { let who = \"scholar\"; let _ = who; }\n",
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let out = scan_core(
         &dir,

@@ -50,19 +50,119 @@ const FALLIBLE_DROP_METHODS: &[&str] = &[
     "set_permissions",
 ];
 
-/// Counts production `#[allow]`, `unsafe`, `extern`, and inline assembly metrics.
+/// Cheap file-level substring hints precomputed once on raw Rust source so per-line loops
+/// skip checks that cannot match anywhere in the file.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FileScanHints(u32);
+
+impl FileScanHints {
+    pub(crate) const UNSAFE: u32 = 1 << 0;
+    pub(crate) const ALLOW_OR_EXPECT: u32 = 1 << 1;
+    pub(crate) const IGNORE_ATTR: u32 = 1 << 2;
+    pub(crate) const WARNINGS_ATTR: u32 = 1 << 3;
+    pub(crate) const INTO_INNER: u32 = 1 << 4;
+    pub(crate) const MEM_CALL: u32 = 1 << 5;
+    pub(crate) const UNWRAP_OR_EXPECT: u32 = 1 << 6;
+    pub(crate) const PANIC_MACRO: u32 = 1 << 7;
+    pub(crate) const LET_UNDERSCORE: u32 = 1 << 8;
+    pub(crate) const CHANNEL: u32 = 1 << 9;
+    pub(crate) const PIPED_STDIO: u32 = 1 << 10;
+    pub(crate) const DEFLATE: u32 = 1 << 11;
+    pub(crate) const RUSQLITE_TX: u32 = 1 << 12;
+    pub(crate) const SQL_DEFERRED: u32 = 1 << 13;
+    pub(crate) const REQWEST: u32 = 1 << 14;
+    pub(crate) const BODY_TO_BYTES: u32 = 1 << 15;
+    pub(crate) const WILDCARD_USE: u32 = 1 << 16;
+    pub(crate) const MOD_DECL: u32 = 1 << 17;
+    pub(crate) const CLONE_CALL: u32 = 1 << 18;
+
+    #[must_use]
+    pub(crate) fn from_source(raw: &str) -> Self {
+        let mut bits = 0u32;
+        if raw.contains("unsafe") {
+            bits |= Self::UNSAFE;
+        }
+        if raw.contains("allow(") || raw.contains("expect(") {
+            bits |= Self::ALLOW_OR_EXPECT;
+        }
+        if raw.contains("#[ignore") {
+            bits |= Self::IGNORE_ATTR;
+        }
+        if raw.contains("warnings") {
+            bits |= Self::WARNINGS_ATTR;
+        }
+        if raw.contains("into_inner") {
+            bits |= Self::INTO_INNER;
+        }
+        if raw.contains("mem::") || raw.contains("::leak(") {
+            bits |= Self::MEM_CALL;
+        }
+        if raw.contains("unwrap") || raw.contains("expect") {
+            bits |= Self::UNWRAP_OR_EXPECT;
+        }
+        if raw.contains('!')
+            && (raw.contains("panic")
+                || raw.contains("unimplemented")
+                || raw.contains("unreachable"))
+        {
+            bits |= Self::PANIC_MACRO;
+        }
+        if raw.contains("_ =") {
+            bits |= Self::LET_UNDERSCORE;
+        }
+        if raw.contains("unbounded") || raw.contains("mpsc::channel") {
+            bits |= Self::CHANNEL;
+        }
+        if raw.contains("Stdio::piped(") {
+            bits |= Self::PIPED_STDIO;
+        }
+        if raw.contains("DeflateDecoder::new") {
+            bits |= Self::DEFLATE;
+        }
+        if raw.contains("rusqlite") && raw.contains("transaction") {
+            bits |= Self::RUSQLITE_TX;
+        }
+        if raw.contains('"') && contains_ascii_icase(raw, b"deferred") {
+            bits |= Self::SQL_DEFERRED;
+        }
+        if raw.contains("reqwest") {
+            bits |= Self::REQWEST;
+        }
+        if raw.contains("to_bytes(") && raw.contains("usize::MAX") {
+            bits |= Self::BODY_TO_BYTES;
+        }
+        if raw.contains("::*;") {
+            bits |= Self::WILDCARD_USE;
+        }
+        if raw.contains("mod ") {
+            bits |= Self::MOD_DECL;
+        }
+        if raw.contains(".clone()") {
+            bits |= Self::CLONE_CALL;
+        }
+        Self(bits)
+    }
+
+    #[must_use]
+    pub(crate) const fn has(self, mask: u32) -> bool {
+        (self.0 & mask) != 0
+    }
+}
+
+/// Checks `unsafe` justification comments and `#[allow]`/`#[expect]` lint attribute rules.
 pub(crate) fn check_unsafe_and_lint_attrs(
     file: &ScannedFile,
     raw_lines: &[&str],
     stripped: &[StrippedLine],
     idx: usize,
+    hints: FileScanHints,
     findings: &mut Vec<Finding>,
 ) {
     let line_no = idx + 1;
     let code = stripped[idx].code.trim();
     let raw = raw_lines.get(idx).copied().unwrap_or("").trim();
 
-    if has_unsafe_token(code) {
+    if hints.has(FileScanHints::UNSAFE) && has_unsafe_token(code) {
         match extract_safety_justification(raw_lines, idx) {
             None => findings.push(make_finding("RUST_UNDOCUMENTED_UNSAFE", file, line_no, raw)),
             Some(ref text) if validate_reason(text).is_err() => {
@@ -72,6 +172,9 @@ pub(crate) fn check_unsafe_and_lint_attrs(
         }
     }
 
+    if !hints.has(FileScanHints::ALLOW_OR_EXPECT) {
+        return;
+    }
     let is_allow = code.starts_with("#[allow(") || code.starts_with("#![allow(");
     let is_expect = code.starts_with("#[expect(") || code.starts_with("#![expect(");
     if !is_allow && !is_expect {
@@ -328,10 +431,43 @@ pub(crate) fn is_tauri_app_dir(dir: &Path) -> bool {
         || dir.join("Tauri.toml").is_file()
 }
 
+/// Precomputes which crate directories in `path_index` are non-Tauri library crates so
+/// `is_library_source` avoids repeating `stat()` calls for every `.rs` file in the same crate.
+#[must_use]
+pub(crate) fn collect_library_crate_dirs<'a>(
+    root: &Path,
+    path_index: &BTreeSet<&'a str>,
+) -> BTreeSet<&'a str> {
+    let mut lib_dirs = BTreeSet::new();
+    for &rel in path_index {
+        let dir_rel = if rel == "Cargo.toml" {
+            ""
+        } else if let Some(dir) = rel.strip_suffix("/Cargo.toml") {
+            dir
+        } else {
+            continue;
+        };
+        let is_tauri = if dir_rel.is_empty() {
+            is_tauri_app_dir(root)
+        } else {
+            is_tauri_app_dir(&root.join(dir_rel))
+        };
+        if is_tauri {
+            continue;
+        }
+        let lib_rel = join_rel(dir_rel, "src/lib.rs");
+        if path_index.contains(lib_rel.as_str()) || root.join(lib_rel).is_file() {
+            lib_dirs.insert(dir_rel);
+        }
+    }
+    lib_dirs
+}
+
 pub(crate) fn is_library_source(
     root: &Path,
     file: &ScannedFile,
     path_index: &BTreeSet<&str>,
+    library_crate_dirs: &BTreeSet<&str>,
 ) -> bool {
     if file.rel_path.ends_with("/src/main.rs")
         || file.rel_path == "src/main.rs"
@@ -344,16 +480,7 @@ pub(crate) fn is_library_source(
     while let Some(dir_rel) = rel_cur {
         let cargo_rel = join_rel(dir_rel, "Cargo.toml");
         if path_index.contains(cargo_rel.as_str()) {
-            let is_tauri = if dir_rel.is_empty() {
-                is_tauri_app_dir(root)
-            } else {
-                is_tauri_app_dir(&root.join(dir_rel))
-            };
-            if is_tauri {
-                return false;
-            }
-            let lib_rel = join_rel(dir_rel, "src/lib.rs");
-            return path_index.contains(lib_rel.as_str()) || root.join(lib_rel).is_file();
+            return library_crate_dirs.contains(dir_rel);
         }
         rel_cur = if dir_rel.is_empty() {
             None

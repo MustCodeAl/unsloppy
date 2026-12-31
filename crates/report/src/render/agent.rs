@@ -168,11 +168,7 @@ fn render_agent_hotspots(out: &mut String, findings: &[Finding]) {
 }
 
 fn hit_sort_rank(f: &Finding) -> u8 {
-    if classify_finding(f).possible_false_positive {
-        1
-    } else {
-        0
-    }
+    u8::from(classify_finding(f).possible_false_positive)
 }
 
 const fn severity_sort_rank(severity: Severity) -> u8 {

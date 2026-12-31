@@ -432,9 +432,9 @@ impl GoAstVisitor<'_> {
         if func_text == "time.NewTicker"
             && !assigned_to_struct_field(node)
             && !returned_directly(node)
-            && !node
+            && node
                 .parent()
-                .is_some_and(|p| p.kind() == "selector_expression")
+                .is_none_or(|p| p.kind() != "selector_expression")
         {
             let var_name = short_decl_var_name(node, self.bytes);
             if let Some(frame) = self.current_fn() {

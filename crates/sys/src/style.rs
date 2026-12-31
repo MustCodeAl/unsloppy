@@ -306,9 +306,14 @@ mod tests {
         {
             let mut stripped =
                 anstream::AutoStream::new(&mut buf, ColorChoice::Never.to_anstream());
-            stripped.write_all(red.as_bytes()).unwrap();
+            stripped
+                .write_all(red.as_bytes())
+                .expect("write bytes to stream");
         }
-        assert_eq!(String::from_utf8(buf).unwrap(), "FAIL");
+        assert_eq!(
+            String::from_utf8(buf).expect("write bytes to stream"),
+            "FAIL"
+        );
 
         set_color_choice(ColorChoice::Never);
         assert_eq!(active_color_choice(), ColorChoice::Never);

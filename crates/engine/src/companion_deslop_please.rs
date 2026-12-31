@@ -187,7 +187,7 @@ pub fn run_deslop_please_gate_step(
         .as_ref()
         .ok()
         .filter(|o| !o.timed_out)
-        .map(|o| {
+        .map_or_default(|o| {
             o.stdout
                 .lines()
                 .chain(o.stderr.lines())
@@ -200,8 +200,7 @@ pub fn run_deslop_please_gate_step(
                 .take(8)
                 .map(ToString::to_string)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
 
     let mut step = step_from_command_output(
         step_name,
@@ -330,13 +329,12 @@ fn parse_deslop_please_json_for_lang(
         return Vec::new();
     };
     let mut findings: Vec<Finding> = extract_items_array(&val, &["diagnostics", "findings"])
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|item| parse_diagnostic(root, item))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
 
     if let Some(obj) = val.as_object()
         && let Some(fixed) = first_usize(obj, &["fixed_allowed"])
@@ -391,11 +389,11 @@ fn parse_diagnostic(root: &Path, item: &Value) -> Option<Finding> {
     let message = first_str(obj, &["message", "what"])
         .unwrap_or("Structural architecture issue reported by deslop-please.")
         .to_string();
-    let key = first_str(obj, &["key"]).map(str::trim).unwrap_or("");
+    let key = first_str(obj, &["key"]).map_or("", str::trim);
     let notes_joined = obj
         .get("notes")
         .and_then(Value::as_array)
-        .map(|notes| {
+        .map_or_default(|notes| {
             notes
                 .iter()
                 .filter_map(Value::as_str)
@@ -404,8 +402,7 @@ fn parse_diagnostic(root: &Path, item: &Value) -> Option<Finding> {
                 .take(3)
                 .collect::<Vec<_>>()
                 .join("; ")
-        })
-        .unwrap_or_default();
+        });
 
     let snippet = if !key.is_empty() && !message.contains(key) && !notes_joined.contains(key) {
         if notes_joined.is_empty() {

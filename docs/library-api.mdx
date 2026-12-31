@@ -198,7 +198,7 @@ async fn query_latest_run(root: &Path) -> Result<(), StoreError> {
       Builder for `Unsloppy::gate`.
       <Expandable title="builder methods" defaultOpen>
         <ResponseField name="pre_commit() / post_build() / pre_pr()" type="fn() -> Self">Phase constructors (`D0`, `D0+D1`, `D0+D1+D2`).</ResponseField>
-        <ResponseField name="strict(self)" type="fn(self) -> Self">Record strict policy intent on the request.</ResponseField>
+        <ResponseField name="strict(self)" type="fn(self) -> Self">Treat warnings and degraded steps as non-passing in `GateReport::passed()` / `GateReport::is_clean()`.</ResponseField>
         <ResponseField name="fail_fast(self)" type="fn(self) -> Self">Stop running later steps after the first failure.</ResponseField>
         <ResponseField name="lang(self, lang: Lang)" type="fn(self, Lang) -> Self">Restrict execution to one language pack.</ResponseField>
         <ResponseField name="receipt(self, path: impl Into<String>)" type="fn(self, path) -> Self">Atomically write `VerificationReceipt` JSON.</ResponseField>

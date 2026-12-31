@@ -1,6 +1,6 @@
 {
   "name": "unsloppy",
-  "version": "0.10.0",
+  "version": "0.10.2",
   "description": "Fast multi-language static verification, workspace layering, optional external companion orchestration, and honest receipts for Rust, Go, and TypeScript.",
   "license": "MIT",
   "keywords": [

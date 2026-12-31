@@ -3,14 +3,14 @@ title: "CLI Reference"
 description: "Auto-generated command-by-command CLI reference for unsloppy from usage-rs."
 ---
 
-<Badge color="orange">v0.10.1</Badge> <Badge color="blue">usage-rs 7.7</Badge> <Badge color="gray" stroke>Auto-Generated</Badge>
+<Badge color="orange">v0.10.2</Badge> <Badge color="blue">usage-rs 7.8</Badge> <Badge color="gray" stroke>Auto-Generated</Badge>
 
 <Note>
 Generated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.
 </Note>
 
 # `unsloppy`
-- **Version:** 0.10.1
+- **Version:** 0.10.2
 
 Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 135 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.
 
@@ -117,7 +117,7 @@ Check for updates or upgrade `unsloppy` to the latest release (alias: `update`).
 - **`--version <VERSION>`** — Target release version or tag (defaults to latest GitHub release).
 - **`--check`** — Check for updates without installing.
 - **`--force`** — Reinstall even when already at the target version.
-- **`--dry-run`** — Preview planned upgrade commands without running them.
+- **`--dry-run`** — Preview planned steps without modifying the machine.
 - **`--json`** — Emit structured JSON report.
 - **`-h --help`** — Print help
 
@@ -147,7 +147,7 @@ Uninstall `unsloppy` and optionally remove user-scope MCP registrations.
   **Default:** `auto`
 - **`--mcp`** — Also remove `unsloppy` MCP registrations (user scope).
 - **`--all`** — Remove binary and all user-scope MCP registrations.
-- **`--dry-run`** — Preview planned removal without modifying disk.
+- **`--dry-run`** — Preview planned steps without modifying the machine.
 - **`--json`** — Emit structured JSON report.
 - **`-h --help`** — Print help
 

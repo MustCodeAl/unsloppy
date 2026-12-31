@@ -45,16 +45,13 @@ fn substitute_once(template: &str, tokens: &[(&str, &str)]) -> String {
             .iter()
             .filter_map(|(needle, value)| rest.find(needle).map(|pos| (pos, *needle, *value)))
             .min_by_key(|(pos, _, _)| *pos);
-        match next {
-            Some((pos, needle, value)) => {
-                out.push_str(&rest[..pos]);
-                out.push_str(value);
-                rest = &rest[pos + needle.len()..];
-            }
-            None => {
-                out.push_str(rest);
-                break;
-            }
+        if let Some((pos, needle, value)) = next {
+            out.push_str(&rest[..pos]);
+            out.push_str(value);
+            rest = &rest[pos + needle.len()..];
+        } else {
+            out.push_str(rest);
+            break;
         }
     }
     out

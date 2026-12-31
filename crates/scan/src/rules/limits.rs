@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use unsloppy_schema::types::{FileScope, Finding, Lang, Severity};
 
-use super::{core_finding, count_byte, is_generated_artifact};
+use super::predicates::{CoreFindingSpec, core_finding, count_byte, is_generated_artifact};
 use crate::walker::ScannedFile;
 
 #[derive(Debug)]
@@ -115,16 +115,18 @@ pub(super) fn scan_long_functions(
         {
             if finished.logical_lines > max_fn_lines {
                 out.push(core_finding(
-                    "CORE_FUNCTION_TOO_LONG",
-                    Severity::Warning,
+                    CoreFindingSpec {
+                        rule_id: "CORE_FUNCTION_TOO_LONG",
+                        severity: Severity::Warning,
+                        why: "Long functions mix distinct responsibilities and are harder to reason about, review, and test in isolation.",
+                        fix: "Extract cohesive helper functions so each function performs one clear unit of work (or adjust `max_fn_lines` in `unsloppy.toml`).",
+                    },
                     file,
                     finished.start_line,
                     format!(
                         "Function '{}' has {} logical lines, exceeding the {} line limit.",
                         finished.name, finished.logical_lines, max_fn_lines
                     ),
-                    "Long functions mix distinct responsibilities and are harder to reason about, review, and test in isolation.",
-                    "Extract cohesive helper functions so each function performs one clear unit of work (or adjust `max_fn_lines` in `unsloppy.toml`).",
                     &format!("fn {} ({} lines)", finished.name, finished.logical_lines),
                 ));
             }
@@ -167,15 +169,17 @@ pub(super) fn scan_wide_directories(
         if let Some(anchor) = group.first() {
             let count = group.len();
             out.push(core_finding(
-                "CORE_WIDE_DIRECTORY",
-                Severity::Warning,
+                CoreFindingSpec {
+                    rule_id: "CORE_WIDE_DIRECTORY",
+                    severity: Severity::Warning,
+                    why: "Flat directories with dozens of sibling files obscure domain boundaries and make navigation harder for humans and agents.",
+                    fix: "Group related files into cohesive subdirectories (or tune `max_dir_files` in `unsloppy.toml`).",
+                },
                 anchor,
                 1,
                 format!(
                     "Directory '{dir}' contains {count} production source files, exceeding the {max_dir_files} file limit."
                 ),
-                "Flat directories with dozens of sibling files obscure domain boundaries and make navigation harder for humans and agents.",
-                "Group related files into cohesive subdirectories (or tune `max_dir_files` in `unsloppy.toml`).",
                 &format!("directory files: {count} (limit {max_dir_files})"),
             ));
         }
@@ -447,14 +451,12 @@ mod tests {
     use super::*;
 
     fn prod_file(rel: &str, lang: Lang) -> ScannedFile {
-        ScannedFile {
-            abs_path: PathBuf::from(rel),
-            rel_path: rel.to_string(),
+        crate::walker::new_scanned_file(
+            rel.to_string(),
+            PathBuf::from(rel),
             lang,
-            scope: FileScope::Production,
-            is_manifest: false,
-            cached_text: std::sync::Arc::new(std::sync::OnceLock::new()),
-        }
+            FileScope::Production,
+        )
     }
 
     #[test]

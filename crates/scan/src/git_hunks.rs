@@ -42,8 +42,7 @@ pub fn git_changed_hunks(root: &Path) -> Option<BTreeMap<String, FileChangedLine
     collect_untracked_from_porcelain_z(&status.stdout, &mut map);
 
     let has_head = run_command_bounded("git", &["rev-parse", "--verify", "HEAD"], root, 3_000)
-        .ok()
-        .is_some_and(|out| out.exit_code == Some(0));
+        .is_ok_and(|out| out.exit_code == Some(0));
 
     if has_head {
         if let Ok(diff) = run_command_bounded(

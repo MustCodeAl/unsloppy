@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::json;
+use unsloppy_engine::runner::ApplyMode;
 use unsloppy_harnesses::hooks::{HookMode, HookProvider, install_hooks};
 use unsloppy_schema::config::load_repo_config_with_sources;
 use unsloppy_sys::{Style, Tone, run_command_bounded};
@@ -132,19 +133,32 @@ pub(crate) struct UninstallRequest<'a> {
     pub(crate) output: CliOutput,
 }
 
+/// Additional setup components selected alongside binary installation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstallExtras {
+    BinaryOnly,
+    Hooks,
+    Mcp,
+    HooksAndMcp,
+}
+
+impl InstallExtras {
+    const fn includes_hooks(self) -> bool {
+        matches!(self, Self::Hooks | Self::HooksAndMcp)
+    }
+
+    const fn includes_mcp(self) -> bool {
+        matches!(self, Self::Mcp | Self::HooksAndMcp)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "install request maps CLI switch flags directly"
-)]
 pub(crate) struct InstallRequest<'a> {
     pub(crate) cwd: &'a Path,
     pub(crate) method: InstallMethodArg,
     pub(crate) version: Option<&'a str>,
-    pub(crate) hooks: bool,
-    pub(crate) mcp: bool,
-    pub(crate) all: bool,
-    pub(crate) dry_run: bool,
+    pub(crate) extras: InstallExtras,
+    pub(crate) mode: ApplyMode,
     pub(crate) output: CliOutput,
 }
 
@@ -200,8 +214,8 @@ pub(crate) fn handle_install(req: InstallRequest<'_>) -> i32 {
     };
 
     let mut steps = vec![format!("install binary ({})", cmd_preview.join(" "))];
-    let do_hooks = req.hooks || req.all;
-    let do_mcp = req.mcp || req.all;
+    let do_hooks = req.extras.includes_hooks();
+    let do_mcp = req.extras.includes_mcp();
     if do_hooks {
         steps.push("install verification hooks (all detected clients)".to_string());
     }
@@ -209,7 +223,7 @@ pub(crate) fn handle_install(req: InstallRequest<'_>) -> i32 {
         steps.push("register `unsloppy` MCP server (user scope, all clients)".to_string());
     }
 
-    if req.dry_run {
+    if req.mode == ApplyMode::DryRun {
         if req.output == CliOutput::Json {
             write_out(&format!(
                 "{:#}\n",
@@ -277,7 +291,7 @@ pub(crate) fn handle_install(req: InstallRequest<'_>) -> i32 {
             write_out(&format!("  {n}\n"));
         }
     }
-    if ok { 0 } else { 1 }
+    i32::from(!ok)
 }
 
 /// Checks for newer releases and upgrades `unsloppy` via its detected install method.
@@ -350,10 +364,12 @@ pub(crate) fn handle_upgrade(req: UpgradeRequest<'_>) -> i32 {
             InstallMethod::Archive => InstallMethodArg::Archive,
         },
         version: Some(&target),
-        hooks: false,
-        mcp: false,
-        all: false,
-        dry_run,
+        extras: InstallExtras::BinaryOnly,
+        mode: if dry_run {
+            ApplyMode::DryRun
+        } else {
+            ApplyMode::Apply
+        },
         output,
     };
     handle_install(req)
@@ -440,7 +456,7 @@ pub(crate) fn handle_uninstall(req: UninstallRequest<'_>) -> i32 {
             write_out(&format!("  {m}\n"));
         }
     }
-    if ok { 0 } else { 1 }
+    i32::from(!ok)
 }
 
 /// Prints the resolved layered configuration (`env`, global config, `mise`, project config, local override).
@@ -486,7 +502,7 @@ pub(crate) fn handle_config(cwd: &Path, output: CliOutput) -> i32 {
         ));
         if sources.is_empty() {
             write_out(
-                "  (defaults only — no config files, mise settings, or UNSLOPPY_* env vars found)\n",
+                "  (defaults only: no config files, mise settings, or UNSLOPPY_* env vars found)\n",
             );
         } else {
             for src in &sources {

@@ -143,7 +143,7 @@ pub(crate) fn run_deslopfy_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
         .as_ref()
         .ok()
         .filter(|o| !o.timed_out)
-        .map(|o| {
+        .map_or_default(|o| {
             o.stdout
                 .lines()
                 .chain(o.stderr.lines())
@@ -152,9 +152,8 @@ pub(crate) fn run_deslopfy_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
                 .take(8)
                 .map(ToString::to_string)
                 .collect()
-        })
-        .unwrap_or_default();
-    let stale_baseline = outcome.as_ref().ok().is_some_and(|o| {
+        });
+    let stale_baseline = outcome.as_ref().is_ok_and(|o| {
         o.stdout.contains("baseline is stale")
             || o.stderr.contains("baseline is stale")
             || o.stdout.contains("cargo deslopfy baseline")

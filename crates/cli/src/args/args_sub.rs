@@ -313,7 +313,7 @@ pub(crate) fn convert_ai(args: AiArgs) -> Command {
     }
 }
 
-pub(crate) const fn convert_selftest(args: SelftestArgs) -> Command {
+pub(crate) const fn convert_selftest(args: &SelftestArgs) -> Command {
     Command::Selftest {
         keep: if args.keep {
             SelftestKeepMode::Keep
@@ -328,7 +328,7 @@ pub(crate) const fn convert_selftest(args: SelftestArgs) -> Command {
     }
 }
 
-pub(crate) const fn convert_completions(args: CompletionsArgs) -> Command {
+pub(crate) const fn convert_completions(args: &CompletionsArgs) -> Command {
     Command::Completions {
         target: args.shell.into_target(),
     }

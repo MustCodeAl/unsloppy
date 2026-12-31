@@ -181,7 +181,7 @@ fn read_pipe_bounded<R: Read>(pipe: Option<R>, out: &Arc<Mutex<Vec<u8>>>) {
     let Some(mut reader) = pipe else {
         return;
     };
-    let mut chunk = [0u8; 64 * 1024];
+    let mut chunk = vec![0u8; 64 * 1024];
     let mut skip_lock = false;
     loop {
         match reader.read(&mut chunk) {

@@ -77,7 +77,7 @@ pub(crate) fn parse_custom_rules(raw: Vec<RawCustomRule>) -> Result<Vec<CustomRu
             _ => None,
         };
         let severity = match item.severity.as_deref().map(str::trim) {
-            None | Some("") | Some("warning" | "warn") => Severity::Warning,
+            None | Some("" | "warning" | "warn") => Severity::Warning,
             Some("error") => Severity::Error,
             Some(other) => {
                 return Err(ConfigError::Validation(format!(

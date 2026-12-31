@@ -3,7 +3,7 @@
 pub(crate) mod api_guidelines;
 pub(crate) mod async_rules;
 pub(crate) mod beautiful_rust;
-mod common;
+pub(crate) mod common;
 pub(crate) mod macro_descent;
 pub(crate) mod regex_cache;
 pub(crate) mod regions;

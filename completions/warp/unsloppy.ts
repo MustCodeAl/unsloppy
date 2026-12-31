@@ -136,7 +136,7 @@ const completionSpec: Fig.Spec = {
         },
         {
           name: "--dry-run",
-          description: "Preview planned upgrade commands without running them.",
+          description: "Preview planned steps without modifying the machine.",
         },
         {
           name: "--json",
@@ -175,7 +175,7 @@ const completionSpec: Fig.Spec = {
         },
         {
           name: "--dry-run",
-          description: "Preview planned removal without modifying disk.",
+          description: "Preview planned steps without modifying the machine.",
         },
         {
           name: "--json",

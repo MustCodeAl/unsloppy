@@ -469,9 +469,6 @@ pub(crate) fn missing_mod_target(
     path_index: &BTreeSet<&str>,
 ) -> Option<String> {
     let trimmed = lines[idx].code.trim();
-    if has_preceding_path_attr(lines, idx) {
-        return None;
-    }
     let after_vis = trimmed
         .strip_prefix("pub(crate) ")
         .or_else(|| trimmed.strip_prefix("pub(super) "))
@@ -480,6 +477,9 @@ pub(crate) fn missing_mod_target(
     let after_mod = after_vis.strip_prefix("mod ")?.trim();
     let name = after_mod.strip_suffix(';')?.trim();
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return None;
+    }
+    if has_preceding_path_attr(lines, idx) {
         return None;
     }
     let parent = file.abs_path.parent()?;

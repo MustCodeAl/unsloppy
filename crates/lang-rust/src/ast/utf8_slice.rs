@@ -347,7 +347,7 @@ fn expr_is_nonzero_int_lit(expr: &Expr) -> bool {
     let Lit::Int(int_lit) = &l.lit else {
         return false;
     };
-    int_lit.base10_parse::<u128>().ok().is_some_and(|v| v > 0)
+    int_lit.base10_parse::<u128>().is_ok_and(|v| v > 0)
 }
 
 fn collect_pat_idents(pat: &Pat, out: &mut BTreeSet<String>) {
@@ -398,7 +398,7 @@ mod tests {
     use unsloppy_schema::types::{FileScope, Lang};
 
     fn run_utf8_ast(src: &str) -> Vec<Finding> {
-        let parsed = syn::parse_file(src).unwrap();
+        let parsed = syn::parse_file(src).expect("parse Rust file AST");
         let file = new_scanned_file(
             "src/lib.rs".to_string(),
             "src/lib.rs".into(),

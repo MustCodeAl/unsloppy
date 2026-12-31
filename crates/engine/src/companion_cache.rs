@@ -26,7 +26,7 @@ use crate::companions::store_ops::debug_store_log;
 pub(crate) use crate::companions::store_ops::{
     load_companion_cache, persist_check_run, persist_gate_receipt, save_companion_entries,
 };
-use crate::native_cache::file_metadata_stamp;
+use crate::native_cache::{file_metadata_stamp, file_metadata_stamp_cached};
 use crate::pack::ScanScope;
 
 const RUST_ECO_ROOT_FILES: &[&str] = &[
@@ -177,148 +177,48 @@ impl CompanionFingerprints {
             return Self::default();
         }
 
-        let scope_tag = match scope {
-            ScanScope::FullRepo => "full",
-            ScanScope::ChangedOnly => "changed",
-        };
-        let deep_findings = env_flag("DEEP_FINDINGS");
-        let mut cfg_buf = String::with_capacity(256);
-        let _ = writeln!(
-            cfg_buf,
-            "ver={}|scope={scope_tag}|lang={lang_filter:?}|rust_feat={:?}|rust_target={:?}",
-            env!("CARGO_PKG_VERSION"),
-            config.rust_feature_selection,
-            config.rust_target
-        );
-        for rule in disabled {
-            let _ = writeln!(cfg_buf, "dis={rule}");
-        }
-        let cfg_hash = fnv1a_64_hex(cfg_buf.as_bytes());
-
-        let mut rust_buf = format!("deslopfy|{cfg_hash}\n");
-        let mut rust_eco_buf = format!(
-            "rust_eco|{cfg_hash}|deep={deep_findings}|checks={:?}|cov={:?}\n",
-            config.rust_deep_checks, config.rust_min_coverage_lines
-        );
-        let mut please_buf = format!("deslop_please|{cfg_hash}\n");
-        let mut antislop_buf = format!("antislop|{cfg_hash}\n");
-
-        let need_rust = selection.contains(CompanionMask::DESLOPFY)
-            || (deep_findings && selection.contains(CompanionMask::RUST_ECO));
-        let need_rust_eco = selection.contains(CompanionMask::RUST_ECO);
-        let need_please = selection.contains(CompanionMask::DESLOP_PLEASE);
-        let need_antislop = selection.contains(CompanionMask::ANTISLOP);
-
-        let deep_mode = if deep_findings {
+        let deep_mode = if env_flag("DEEP_FINDINGS") {
             DeepFindingsMode::Enabled
         } else {
             DeepFindingsMode::Disabled
         };
-        let stamped = stamp_workspace_inputs(all_files, selection, deep_mode);
-
-        for item in stamped {
-            if item.buckets.contains(InputBuckets::RUST) {
-                let _ = writeln!(rust_buf, "{}", item.entry);
-            }
-            if item.buckets.contains(InputBuckets::RUST_ECO) {
-                let _ = writeln!(rust_eco_buf, "{}", item.entry);
-            }
-            if item.buckets.contains(InputBuckets::PLEASE) {
-                let _ = writeln!(please_buf, "{}", item.entry);
-            }
-            if item.buckets.contains(InputBuckets::ANTISLOP) {
-                let _ = writeln!(antislop_buf, "{}", item.entry);
-            }
-        }
-
-        if need_rust {
-            for extra in ["Cargo.lock", "deslopfy.toml", "deslopfy-baseline.toml"] {
-                let p = root.join(extra);
-                if p.is_file() {
-                    let _ = writeln!(rust_buf, "extra:{extra}|{}", file_metadata_stamp(&p));
-                }
-            }
-        }
-        if need_rust_eco {
-            for rel in RUST_ECO_ROOT_FILES {
-                let p = root.join(rel);
-                if p.is_file() {
-                    let _ = writeln!(rust_eco_buf, "root:{rel}|{}", file_metadata_stamp(&p));
-                }
-            }
-            for state_dir in [".unsloppy"] {
-                for state_file in RUST_ECO_STATE_FILES {
-                    let p = root.join(state_dir).join(state_file);
-                    if p.is_file() {
-                        let _ = writeln!(
-                            rust_eco_buf,
-                            "state:{state_dir}/{state_file}|{}",
-                            file_metadata_stamp(&p)
-                        );
-                    }
-                }
-            }
-        }
-        if need_antislop {
-            for marker in ANTISLOP_UI_MARKERS {
-                let p = root.join(marker);
-                if p.is_file() {
-                    let _ = writeln!(antislop_buf, "marker:{marker}|{}", file_metadata_stamp(&p));
-                }
-            }
-            stamp_antislop_audit_dir(root, &mut antislop_buf);
-        }
-
-        if need_please {
-            let allow = root.join(".deslop-please.allow");
-            if allow.is_file() {
-                let _ = writeln!(please_buf, "allow|{}", file_metadata_stamp(&allow));
-            }
-        }
+        let cfg_hash = hash_companion_config(config, scope, lang_filter, disabled);
+        let mut buffers = CompanionBuffers::new(&cfg_hash, config, deep_mode);
+        let need_rust = selection.contains(CompanionMask::DESLOPFY)
+            || (deep_mode == DeepFindingsMode::Enabled
+                && selection.contains(CompanionMask::RUST_ECO));
+        let need_rust_eco = selection.contains(CompanionMask::RUST_ECO);
+        let need_please = selection.contains(CompanionMask::DESLOP_PLEASE);
+        let need_antislop = selection.contains(CompanionMask::ANTISLOP);
         let need_tokensave = selection.contains(CompanionMask::TOKENSAVE);
+
+        let stamped = stamp_workspace_inputs(all_files, selection, deep_mode);
+        buffers.append_stamped(stamped);
+        buffers.append_extra_metadata(root, selection, deep_mode);
+
         let (head_stamp, index_stamp) = if need_rust || need_please || need_tokensave {
-            let git_head_path = root.join(".git/HEAD");
-            let git_index_path = root.join(".git/index");
             (
-                file_metadata_stamp(&git_head_path),
-                file_metadata_stamp(&git_index_path),
+                file_metadata_stamp(&root.join(".git/HEAD")),
+                file_metadata_stamp(&root.join(".git/index")),
             )
         } else {
             (String::new(), String::new())
         };
         if need_rust {
-            let _ = writeln!(rust_buf, "git|{head_stamp}|{index_stamp}");
+            let _ = writeln!(buffers.rust, "git|{head_stamp}|{index_stamp}");
         }
         if need_please {
-            let _ = writeln!(please_buf, "git|{head_stamp}|{index_stamp}");
+            let _ = writeln!(buffers.please, "git|{head_stamp}|{index_stamp}");
         }
 
         let deslopfy_hash = if need_rust {
-            fnv1a_64_hex(rust_buf.as_bytes())
+            fnv1a_64_hex(buffers.rust.as_bytes())
         } else {
             String::new()
         };
-        if need_rust_eco && deep_findings {
-            let _ = writeln!(rust_eco_buf, "rust_sources|{deslopfy_hash}");
+        if need_rust_eco && deep_mode == DeepFindingsMode::Enabled {
+            let _ = writeln!(buffers.rust_eco, "rust_sources|{deslopfy_hash}");
         }
-
-        let tokensave_hash = if need_tokensave {
-            let mut ts_buf = format!("tokensave|{cfg_hash}|{head_stamp}|{index_stamp}\n");
-            for rel in [
-                ".tokensave/branch-meta.json",
-                ".tokensave/tokensave.db",
-                ".tokensave/beta/branch-meta.json",
-                ".tokensave/beta/tokensave.db",
-            ] {
-                let p = root.join(rel);
-                if p.is_file() {
-                    let _ = writeln!(ts_buf, "{rel}|{}", file_metadata_stamp(&p));
-                }
-            }
-            fnv1a_64_hex(ts_buf.as_bytes())
-        } else {
-            String::new()
-        };
 
         Self {
             mode: CacheMode::Enabled,
@@ -328,23 +228,162 @@ impl CompanionFingerprints {
                 String::new()
             },
             rust_eco: if need_rust_eco {
-                fnv1a_64_hex(rust_eco_buf.as_bytes())
+                fnv1a_64_hex(buffers.rust_eco.as_bytes())
             } else {
                 String::new()
             },
             deslop_please: if need_please {
-                fnv1a_64_hex(please_buf.as_bytes())
+                fnv1a_64_hex(buffers.please.as_bytes())
             } else {
                 String::new()
             },
-            tokensave: tokensave_hash,
+            tokensave: if need_tokensave {
+                compute_tokensave_hash(root, &cfg_hash, &head_stamp, &index_stamp)
+            } else {
+                String::new()
+            },
             antislop: if need_antislop {
-                fnv1a_64_hex(antislop_buf.as_bytes())
+                fnv1a_64_hex(buffers.antislop.as_bytes())
             } else {
                 String::new()
             },
         }
     }
+}
+
+struct CompanionBuffers {
+    rust: String,
+    rust_eco: String,
+    please: String,
+    antislop: String,
+}
+
+impl CompanionBuffers {
+    fn new(cfg_hash: &str, config: &RepoConfig, deep_mode: DeepFindingsMode) -> Self {
+        let deep_flag = deep_mode == DeepFindingsMode::Enabled;
+        Self {
+            rust: format!("deslopfy|{cfg_hash}\n"),
+            rust_eco: format!(
+                "rust_eco|{cfg_hash}|deep={deep_flag}|checks={:?}|cov={:?}\n",
+                config.rust_deep_checks, config.rust_min_coverage_lines
+            ),
+            please: format!("deslop_please|{cfg_hash}\n"),
+            antislop: format!("antislop|{cfg_hash}\n"),
+        }
+    }
+
+    fn append_stamped(&mut self, stamped: Vec<StampedInput>) {
+        for item in stamped {
+            if item.buckets.contains(InputBuckets::RUST) {
+                let _ = writeln!(self.rust, "{}", item.entry);
+            }
+            if item.buckets.contains(InputBuckets::RUST_ECO) {
+                let _ = writeln!(self.rust_eco, "{}", item.entry);
+            }
+            if item.buckets.contains(InputBuckets::PLEASE) {
+                let _ = writeln!(self.please, "{}", item.entry);
+            }
+            if item.buckets.contains(InputBuckets::ANTISLOP) {
+                let _ = writeln!(self.antislop, "{}", item.entry);
+            }
+        }
+    }
+
+    fn append_extra_metadata(
+        &mut self,
+        root: &Path,
+        selection: CompanionMask,
+        deep_mode: DeepFindingsMode,
+    ) {
+        let need_rust = selection.contains(CompanionMask::DESLOPFY)
+            || (deep_mode == DeepFindingsMode::Enabled
+                && selection.contains(CompanionMask::RUST_ECO));
+        if need_rust {
+            stamp_existing_files(
+                root,
+                "extra",
+                &["Cargo.lock", "deslopfy.toml", "deslopfy-baseline.toml"],
+                &mut self.rust,
+            );
+        }
+        if selection.contains(CompanionMask::RUST_ECO) {
+            stamp_existing_files(root, "root", RUST_ECO_ROOT_FILES, &mut self.rust_eco);
+            for state_file in RUST_ECO_STATE_FILES {
+                let p = root.join(".unsloppy").join(state_file);
+                if p.is_file() {
+                    let _ = writeln!(
+                        self.rust_eco,
+                        "state:.unsloppy/{state_file}|{}",
+                        file_metadata_stamp(&p)
+                    );
+                }
+            }
+        }
+        if selection.contains(CompanionMask::ANTISLOP) {
+            stamp_existing_files(root, "marker", ANTISLOP_UI_MARKERS, &mut self.antislop);
+            stamp_antislop_audit_dir(root, &mut self.antislop);
+        }
+        if selection.contains(CompanionMask::DESLOP_PLEASE) {
+            let allow = root.join(".deslop-please.allow");
+            if allow.is_file() {
+                let _ = writeln!(self.please, "allow|{}", file_metadata_stamp(&allow));
+            }
+        }
+    }
+}
+
+fn hash_companion_config(
+    config: &RepoConfig,
+    scope: ScanScope,
+    lang_filter: Option<Lang>,
+    disabled: &BTreeSet<&str>,
+) -> String {
+    let scope_tag = match scope {
+        ScanScope::FullRepo => "full",
+        ScanScope::ChangedOnly => "changed",
+    };
+    let mut cfg_buf = String::with_capacity(256);
+    let _ = writeln!(
+        cfg_buf,
+        "ver={}|scope={scope_tag}|lang={lang_filter:?}|rust_feat={:?}|rust_target={:?}",
+        env!("CARGO_PKG_VERSION"),
+        config.rust_feature_selection,
+        config.rust_target
+    );
+    for rule in disabled {
+        let _ = writeln!(cfg_buf, "dis={rule}");
+    }
+    fnv1a_64_hex(cfg_buf.as_bytes())
+}
+
+fn stamp_existing_files(root: &Path, prefix: &str, rel_paths: &[&str], buf: &mut String) {
+    for rel in rel_paths {
+        let p = root.join(rel);
+        if p.is_file() {
+            let _ = writeln!(buf, "{prefix}:{rel}|{}", file_metadata_stamp(&p));
+        }
+    }
+}
+
+fn compute_tokensave_hash(
+    root: &Path,
+    cfg_hash: &str,
+    head_stamp: &str,
+    index_stamp: &str,
+) -> String {
+    let mut ts_buf = format!("tokensave|{cfg_hash}|{head_stamp}|{index_stamp}\n");
+    for rel in [
+        ".tokensave/branch-meta.json",
+        ".tokensave/tokensave.db",
+        ".tokensave/beta/branch-meta.json",
+        ".tokensave/beta/tokensave.db",
+    ] {
+        let p = root.join(rel);
+        if p.is_file() {
+            let _ = writeln!(ts_buf, "{rel}|{}", file_metadata_stamp(&p));
+        }
+    }
+    fnv1a_64_hex(ts_buf.as_bytes())
 }
 
 fn stamp_antislop_audit_dir(root: &Path, buf: &mut String) {
@@ -422,7 +461,7 @@ fn stamp_workspace_inputs(
             if buckets.is_empty() {
                 return None;
             }
-            let stamp = file_metadata_stamp(&sf.abs_path);
+            let stamp = file_metadata_stamp_cached(sf);
             Some(StampedInput {
                 buckets,
                 entry: format!("{}|{stamp}", sf.rel_path),
@@ -457,5 +496,77 @@ mod tests {
         assert!(is_antislop_input_path("anti-slop/audit-001-2026-01-01.md"));
         assert!(!is_antislop_input_path("crates/sys/src/exec.rs"));
         assert!(!is_antislop_input_path("Cargo.lock"));
+    }
+
+    #[test]
+    fn companion_fingerprints_isolate_rust_and_ui_buckets() {
+        use super::{CompanionFingerprints, CompanionMask, Lang, RepoConfig, ScanScope};
+        use std::collections::BTreeSet;
+        use std::fs;
+        use unsloppy_scan::walker::new_scanned_file;
+        use unsloppy_schema::types::FileScope;
+
+        let tmp = tempfile::tempdir().expect("create temp directory");
+        let root = tmp.path();
+        let no_git = CompanionFingerprints::compute(
+            root,
+            &[],
+            &RepoConfig::default(),
+            ScanScope::FullRepo,
+            None,
+            &BTreeSet::new(),
+            CompanionMask::DESLOPFY.union(CompanionMask::ANTISLOP),
+        );
+        assert!(!no_git.is_enabled());
+
+        fs::create_dir_all(root.join(".git")).expect("create .git marker");
+        let rs_path = root.join("lib.rs");
+        let ui_path = root.join("DESIGN.md");
+        fs::write(&rs_path, "pub fn a() {}\n").expect("write lib.rs fixture");
+        fs::write(&ui_path, "# Design\n").expect("write DESIGN.md fixture");
+        let files = vec![
+            new_scanned_file(
+                "lib.rs".into(),
+                rs_path.clone(),
+                Lang::Rust,
+                FileScope::Production,
+            ),
+            new_scanned_file(
+                "DESIGN.md".into(),
+                ui_path,
+                Lang::Agnostic,
+                FileScope::Production,
+            ),
+        ];
+        let cfg = RepoConfig::default();
+        let disabled = BTreeSet::new();
+        let mask = CompanionMask::DESLOPFY.union(CompanionMask::ANTISLOP);
+        let first = CompanionFingerprints::compute(
+            root,
+            &files,
+            &cfg,
+            ScanScope::FullRepo,
+            None,
+            &disabled,
+            mask,
+        );
+        assert!(first.is_enabled());
+
+        fs::write(&rs_path, "pub fn a_changed_len() {}\n").expect("update lib.rs fixture");
+        let updated_files = vec![
+            new_scanned_file("lib.rs".into(), rs_path, Lang::Rust, FileScope::Production),
+            files[1].clone(),
+        ];
+        let second = CompanionFingerprints::compute(
+            root,
+            &updated_files,
+            &cfg,
+            ScanScope::FullRepo,
+            None,
+            &disabled,
+            mask,
+        );
+        assert_ne!(first.deslopfy, second.deslopfy);
+        assert_eq!(first.antislop, second.antislop);
     }
 }

@@ -279,7 +279,7 @@ pub(crate) fn collect_antislop_findings(root: &Path) -> Vec<Finding> {
             file: "package.json".to_string(),
             line: 1,
             what: "UI/web project has no DESIGN.md direction file (antislop R-37).".to_string(),
-            why: "antislop is a filter, not a style guide — without DESIGN.md, UI edits drift toward generic AI defaults or sterile drafts.".to_string(),
+            why: "antislop is a filter, not a style guide: without DESIGN.md, UI edits drift toward generic AI defaults or sterile drafts.".to_string(),
             fix: "Create DESIGN.md at the repository root defining identity, palette, typography, and layout dials (or disable ANTISLOP_R_37 in unsloppy.toml).".to_string(),
             snippet: "R-37".to_string(),
         });
@@ -364,7 +364,7 @@ fn antislop_rule_why(token: &str) -> &'static str {
             "Without an explicit DESIGN.md direction, UI output regresses to generic AI templates."
         }
         "DELIVERY_GATE" => {
-            "The anti-slop Delivery Gate failed — unresolved Hard Gate or accessibility defects remain."
+            "The anti-slop Delivery Gate failed: unresolved Hard Gate or accessibility defects remain."
         }
         _ => {
             "Flagged by anti-slop (miqdadbadjuber/anti-slop R-01..R-40) for generic AI UI, copy, accessibility, or code-comment patterns."
@@ -510,18 +510,18 @@ mod tests {
             "unsloppy-antislop-ui-{}-{entropy:x}",
             std::process::id()
         ));
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&dir).expect("create test directory");
         fs::write(
             dir.join("package.json"),
             r#"{"name":"web","dependencies":{"react":"19.0.0"}}"#,
         )
-        .unwrap();
+        .expect("write test fixture file");
 
         assert!(is_ui_web_project(&dir));
         let missing = collect_antislop_findings(&dir);
         assert!(missing.iter().any(|f| f.rule_id == "ANTISLOP_R_37"));
 
-        fs::write(dir.join("DESIGN.md"), "# Visual Direction\n").unwrap();
+        fs::write(dir.join("DESIGN.md"), "# Visual Direction\n").expect("write test fixture file");
         let clean = collect_antislop_findings(&dir);
         assert!(clean.is_empty());
 

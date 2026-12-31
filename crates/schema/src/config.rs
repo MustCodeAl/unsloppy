@@ -485,7 +485,7 @@ exclude_dirs = ["fixtures"]
 disabled_rules = []
 "#,
         )
-        .unwrap();
+        .expect("parse repo config");
         assert_eq!(cfg.languages, vec![Lang::Rust, Lang::Go]);
         assert_eq!(cfg.max_prod_file_lines, 500);
         assert_eq!(cfg.layer_order, vec!["core", "pack", "cli"]);
@@ -496,7 +496,7 @@ disabled_rules = []
         let poly = parse_repo_config(
             "max_prod_file_lines = 800\n[max_prod_file_lines_by_lang]\ngo = 450\n",
         )
-        .unwrap();
+        .expect("parse repo config");
         assert_eq!(poly.max_lines_for(Lang::Rust), 800);
         assert_eq!(poly.max_lines_for(Lang::Go), 450);
         assert_eq!(poly.max_fn_lines_for(Lang::Rust), 200);
@@ -505,7 +505,7 @@ disabled_rules = []
         let custom = parse_repo_config(
             "max_fn_lines = 90\nmax_dir_files = 12\n[max_fn_lines_by_lang]\ngo = 60\n",
         )
-        .unwrap();
+        .expect("parse repo config");
         assert_eq!(custom.max_fn_lines_for(Lang::Rust), 90);
         assert_eq!(custom.max_fn_lines_for(Lang::Go), 60);
         assert_eq!(custom.max_dir_files, 12);
@@ -515,7 +515,8 @@ disabled_rules = []
 
     #[test]
     fn rejects_unknown_key_with_helpful_hint() {
-        let err = parse_repo_config("bogus = 1").unwrap_err();
+        let err =
+            parse_repo_config("bogus = 1").expect_err("invalid repo config should fail parsing");
         assert!(err.to_string().contains("Allowed keys"), "got: {err}");
     }
 
@@ -524,7 +525,7 @@ disabled_rules = []
         let ok = parse_repo_config(
             "rust_no_default_features = true\nrust_features = [\"serde\", \"tokio\"]\n",
         )
-        .unwrap();
+        .expect("parse repo config");
         assert_eq!(
             ok.rust_feature_selection,
             RustFeatureSelection::Selected {
@@ -539,21 +540,22 @@ disabled_rules = []
 
     #[test]
     fn layered_config_reads_mise_project_and_local_overrides() {
-        let temp_dir = tempfile::tempdir().unwrap();
+        let temp_dir = tempfile::tempdir().expect("create temp directory");
         let dir = temp_dir.path();
         fs::write(
             dir.join("mise.toml"),
             "[env]\nUNSLOPPY_MAX_PROD_FILE_LINES = \"700\"\nUNSLOPPY_EXCLUDE_DIRS = \"gen,vendor\"\n",
         )
-        .unwrap();
-        fs::write(dir.join("unsloppy.toml"), "max_prod_file_lines = 600\n").unwrap();
+        .expect("write test fixture file");
+        fs::write(dir.join("unsloppy.toml"), "max_prod_file_lines = 600\n")
+            .expect("write test fixture file");
         fs::write(
             dir.join("unsloppy.local.toml"),
             "disabled_rules = [\"RUST_CLONE_DENSITY\"]\n",
         )
-        .unwrap();
+        .expect("write test fixture file");
 
-        let (cfg, sources) = load_repo_config_with_sources(dir).unwrap();
+        let (cfg, sources) = load_repo_config_with_sources(dir).expect("load repo config");
         assert_eq!(cfg.max_prod_file_lines, 600);
         assert_eq!(cfg.exclude_dirs, vec!["gen", "vendor"]);
         assert_eq!(cfg.disabled_rules, vec!["RUST_CLONE_DENSITY"]);

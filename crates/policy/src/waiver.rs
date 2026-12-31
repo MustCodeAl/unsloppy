@@ -407,7 +407,7 @@ mod tests {
     fn record_project_waiver_validates_dates_and_normalizes_optional_fields() {
         let tmp = std::env::temp_dir().join(format!("unsloppy-waiver-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::create_dir_all(&tmp).expect("create test directory");
 
         let bad_date = record_project_waiver(
             &tmp,
@@ -425,7 +425,7 @@ mod tests {
             Some(" src/lib.rs "),
             Some("2026-12-31"),
         )
-        .unwrap();
+        .expect("construct valid test waiver");
         assert_eq!(first.file.as_deref(), Some("src/lib.rs"));
         assert_eq!(first.expires_on.as_deref(), Some("2026-12-31"));
 
@@ -436,7 +436,7 @@ mod tests {
             Some("   "),
             None,
         )
-        .unwrap();
+        .expect("construct valid test waiver");
         assert_eq!(second.file, None);
         assert_eq!(second.expires_on, None);
 

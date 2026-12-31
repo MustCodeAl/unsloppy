@@ -167,36 +167,34 @@ pub(crate) fn handle_status(
     }
 }
 
+/// Parameters for `unsloppy plan` dispatch.
+pub(crate) struct PlanRequest<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) scope: ScanScope,
+    pub(crate) lang: Option<Lang>,
+    pub(crate) group_by: GroupBy,
+    pub(crate) format: OutputFormat,
+    pub(crate) verbosity: Verbosity,
+    pub(crate) script: Option<&'a PlanScriptConfig>,
+    pub(crate) out_file: Option<&'a Path>,
+}
+
 /// Emits prioritized concurrency wave & batch-edit plan (`unsloppy plan`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "CLI plan dispatch forwards parsed scope, grouping, script, and output options directly"
-)]
-pub(crate) fn handle_plan(
-    root: &Path,
-    scope: ScanScope,
-    lang: Option<Lang>,
-    group_by: GroupBy,
-    format: OutputFormat,
-    verbosity: Verbosity,
-    script: Option<&PlanScriptConfig>,
-    out_file: Option<&Path>,
-    packs: &[&dyn LanguagePack],
-) -> i32 {
+pub(crate) fn handle_plan(req: &PlanRequest<'_>, packs: &[&dyn LanguagePack]) -> i32 {
     let mut opts = CheckOptions::default_now();
-    opts.scope = scope;
-    opts.lang_filter = lang;
-    match run_check(root, &opts, packs) {
+    opts.scope = req.scope;
+    opts.lang_filter = req.lang;
+    match run_check(req.root, &opts, packs) {
         Ok(rep) => {
-            let rendered = if let Some(sc) = script {
-                let max_lines = load_repo_config(root).map_or(450, |c| c.max_prod_file_lines);
+            let rendered = if let Some(sc) = req.script {
+                let max_lines = load_repo_config(req.root).map_or(450, |c| c.max_prod_file_lines);
                 let script_opts = BatchScriptOptions::new(sc.format)
                     .scope(sc.scope)
                     .false_positives(sc.false_positives)
                     .rules(sc.rules.iter().cloned())
                     .max_file_lines(max_lines);
                 let generated = generate_batch_script(&rep.findings, &script_opts);
-                if format == OutputFormat::Json {
+                if req.format == OutputFormat::Json {
                     format!("{:#}\n", generated.to_json_value())
                 } else {
                     generated.content
@@ -205,9 +203,9 @@ pub(crate) fn handle_plan(
                 let (by_file, batch_hints) = check_triage_json(&rep.findings);
                 let plan = build_concurrency_plan_json(&rep.findings);
                 let facets = build_facets_summary_json(&rep.findings);
-                let organized = build_organized_json(&rep.findings, group_by);
+                let organized = build_organized_json(&rep.findings, req.group_by);
 
-                if format == OutputFormat::Json {
+                if req.format == OutputFormat::Json {
                     let val = json!({
                         "errors": rep.summary.errors,
                         "warnings": rep.summary.warnings,
@@ -219,13 +217,13 @@ pub(crate) fn handle_plan(
                         "concurrency_plan": plan,
                     });
                     format!("{val:#}\n")
-                } else if format == OutputFormat::Markdown {
+                } else if req.format == OutputFormat::Markdown {
                     render_plan_markdown(&plan, &organized, rep.findings.len())
                 } else {
-                    render_plan_human(&plan, &organized, rep.findings.len(), verbosity)
+                    render_plan_human(&plan, &organized, rep.findings.len(), req.verbosity)
                 }
             };
-            if let Some(target) = out_file {
+            if let Some(target) = req.out_file {
                 if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
                     write_eyre_suggestion(
                         format!(
@@ -297,7 +295,7 @@ fn render_plan_human(
         .unwrap_or(1);
     if total == 0 {
         return format!(
-            "{} 0 findings — nothing to schedule.\n",
+            "{} 0 findings: nothing to schedule.\n",
             style.paint(Tone::GreenBold, "PLAN")
         );
     }
@@ -324,7 +322,7 @@ fn render_plan_human(
             let tasks = w.get("tasks").and_then(Value::as_array);
             let count = tasks.map_or(0, Vec::len);
             out.push_str(&format!(
-                "  {} Wave {num} [{}] — {count} non-conflicting task(s)\n",
+                "  {} Wave {num} [{}]: {count} non-conflicting task(s)\n",
                 style.paint(Tone::BlueBold, "▸"),
                 style.paint(Tone::Cyan, mode),
             ));

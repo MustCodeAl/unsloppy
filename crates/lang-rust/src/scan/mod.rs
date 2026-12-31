@@ -3,6 +3,7 @@
 pub(crate) mod assumptions;
 pub(crate) mod checks;
 pub(crate) mod idioms;
+mod line_scan;
 pub mod manifest;
 pub mod source;
 pub(crate) mod test_mods;

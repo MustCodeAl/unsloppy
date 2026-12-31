@@ -34,7 +34,7 @@ flattened-error = 2
 ["crates/engine/src/companion_antislop.rs"]
 fixed-temp-path = 1
 
-["crates/engine/src/runner.rs"]
+["crates/engine/src/runner/mod.rs"]
 flattened-error = 2
 
 ["crates/engine/src/selftest.rs"]
@@ -97,7 +97,6 @@ swallowed-error = 1
 
 ["crates/lang-rust/src/timings.rs"]
 flattened-error = 2
-result-to-default = 1
 swallowed-error = 1
 
 ["crates/lang-rust/tests/able_to_fail.rs"]

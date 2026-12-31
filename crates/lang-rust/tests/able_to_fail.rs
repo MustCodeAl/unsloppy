@@ -52,14 +52,14 @@ fn all_53_rust_rules_prove_able_to_fail_and_pass_clean() {
     );
 
     for probe in probes {
-        let bad_hits = scan_fixture(probe.bad_files).unwrap();
+        let bad_hits = scan_fixture(probe.bad_files).expect("scanner should succeed");
         assert!(
             bad_hits.iter().any(|f| f.rule_id == probe.rule_id),
             "Rule {} failed to fire on broken fixture",
             probe.rule_id
         );
 
-        let good_hits = scan_fixture(probe.good_files).unwrap();
+        let good_hits = scan_fixture(probe.good_files).expect("scanner should succeed");
         assert!(
             !good_hits.iter().any(|f| f.rule_id == probe.rule_id),
             "Rule {} false-fired on clean fixture\nFindings: {good_hits:?}",
@@ -71,7 +71,7 @@ fn all_53_rust_rules_prove_able_to_fail_and_pass_clean() {
 #[test]
 fn nested_test_attribute_inside_cfg_test_does_not_trigger_prod_unwrap() {
     let src = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {}\n    fn helper() { None::<i32>.unwrap(); }\n}\n";
-    let hits = scan_fixture(&[("src/lib.rs", src)]).unwrap();
+    let hits = scan_fixture(&[("src/lib.rs", src)]).expect("scanner should succeed");
     assert!(
         !hits.iter().any(|f| f.rule_id == "RUST_PROD_UNWRAP"),
         "unexpected RUST_PROD_UNWRAP inside #[cfg(test)]: {hits:?}"
@@ -81,7 +81,7 @@ fn nested_test_attribute_inside_cfg_test_does_not_trigger_prod_unwrap() {
 #[test]
 fn blocking_in_async_catches_imported_std_fs_and_allows_tokio_fs() {
     let bad = "use std::fs;\nasync fn f() { let _ = fs::read_to_string(\"a\"); }\n";
-    let bad_hits = scan_fixture(&[("src/lib.rs", bad)]).unwrap();
+    let bad_hits = scan_fixture(&[("src/lib.rs", bad)]).expect("scanner should succeed");
     assert!(
         bad_hits
             .iter()
@@ -90,7 +90,7 @@ fn blocking_in_async_catches_imported_std_fs_and_allows_tokio_fs() {
     );
 
     let good = "use tokio::fs;\nasync fn f() { let _ = tokio::fs::read_to_string(\"a\"); }\n";
-    let good_hits = scan_fixture(&[("src/lib.rs", good)]).unwrap();
+    let good_hits = scan_fixture(&[("src/lib.rs", good)]).expect("scanner should succeed");
     assert!(
         !good_hits
             .iter()
@@ -102,7 +102,7 @@ fn blocking_in_async_catches_imported_std_fs_and_allows_tokio_fs() {
 #[test]
 fn sqlite_deferred_tx_ignores_non_rusqlite_transaction_methods() {
     let clean = "fn f(db: &OtherDb) { let _tx = db.transaction(); }\n";
-    let clean_hits = scan_fixture(&[("src/lib.rs", clean)]).unwrap();
+    let clean_hits = scan_fixture(&[("src/lib.rs", clean)]).expect("scanner should succeed");
     assert!(
         !clean_hits
             .iter()
@@ -112,7 +112,7 @@ fn sqlite_deferred_tx_ignores_non_rusqlite_transaction_methods() {
 
     let bad =
         "use rusqlite::Connection;\nfn f(conn: &Connection) { let _tx = conn.transaction(); }\n";
-    let bad_hits = scan_fixture(&[("src/lib.rs", bad)]).unwrap();
+    let bad_hits = scan_fixture(&[("src/lib.rs", bad)]).expect("scanner should succeed");
     assert!(
         bad_hits
             .iter()
@@ -125,7 +125,7 @@ fn sqlite_deferred_tx_ignores_non_rusqlite_transaction_methods() {
 fn single_pass_scan_counts_production_assumptions_and_skips_test_regions() {
     let dir = std::env::temp_dir().join(format!("deslop-assump-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
     fs::write(
         dir.join("src/lib.rs"),
         r#"#[allow(dead_code, reason = "fixture keeps unused helper for layout tests")]
@@ -141,7 +141,7 @@ mod tests {
 }
 "#,
     )
-    .unwrap();
+    .expect("write test fixture file");
 
     let cfg = RepoConfig::default();
     let discovered = discover_files(&dir, &cfg);
@@ -184,7 +184,7 @@ mod tests {
     }
 }
 "#;
-    let clean_hits = scan_fixture(&[("src/lib.rs", clean)]).unwrap();
+    let clean_hits = scan_fixture(&[("src/lib.rs", clean)]).expect("scanner should succeed");
     assert!(
         !clean_hits
             .iter()
@@ -196,7 +196,7 @@ mod tests {
 fn helper() -> Option<Regex> { Regex::new("^[a-z]+$").ok() }
 pub fn handle() -> Option<Regex> { helper() }
 "#;
-    let bad_hits = scan_fixture(&[("src/lib.rs", bad)]).unwrap();
+    let bad_hits = scan_fixture(&[("src/lib.rs", bad)]).expect("scanner should succeed");
     assert!(
         bad_hits.iter().any(|f| f.rule_id == "RUST_UNCACHED_REGEX"),
         "expected RUST_UNCACHED_REGEX on non-lazy helper: {bad_hits:?}"
@@ -210,7 +210,8 @@ fn compile_each() -> Option<Regex> {
     Regex::new("^[0-9]+$").ok()
 }
 "#;
-    let unrelated_hits = scan_fixture(&[("src/lib.rs", unrelated_lazy_bad)]).unwrap();
+    let unrelated_hits =
+        scan_fixture(&[("src/lib.rs", unrelated_lazy_bad)]).expect("scanner should succeed");
     assert!(
         unrelated_hits
             .iter()
@@ -268,7 +269,7 @@ pub fn helper() {
         ("src/lib.rs", lib_rs),
         ("src/child_tests.rs", child_tests_rs),
     ])
-    .unwrap();
+    .expect("scanner should succeed");
     let bad: Vec<_> = hits
         .iter()
         .filter(|f| {
@@ -346,7 +347,7 @@ pub fn verify_man_page() {
         ("crates/cli/src/mcp_server.rs", bin_root),
         ("crates/cli/src/man.rs", man_test_mod),
     ])
-    .unwrap();
+    .expect("scanner should succeed");
     let fp: Vec<_> = hits
         .iter()
         .filter(|f| {
@@ -380,7 +381,7 @@ impl Drop for Guard {
     }
 }
 "#;
-    let bad_hits = scan_fixture(&[("src/main.rs", bad_src)]).unwrap();
+    let bad_hits = scan_fixture(&[("src/main.rs", bad_src)]).expect("scanner should succeed");
     assert!(bad_hits.iter().any(|f| f.rule_id == "RUST_BROAD_ALLOW"));
     assert!(bad_hits.iter().any(|f| f.rule_id == "RUST_PROD_UNWRAP"));
     assert!(bad_hits.iter().any(|f| f.rule_id == "RUST_DROP_PANIC"));
@@ -408,7 +409,7 @@ pub fn helper() -> Result<(), String> {
         ),
         ("apps/demo/src-tauri/src/lib.rs", app_lib),
     ])
-    .unwrap();
+    .expect("scanner should succeed");
     let tauri_lib_fp: Vec<_> = tauri_hits
         .iter()
         .filter(|f| {
@@ -428,7 +429,7 @@ pub fn helper() -> Result<(), String> {
         ("crates/mylib/Cargo.toml", "[package]\nname = \"mylib\"\n"),
         ("crates/mylib/src/lib.rs", app_lib),
     ])
-    .unwrap();
+    .expect("scanner should succeed");
     assert!(
         lib_hits
             .iter()

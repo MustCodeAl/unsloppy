@@ -115,8 +115,7 @@ fn append_shard_schedule(out: &mut String, concurrency: &Value) {
             let files: Vec<&str> = shard
                 .get("owned_files")
                 .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
+                .map_or_default(|arr| arr.iter().filter_map(Value::as_str).collect());
             let _ = writeln!(
                 out,
                 "- `{id}` (`{mode}` · scope=`{scope}` · `{flag}`): {}",

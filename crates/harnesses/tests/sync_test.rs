@@ -15,9 +15,9 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     let id = SYNC_SEQ.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("unsloppy-ai-sync-{}-{id}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&root).expect("create test directory");
 
-    let first = sync_harnesses(&root, SyncMode::Write).unwrap();
+    let first = sync_harnesses(&root, SyncMode::Write).expect("sync_harnesses should succeed");
     assert!(!first.written.is_empty());
     assert!(root.join(".antigravity-plugin/plugin.json").is_file());
     assert!(root.join("plugin.json").is_file());
@@ -32,9 +32,11 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     assert!(root.join(".agents/rules/unsloppy-guardrails.md").is_file());
     assert!(root.join(".agents/skills.json").is_file());
     assert!(root.join(".agents/agents.json").is_file());
-    let agy_rule = fs::read_to_string(root.join(".agents/rules/unsloppy-guardrails.md")).unwrap();
+    let agy_rule = fs::read_to_string(root.join(".agents/rules/unsloppy-guardrails.md"))
+        .expect("read test file");
     assert!(agy_rule.starts_with("---\ntrigger: always_on\n"));
-    let rust_rule = fs::read_to_string(root.join("rules/rust-guardrails.md")).unwrap();
+    let rust_rule =
+        fs::read_to_string(root.join("rules/rust-guardrails.md")).expect("read test file");
     assert!(rust_rule.contains("trigger: glob"));
     assert!(root.join(".claude-plugin/plugin.json").is_file());
     assert!(root.join(".codex-plugin/plugin.json").is_file());
@@ -63,7 +65,8 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     assert!(root.join("agents/unsloppy-auditor.md").is_file());
 
     for agent in AGENTS {
-        let md = fs::read_to_string(root.join(format!("agents/{}.md", agent.slug))).unwrap();
+        let md = fs::read_to_string(root.join(format!("agents/{}.md", agent.slug)))
+            .expect("read test file");
         assert!(
             !md.contains("\nmodel:"),
             "Antigravity skips agents defining Cursor model slugs ({})",
@@ -72,12 +75,12 @@ fn sync_writes_all_harnesses_detects_drift_and_enforces_codex_and_agent_rules() 
     }
     assert!(AGENTS.len() >= 2);
 
-    let clean = sync_harnesses(&root, SyncMode::Check).unwrap();
+    let clean = sync_harnesses(&root, SyncMode::Check).expect("sync_harnesses should succeed");
     assert!(clean.in_sync);
     assert!(clean.drifted.is_empty());
 
-    fs::write(root.join("plugin.json"), "{}").unwrap();
-    let drifted = sync_harnesses(&root, SyncMode::Check).unwrap();
+    fs::write(root.join("plugin.json"), "{}").expect("write test fixture file");
+    let drifted = sync_harnesses(&root, SyncMode::Check).expect("sync_harnesses should succeed");
     assert!(!drifted.in_sync);
     assert_eq!(drifted.drifted, vec!["plugin.json".to_string()]);
 

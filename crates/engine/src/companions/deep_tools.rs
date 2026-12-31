@@ -82,8 +82,7 @@ pub(crate) fn parse_llvm_cov_json(root: &Path, stdout: &str, min_lines_pct: f64)
                     let filename = f
                         .get("filename")
                         .and_then(Value::as_str)
-                        .map(|p| normalize_path(root, p))
-                        .unwrap_or_else(|| ".".to_string());
+                        .map_or_else(|| ".".to_string(), |p| normalize_path(root, p));
                     out.push(Finding {
                         rule_id: "CARGO_LLVM_COV_LOW_COVERAGE".to_string(),
                         lang: Lang::Rust,
@@ -261,8 +260,7 @@ pub(crate) fn parse_rust_anything_output(root: &Path, raw: &str) -> Vec<Finding>
                 .get("file")
                 .or_else(|| item.get("crate"))
                 .and_then(Value::as_str)
-                .map(|p| normalize_path(root, p))
-                .unwrap_or_else(|| ".".to_string());
+                .map_or_else(|| ".".to_string(), |p| normalize_path(root, p));
             let msg = item
                 .get("message")
                 .or_else(|| item.get("summary"))
@@ -356,8 +354,7 @@ pub(crate) fn parse_fast_anything_json(root: &Path, stdout: &str) -> Vec<Finding
         let file = item
             .get("file")
             .and_then(Value::as_str)
-            .map(|p| normalize_path(root, p))
-            .unwrap_or_else(|| ".".to_string());
+            .map_or_else(|| ".".to_string(), |p| normalize_path(root, p));
         let line = item
             .get("line")
             .and_then(Value::as_u64)

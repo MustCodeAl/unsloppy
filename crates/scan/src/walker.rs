@@ -24,6 +24,8 @@ pub struct ScannedFile {
     pub is_manifest: bool,
     /// Lazy shared UTF-8 source cache populated on first `read_text` call.
     pub cached_text: Arc<OnceLock<Option<String>>>,
+    /// Lazy shared `len:mtime_ns` metadata stamp populated on first cache/fingerprint lookup.
+    pub cached_meta_stamp: Arc<OnceLock<String>>,
 }
 
 impl PartialEq for ScannedFile {
@@ -53,6 +55,7 @@ pub fn new_scanned_file(
         scope,
         is_manifest: false,
         cached_text: Arc::new(OnceLock::new()),
+        cached_meta_stamp: Arc::new(OnceLock::new()),
     }
 }
 
@@ -202,14 +205,11 @@ pub fn git_head_and_dirty(root: &Path) -> (Option<String>, bool) {
         .map(|out| out.stdout.trim().to_string())
         .filter(|s| !s.is_empty());
 
-    let dirty = if head.is_some() {
-        run_command_bounded("git", &["status", "--porcelain"], root, 3_000)
+    let dirty = head.is_some()
+        && run_command_bounded("git", &["status", "--porcelain"], root, 3_000)
             .ok()
             .filter(|out| out.exit_code == Some(0))
-            .is_some_and(|out| !out.stdout.trim().is_empty())
-    } else {
-        false
-    };
+            .is_some_and(|out| !out.stdout.trim().is_empty());
 
     (head, dirty)
 }
