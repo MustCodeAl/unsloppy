@@ -77,7 +77,7 @@ pub(crate) fn handle_rules_list(
         let mut out = style.section(&format!("Deterministic Rules ({})", rules.len()));
         for r in &rules {
             out.push_str(&format!(
-                "  {} [{} · {}] — {}\n",
+                "  {} [{} · {}]: {}\n",
                 style.paint(Tone::Bold, r.id),
                 style.paint(Tone::Cyan, r.lang.as_str()),
                 style.paint(Tone::Yellow, r.default_severity.as_str()),
@@ -201,7 +201,7 @@ pub(crate) fn handle_waivers(root: &Path, check_mode: WaiversMode, output: CliOu
                 };
                 let scope = w.file.as_deref().unwrap_or("(repo-wide)");
                 out.push_str(&format!(
-                    "  {tag} {} {} — {}\n",
+                    "  {tag} {} {}: {}\n",
                     style.paint(Tone::Bold, &w.rule),
                     style.paint(Tone::Cyan, scope),
                     sanitize_terminal_text(&w.reason)

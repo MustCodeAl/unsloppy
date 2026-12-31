@@ -5,7 +5,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{File, ImplItemFn, Item, ItemImpl, ItemMacro, Macro, TraitItemFn};
 
-pub(crate) use super::common::{has_test_attr, item_attrs};
+use super::common::{has_test_attr, item_attrs};
 use super::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
 use crate::strip::{StrippedLine, strip_rust_file, strip_rust_file_for_ast};
 

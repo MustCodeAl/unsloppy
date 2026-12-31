@@ -34,7 +34,7 @@ flattened-error = 2
 ["crates/engine/src/companion_antislop.rs"]
 fixed-temp-path = 1
 
-["crates/engine/src/runner.rs"]
+["crates/engine/src/runner/mod.rs"]
 flattened-error = 2
 
 ["crates/engine/src/selftest.rs"]

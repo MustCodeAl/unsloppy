@@ -7,7 +7,7 @@ use std::path::Path;
 use syn::spanned::Spanned;
 use syn::{AttrStyle, Expr, ExprLit, Fields, Item, Lit, Meta, Visibility};
 
-use crate::ast::regions::{has_test_attr, item_attrs};
+use crate::ast::common::{has_test_attr, item_attrs};
 
 const MAX_READ_BYTES: u64 = 256 * 1024;
 const MAX_DOC_LINES: usize = 6;

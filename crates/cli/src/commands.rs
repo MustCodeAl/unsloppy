@@ -340,7 +340,7 @@ fn handle_init(
                 write_out(heading);
                 for a in &actions {
                     write_out(&format!(
-                        "  [{:<6}] {:<30} — {}\n",
+                        "  [{:<6}] {:<30}: {}\n",
                         a.disposition, a.rel_path, a.purpose
                     ));
                 }

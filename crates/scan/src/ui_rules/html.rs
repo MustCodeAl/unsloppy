@@ -25,183 +25,231 @@ pub(crate) fn scan_html_document(
 ) {
     let doc = Html::parse_document(content);
     let lower_full = content.to_ascii_lowercase();
+    check_html_lang(file, content, &doc, &lower_full, disabled, findings);
+    check_clickable_non_semantic(file, content, &doc, disabled, findings);
+    check_unlabeled_icon_buttons(file, content, &doc, disabled, findings);
+    check_missing_img_alt(file, content, &doc, disabled, findings);
+    check_unlabeled_form_controls(file, content, &doc, disabled, findings);
+    scan_html_headings_and_tabindex(file, content, &doc, disabled, findings);
+    scan_html_styles_and_copy(file, content, &doc, disabled, findings);
+}
 
-    if !disabled.contains("UI_HTML_NO_LANG") && lower_full.contains("<!doctype html") {
-        static SEL_HTML: OnceLock<Option<Selector>> = OnceLock::new();
-        if let Some(sel) = cached_selector(&SEL_HTML, "html")
-            && let Some(html_el) = doc.select(sel).next()
-            && html_el.attr("lang").is_none_or(|v| v.trim().is_empty())
-        {
-            let line = find_line_containing(content, "<html").unwrap_or(1);
+fn has_non_empty_aria_or_title(el: &scraper::ElementRef<'_>) -> bool {
+    el.attr("aria-label").is_some_and(|v| !v.trim().is_empty())
+        || el
+            .attr("aria-labelledby")
+            .is_some_and(|v| !v.trim().is_empty())
+        || el.attr("title").is_some_and(|v| !v.trim().is_empty())
+}
+
+fn check_html_lang(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    lower_full: &str,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    if disabled.contains("UI_HTML_NO_LANG") || !lower_full.contains("<!doctype html") {
+        return;
+    }
+    static SEL_HTML: OnceLock<Option<Selector>> = OnceLock::new();
+    if let Some(sel) = cached_selector(&SEL_HTML, "html")
+        && let Some(html_el) = doc.select(sel).next()
+        && html_el.attr("lang").is_none_or(|v| v.trim().is_empty())
+    {
+        let line = find_line_containing(content, "<html").unwrap_or(1);
+        findings.push(ui_finding(
+            "UI_HTML_NO_LANG",
+            file,
+            line,
+            "HTML document is missing a `lang` attribute on `<html>`.".to_string(),
+            "Screen readers need `<html lang=\"...\">` to select the right voice and pronunciation rules (WCAG 3.1.1).",
+            "Add a BCP 47 language code to the root tag, e.g. `<html lang=\"en\">`.",
+            "<html>",
+        ));
+    }
+}
+
+fn check_clickable_non_semantic(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    if disabled.contains("UI_DIV_SPAN_ONCLICK") {
+        return;
+    }
+    static SEL_CLICKABLE: OnceLock<Option<Selector>> = OnceLock::new();
+    let Some(sel) = cached_selector(&SEL_CLICKABLE, "div[onclick], span[onclick], a[href=\"#\"]")
+    else {
+        return;
+    };
+    for el in doc.select(sel) {
+        let has_button_role = el
+            .attr("role")
+            .is_some_and(|r| r.eq_ignore_ascii_case("button"));
+        let has_key = el.attr("onkeydown").is_some() || el.attr("onkeyup").is_some();
+        if has_button_role && has_key {
+            continue;
+        }
+        let tag = el.value().name();
+        let needle = if tag == "a" { "href=\"#\"" } else { "onclick" };
+        let line = find_line_containing(content, needle).unwrap_or(1);
+        findings.push(ui_finding(
+            "UI_DIV_SPAN_ONCLICK",
+            file,
+            line,
+            format!("Non-semantic `<{tag}>` handles click interaction without button semantics and keyboard support."),
+            "Divs, spans, and `href=\"#\"` links drop out of keyboard navigation and screen-reader control roles.",
+            "Replace with `<button type=\"button\">` for actions, or add `role=\"button\"`, `tabindex=\"0\"`, and keyboard handlers.",
+            &format!("<{tag} {needle}>"),
+        ));
+    }
+}
+
+fn check_unlabeled_icon_buttons(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    if disabled.contains("UI_UNLABELED_ICON_BUTTON") {
+        return;
+    }
+    static SEL_BUTTON: OnceLock<Option<Selector>> = OnceLock::new();
+    static SEL_SVG: OnceLock<Option<Selector>> = OnceLock::new();
+    let (Some(btn_sel), Some(svg_sel)) = (
+        cached_selector(&SEL_BUTTON, "button"),
+        cached_selector(&SEL_SVG, "svg"),
+    ) else {
+        return;
+    };
+    for btn in doc.select(btn_sel) {
+        if btn.select(svg_sel).next().is_none() {
+            continue;
+        }
+        let visible_text: String = btn.text().collect();
+        if visible_text.trim().is_empty() && !has_non_empty_aria_or_title(&btn) {
+            let line = find_line_containing(content, "<button").unwrap_or(1);
             findings.push(ui_finding(
-                "UI_HTML_NO_LANG",
+                "UI_UNLABELED_ICON_BUTTON",
                 file,
                 line,
-                "HTML document is missing a `lang` attribute on `<html>`.".to_string(),
-                "Screen readers need `<html lang=\"...\">` to select the right voice and pronunciation rules (WCAG 3.1.1).",
-                "Add a BCP 47 language code to the root tag, e.g. `<html lang=\"en\">`.",
-                "<html>",
+                "Icon-only `<button>` contains `<svg>` with no visible text, `aria-label`, `aria-labelledby`, or `title`."
+                    .to_string(),
+                "Screen readers announce unlabeled icon buttons only as \"button\" and voice control cannot invoke them.",
+                "Add `aria-label=\"...\"` describing the button action and `aria-hidden=\"true\"` on the `<svg>`.",
+                "<button><svg>...</svg></button>",
             ));
         }
     }
+}
 
-    if !disabled.contains("UI_DIV_SPAN_ONCLICK") {
-        static SEL_CLICKABLE: OnceLock<Option<Selector>> = OnceLock::new();
-        if let Some(sel) =
-            cached_selector(&SEL_CLICKABLE, "div[onclick], span[onclick], a[href=\"#\"]")
+fn check_missing_img_alt(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    if disabled.contains("UI_MISSING_IMG_ALT") {
+        return;
+    }
+    static SEL_IMG: OnceLock<Option<Selector>> = OnceLock::new();
+    let Some(sel) = cached_selector(&SEL_IMG, "img") else {
+        return;
+    };
+    for img in doc.select(sel) {
+        if img.attr("alt").is_none()
+            && img
+                .attr("aria-hidden")
+                .is_none_or(|v| !v.eq_ignore_ascii_case("true"))
+            && img
+                .attr("role")
+                .is_none_or(|v| !matches!(v.to_ascii_lowercase().as_str(), "presentation" | "none"))
         {
-            for el in doc.select(sel) {
-                let has_button_role = el
-                    .attr("role")
-                    .is_some_and(|r| r.eq_ignore_ascii_case("button"));
-                let has_key = el.attr("onkeydown").is_some() || el.attr("onkeyup").is_some();
-                if has_button_role && has_key {
-                    continue;
-                }
-                let tag = el.value().name();
-                let needle = if tag == "a" { "href=\"#\"" } else { "onclick" };
-                let line = find_line_containing(content, needle).unwrap_or(1);
-                findings.push(ui_finding(
-                    "UI_DIV_SPAN_ONCLICK",
-                    file,
-                    line,
-                    format!("Non-semantic `<{tag}>` handles click interaction without button semantics and keyboard support."),
-                    "Divs, spans, and `href=\"#\"` links drop out of keyboard navigation and screen-reader control roles.",
-                    "Replace with `<button type=\"button\">` for actions, or add `role=\"button\"`, `tabindex=\"0\"`, and keyboard handlers.",
-                    &format!("<{tag} {needle}>"),
-                ));
+            let src = img.attr("src").unwrap_or("");
+            let needle = if src.is_empty() { "<img" } else { src };
+            let line = find_line_containing(content, needle).unwrap_or(1);
+            findings.push(ui_finding(
+                "UI_MISSING_IMG_ALT",
+                file,
+                line,
+                "`<img>` element is missing an `alt` attribute (WCAG 1.1.1).".to_string(),
+                "Screen readers read raw filenames or skip image meaning when `alt` is omitted.",
+                "Add descriptive `alt=\"...\"` text, or `alt=\"\"` for purely decorative images.",
+                if src.is_empty() { "<img>" } else { src },
+            ));
+        }
+    }
+}
+
+fn check_unlabeled_form_controls(
+    file: &ScannedFile,
+    content: &str,
+    doc: &Html,
+    disabled: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    if disabled.contains("UI_UNLABELED_FORM_CONTROL") {
+        return;
+    }
+    static SEL_LABEL_FOR: OnceLock<Option<Selector>> = OnceLock::new();
+    static SEL_CONTROLS: OnceLock<Option<Selector>> = OnceLock::new();
+    let mut labeled_ids = BTreeSet::new();
+    if let Some(lbl_sel) = cached_selector(&SEL_LABEL_FOR, "label[for]") {
+        for lbl in doc.select(lbl_sel) {
+            if let Some(target_id) = lbl.attr("for")
+                && !target_id.trim().is_empty()
+            {
+                labeled_ids.insert(target_id.trim().to_string());
             }
         }
     }
-
-    if !disabled.contains("UI_UNLABELED_ICON_BUTTON") {
-        static SEL_BUTTON: OnceLock<Option<Selector>> = OnceLock::new();
-        static SEL_SVG: OnceLock<Option<Selector>> = OnceLock::new();
-        if let (Some(btn_sel), Some(svg_sel)) = (
-            cached_selector(&SEL_BUTTON, "button"),
-            cached_selector(&SEL_SVG, "svg"),
-        ) {
-            for btn in doc.select(btn_sel) {
-                let has_svg = btn.select(svg_sel).next().is_some();
-                if !has_svg {
-                    continue;
-                }
-                let visible_text: String = btn.text().collect();
-                let has_label = btn.attr("aria-label").is_some_and(|v| !v.trim().is_empty())
-                    || btn
-                        .attr("aria-labelledby")
-                        .is_some_and(|v| !v.trim().is_empty())
-                    || btn.attr("title").is_some_and(|v| !v.trim().is_empty());
-                if visible_text.trim().is_empty() && !has_label {
-                    let line = find_line_containing(content, "<button").unwrap_or(1);
-                    findings.push(ui_finding(
-                        "UI_UNLABELED_ICON_BUTTON",
-                        file,
-                        line,
-                        "Icon-only `<button>` contains `<svg>` with no visible text, `aria-label`, `aria-labelledby`, or `title`."
-                            .to_string(),
-                        "Screen readers announce unlabeled icon buttons only as \"button\" and voice control cannot invoke them.",
-                        "Add `aria-label=\"...\"` describing the button action and `aria-hidden=\"true\"` on the `<svg>`.",
-                        "<button><svg>...</svg></button>",
-                    ));
-                }
-            }
+    let Some(ctrl_sel) = cached_selector(&SEL_CONTROLS, "input, select, textarea") else {
+        return;
+    };
+    for ctrl in doc.select(ctrl_sel) {
+        let tag = ctrl.value().name();
+        if tag == "input"
+            && ctrl.attr("type").is_some_and(|t| {
+                matches!(
+                    t.to_ascii_lowercase().as_str(),
+                    "hidden" | "submit" | "button" | "reset" | "image"
+                )
+            })
+        {
+            continue;
+        }
+        let has_explicit_label = ctrl
+            .attr("id")
+            .is_some_and(|id| labeled_ids.contains(id.trim()));
+        let has_ancestor_label = ctrl.ancestors().any(|anc| {
+            anc.value()
+                .as_element()
+                .is_some_and(|e| e.name().eq_ignore_ascii_case("label"))
+        });
+        if !has_explicit_label && !has_ancestor_label && !has_non_empty_aria_or_title(&ctrl) {
+            let needle = ctrl
+                .attr("name")
+                .or_else(|| ctrl.attr("id"))
+                .or_else(|| ctrl.attr("placeholder"))
+                .unwrap_or(tag);
+            let line = find_line_containing(content, needle).unwrap_or(1);
+            findings.push(ui_finding(
+                "UI_UNLABELED_FORM_CONTROL",
+                file,
+                line,
+                format!("Form control `<{tag}>` has no associated `<label>`, `aria-label`, or `aria-labelledby`."),
+                "Placeholder text disappears on input and is not a reliable accessible name (WCAG 1.3.1 / 3.3.2).",
+                "Pair the control with `<label for=\"...\">`, wrap it in `<label>`, or add `aria-label`.",
+                &format!("<{tag} ...>"),
+            ));
         }
     }
-
-    if !disabled.contains("UI_MISSING_IMG_ALT") {
-        static SEL_IMG: OnceLock<Option<Selector>> = OnceLock::new();
-        if let Some(sel) = cached_selector(&SEL_IMG, "img") {
-            for img in doc.select(sel) {
-                if img.attr("alt").is_none()
-                    && img
-                        .attr("aria-hidden")
-                        .is_none_or(|v| !v.eq_ignore_ascii_case("true"))
-                    && img.attr("role").is_none_or(|v| {
-                        !matches!(v.to_ascii_lowercase().as_str(), "presentation" | "none")
-                    })
-                {
-                    let src = img.attr("src").unwrap_or("");
-                    let needle = if src.is_empty() { "<img" } else { src };
-                    let line = find_line_containing(content, needle).unwrap_or(1);
-                    findings.push(ui_finding(
-                        "UI_MISSING_IMG_ALT",
-                        file,
-                        line,
-                        "`<img>` element is missing an `alt` attribute (WCAG 1.1.1).".to_string(),
-                        "Screen readers read raw filenames or skip image meaning when `alt` is omitted.",
-                        "Add descriptive `alt=\"...\"` text, or `alt=\"\"` for purely decorative images.",
-                        if src.is_empty() { "<img>" } else { src },
-                    ));
-                }
-            }
-        }
-    }
-
-    if !disabled.contains("UI_UNLABELED_FORM_CONTROL") {
-        static SEL_LABEL_FOR: OnceLock<Option<Selector>> = OnceLock::new();
-        static SEL_CONTROLS: OnceLock<Option<Selector>> = OnceLock::new();
-        let mut labeled_ids = BTreeSet::new();
-        if let Some(lbl_sel) = cached_selector(&SEL_LABEL_FOR, "label[for]") {
-            for lbl in doc.select(lbl_sel) {
-                if let Some(target_id) = lbl.attr("for")
-                    && !target_id.trim().is_empty()
-                {
-                    labeled_ids.insert(target_id.trim().to_string());
-                }
-            }
-        }
-        if let Some(ctrl_sel) = cached_selector(&SEL_CONTROLS, "input, select, textarea") {
-            for ctrl in doc.select(ctrl_sel) {
-                let tag = ctrl.value().name();
-                if tag == "input"
-                    && ctrl.attr("type").is_some_and(|t| {
-                        matches!(
-                            t.to_ascii_lowercase().as_str(),
-                            "hidden" | "submit" | "button" | "reset" | "image"
-                        )
-                    })
-                {
-                    continue;
-                }
-                let has_explicit_label = ctrl
-                    .attr("id")
-                    .is_some_and(|id| labeled_ids.contains(id.trim()));
-                let has_ancestor_label = ctrl.ancestors().any(|anc| {
-                    anc.value()
-                        .as_element()
-                        .is_some_and(|e| e.name().eq_ignore_ascii_case("label"))
-                });
-                let has_aria = ctrl
-                    .attr("aria-label")
-                    .is_some_and(|v| !v.trim().is_empty())
-                    || ctrl
-                        .attr("aria-labelledby")
-                        .is_some_and(|v| !v.trim().is_empty())
-                    || ctrl.attr("title").is_some_and(|v| !v.trim().is_empty());
-                if !has_explicit_label && !has_ancestor_label && !has_aria {
-                    let needle = ctrl
-                        .attr("name")
-                        .or_else(|| ctrl.attr("id"))
-                        .or_else(|| ctrl.attr("placeholder"))
-                        .unwrap_or(tag);
-                    let line = find_line_containing(content, needle).unwrap_or(1);
-                    findings.push(ui_finding(
-                        "UI_UNLABELED_FORM_CONTROL",
-                        file,
-                        line,
-                        format!("Form control `<{tag}>` has no associated `<label>`, `aria-label`, or `aria-labelledby`."),
-                        "Placeholder text disappears on input and is not a reliable accessible name (WCAG 1.3.1 / 3.3.2).",
-                        "Pair the control with `<label for=\"...\">`, wrap it in `<label>`, or add `aria-label`.",
-                        &format!("<{tag} ...>"),
-                    ));
-                }
-            }
-        }
-    }
-
-    scan_html_headings_and_tabindex(file, content, &doc, disabled, findings);
-    scan_html_styles_and_copy(file, content, &doc, disabled, findings);
 }
 
 fn scan_html_headings_and_tabindex(
@@ -382,8 +430,64 @@ fn find_block_line_offset(content: &str, snippet: &str, cursor: &mut usize) -> u
     if let Some(rel_idx) = slice.find(first_non_empty) {
         let abs_idx = *cursor + rel_idx;
         *cursor = abs_idx + first_non_empty.len();
-        content[..abs_idx].bytes().filter(|&b| b == b'\n').count()
+        content
+            .get(..abs_idx)
+            .unwrap_or("")
+            .bytes()
+            .filter(|&b| b == b'\n')
+            .count()
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::walker::new_scanned_file;
+    use unsloppy_schema::types::{FileScope, Lang};
+
+    #[test]
+    fn scan_html_document_reports_accessibility_defects_and_honors_disabled_rules() {
+        let html = r#"<!doctype html>
+<html>
+  <body>
+    <div onclick="go()">Go</div>
+    <button><svg></svg></button>
+    <img src="banner.png">
+    <input name="email">
+    <style>body { color: #777; }</style>
+  </body>
+</html>
+"#;
+        let file = new_scanned_file(
+            "index.html".to_string(),
+            "index.html".into(),
+            Lang::TypeScript,
+            FileScope::Production,
+        );
+        let mut findings = Vec::new();
+        scan_html_document(&file, html, &BTreeSet::new(), &mut findings);
+        let ids: BTreeSet<&str> = findings.iter().map(|f| f.rule_id.as_str()).collect();
+        for expected in [
+            "UI_HTML_NO_LANG",
+            "UI_DIV_SPAN_ONCLICK",
+            "UI_UNLABELED_ICON_BUTTON",
+            "UI_MISSING_IMG_ALT",
+            "UI_UNLABELED_FORM_CONTROL",
+        ] {
+            assert!(ids.contains(expected), "missing {expected} in {ids:?}");
+        }
+
+        let disabled: BTreeSet<&str> = ["UI_HTML_NO_LANG"].into_iter().collect();
+        let mut filtered = Vec::new();
+        scan_html_document(&file, html, &disabled, &mut filtered);
+        assert!(filtered.iter().all(|f| f.rule_id != "UI_HTML_NO_LANG"));
+    }
+
+    #[test]
+    fn find_block_line_offset_handles_out_of_bounds_cursor() {
+        let mut cursor = 999;
+        assert_eq!(find_block_line_offset("a\nb\n", "b", &mut cursor), 0);
     }
 }

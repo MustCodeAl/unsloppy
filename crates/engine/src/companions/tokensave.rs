@@ -97,7 +97,7 @@ pub(crate) fn collect_tokensave_findings(
     out
 }
 
-/// Parses `tokensave quality-diff --json` stdout into `deslop` `Finding` entries
+/// Parses `tokensave quality-diff --json` stdout into `unsloppy` `Finding` entries
 /// for new/worsened regressions and incomplete/stale diffs.
 #[must_use]
 pub(crate) fn parse_tokensave_quality_json(root: &Path, stdout: &str) -> Vec<Finding> {

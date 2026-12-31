@@ -2,7 +2,7 @@
 //!
 //! Prints shared rule metadata (`What`, `Why`, `Fix`, `Meta`, facets) once per rule group and
 //! lists every matching occurrence with its `file:line`, unique per-hit detail (if distinct),
-//! false-positive note, and syntax-colored code snippet — giving humans and agents full context
+//! false-positive note, and syntax-colored code snippet, giving humans and agents full context
 //! without repeating identical boilerplate hundreds of times.
 
 use std::collections::BTreeSet;
@@ -28,6 +28,26 @@ pub(crate) enum VerboseOverflow {
 
 /// Renders findings in `group` with full diagnostic metadata (`What`, `Why`, `Fix`,
 /// `FP?`, `Meta`, `Code`, and full facet tags) deduplicated once per rule card.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WhatDisplay {
+    Shared,
+    PerItem,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BulletStyle {
+    Numbered,
+    Dot,
+}
+
+struct VerboseCardCtx<'a> {
+    style: Style,
+    border: &'a str,
+    indent: &'a str,
+    what_display: WhatDisplay,
+    bullet_style: BulletStyle,
+}
+
 pub(crate) fn render_verbose_group(
     out: &mut String,
     style: Style,
@@ -38,17 +58,59 @@ pub(crate) fn render_verbose_group(
     let Some(first) = group.first().copied() else {
         return;
     };
+    let border = style.paint(Tone::Dim, "│");
+    let first_what = first.what.trim();
+    let what_display = if group.iter().all(|f| f.what.trim() == first_what) {
+        WhatDisplay::Shared
+    } else {
+        WhatDisplay::PerItem
+    };
+    let bullet_style = if group.len() > 1 {
+        BulletStyle::Numbered
+    } else {
+        BulletStyle::Dot
+    };
+    let ctx = VerboseCardCtx {
+        style,
+        border: &border,
+        indent,
+        what_display,
+        bullet_style,
+    };
+    render_verbose_header(out, &ctx, first, group.len());
+
+    let shown = match overflow {
+        VerboseOverflow::ShowAll => group.len(),
+        VerboseOverflow::CapPerRule => group.len().min(VERBOSE_MULTI_RULE_CAP),
+    };
+    for (idx, f) in group[..shown].iter().enumerate() {
+        render_verbose_item(out, &ctx, idx, f);
+    }
+    if group.len() > shown {
+        render_verbose_overflow(out, &ctx, &first.rule_id, &group[shown..]);
+    }
+    let _ = writeln!(out, "{indent}{}", style.paint(Tone::Dim, "╰───"));
+}
+
+fn render_verbose_header(
+    out: &mut String,
+    ctx: &VerboseCardCtx<'_>,
+    first: &Finding,
+    group_len: usize,
+) {
+    let style = ctx.style;
+    let indent = ctx.indent;
+    let border = ctx.border;
     let (prio, _, prio_reason) = finding_priority(first);
     let fac = classify_finding(first);
     let sev = match first.severity {
         Severity::Error => style.pill(Tone::ErrorPill, "ERROR"),
         Severity::Warning => style.pill(Tone::WarnPill, "WARN"),
     };
-    let border = style.paint(Tone::Dim, "│");
-    let count_badge = if group.len() > 1 {
+    let count_badge = if group_len > 1 {
         format!(
             " {}",
-            style.paint(Tone::BrightCyan, &format!("(×{})", group.len()))
+            style.paint(Tone::BrightCyan, &format!("(×{group_len})"))
         )
     } else {
         String::new()
@@ -60,7 +122,6 @@ pub(crate) fn render_verbose_group(
             fac.finding_type, fac.tool, fac.stage, fac.complexity, fac.certainty
         ),
     );
-
     let _ = writeln!(
         out,
         "{indent}{} {sev} {} {}{count_badge}  {facets}",
@@ -68,10 +129,8 @@ pub(crate) fn render_verbose_group(
         style.paint(priority_tone(prio), prio),
         style.paint(Tone::Bold, &first.rule_id),
     );
-
     let first_what = first.what.trim();
-    let uniform_what = group.iter().all(|f| f.what.trim() == first_what);
-    if uniform_what && !first_what.is_empty() {
+    if ctx.what_display == WhatDisplay::Shared && !first_what.is_empty() {
         let _ = writeln!(
             out,
             "{indent}{border} {} {}",
@@ -109,89 +168,91 @@ pub(crate) fn render_verbose_group(
             )
         )
     );
+}
 
-    let shown = match overflow {
-        VerboseOverflow::ShowAll => group.len(),
-        VerboseOverflow::CapPerRule => group.len().min(VERBOSE_MULTI_RULE_CAP),
+fn render_verbose_item(out: &mut String, ctx: &VerboseCardCtx<'_>, idx: usize, f: &Finding) {
+    let style = ctx.style;
+    let indent = ctx.indent;
+    let border = ctx.border;
+    let item_fac = classify_finding(f);
+    let loc = format!(
+        "{}:{}",
+        style.paint(Tone::Cyan, &sanitize_terminal_text(&f.file)),
+        style.paint(Tone::Bold, &f.line.to_string())
+    );
+    let ws_tag = if item_fac.workspace.is_empty() || item_fac.workspace == "." {
+        String::new()
+    } else {
+        format!(
+            " {}",
+            style.paint(Tone::Dim, &format!("[{}]", item_fac.workspace))
+        )
     };
-
-    for (idx, f) in group[..shown].iter().enumerate() {
-        let item_fac = classify_finding(f);
-        let loc = format!(
-            "{}:{}",
-            style.paint(Tone::Cyan, &sanitize_terminal_text(&f.file)),
-            style.paint(Tone::Bold, &f.line.to_string())
-        );
-        let ws_tag = if item_fac.workspace.is_empty() || item_fac.workspace == "." {
-            String::new()
-        } else {
-            format!(
-                " {}",
-                style.paint(Tone::Dim, &format!("[{}]", item_fac.workspace))
-            )
-        };
-        let fp_badge = if item_fac.possible_false_positive {
-            format!(" {}", style.paint(Tone::MagentaBold, "[likely-fp]"))
-        } else {
-            String::new()
-        };
-        let bullet = if group.len() > 1 {
-            format!("{:>3}.", idx + 1)
-        } else {
-            "  •".to_string()
-        };
+    let fp_badge = if item_fac.possible_false_positive {
+        format!(" {}", style.paint(Tone::MagentaBold, "[likely-fp]"))
+    } else {
+        String::new()
+    };
+    let bullet = match ctx.bullet_style {
+        BulletStyle::Numbered => format!("{:>3}.", idx + 1),
+        BulletStyle::Dot => "  •".to_string(),
+    };
+    let _ = writeln!(
+        out,
+        "{indent}{border} {} {loc}{ws_tag}{fp_badge}",
+        style.paint(Tone::Dim, &bullet),
+    );
+    if ctx.what_display == WhatDisplay::PerItem && !f.what.trim().is_empty() {
         let _ = writeln!(
             out,
-            "{indent}{border} {} {loc}{ws_tag}{fp_badge}",
-            style.paint(Tone::Dim, &bullet),
+            "{indent}{border}      {} {}",
+            style.paint(Tone::Dim, "What:"),
+            sanitize_terminal_text(f.what.trim())
         );
-        if !uniform_what && !f.what.trim().is_empty() {
-            let _ = writeln!(
-                out,
-                "{indent}{border}      {} {}",
-                style.paint(Tone::Dim, "What:"),
-                sanitize_terminal_text(f.what.trim())
-            );
-        }
-        if let Some(reason) = item_fac.false_positive_reason {
-            let _ = writeln!(
-                out,
-                "{indent}{border}      {} {}",
-                style.paint(Tone::MagentaBold, "FP? :"),
-                style.paint(Tone::Magenta, reason)
-            );
-        }
-        if !f.snippet.trim().is_empty() {
-            let _ = writeln!(
-                out,
-                "{indent}{border}      {} {}",
-                style.paint(Tone::Dim, &format!("{:>4} │", f.line)),
-                style.paint(Tone::Cyan, &sanitize_terminal_text(f.snippet.trim()))
-            );
-        }
     }
-
-    if group.len() > shown {
-        let hidden = group.len() - shown;
-        let hidden_files: BTreeSet<&str> = group[shown..].iter().map(|f| f.file.as_str()).collect();
-        let file_label = if hidden_files.len() == 1 {
-            "file"
-        } else {
-            "files"
-        };
+    if let Some(reason) = item_fac.false_positive_reason {
         let _ = writeln!(
             out,
-            "{indent}{border} {}",
-            style.paint(
-                Tone::Dim,
-                &format!(
-                    "… +{hidden} more in {} {file_label} (run: unsloppy check --rule {} --verbose)",
-                    hidden_files.len(),
-                    sanitize_terminal_text(&first.rule_id),
-                )
-            )
+            "{indent}{border}      {} {}",
+            style.paint(Tone::MagentaBold, "FP? :"),
+            style.paint(Tone::Magenta, reason)
         );
     }
+    if !f.snippet.trim().is_empty() {
+        let _ = writeln!(
+            out,
+            "{indent}{border}      {} {}",
+            style.paint(Tone::Dim, &format!("{:>4} │", f.line)),
+            style.paint(Tone::Cyan, &sanitize_terminal_text(f.snippet.trim()))
+        );
+    }
+}
 
-    let _ = writeln!(out, "{indent}{}", style.paint(Tone::Dim, "╰───"));
+fn render_verbose_overflow(
+    out: &mut String,
+    ctx: &VerboseCardCtx<'_>,
+    rule_id: &str,
+    hidden_items: &[&Finding],
+) {
+    let hidden_files: BTreeSet<&str> = hidden_items.iter().map(|f| f.file.as_str()).collect();
+    let file_label = if hidden_files.len() == 1 {
+        "file"
+    } else {
+        "files"
+    };
+    let _ = writeln!(
+        out,
+        "{}{} {}",
+        ctx.indent,
+        ctx.border,
+        ctx.style.paint(
+            Tone::Dim,
+            &format!(
+                "… +{} more in {} {file_label} (run: unsloppy check --rule {} --verbose)",
+                hidden_items.len(),
+                hidden_files.len(),
+                sanitize_terminal_text(rule_id),
+            )
+        )
+    );
 }

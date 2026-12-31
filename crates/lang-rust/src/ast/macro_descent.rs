@@ -171,23 +171,8 @@ fn parse_cfg_if(input: ParseStream<'_>) -> syn::Result<File> {
 }
 
 fn prepend_item_attrs(item: &mut Item, branch_attrs: &[Attribute]) {
-    let target = match item {
-        Item::Const(i) => &mut i.attrs,
-        Item::Enum(i) => &mut i.attrs,
-        Item::ExternCrate(i) => &mut i.attrs,
-        Item::Fn(i) => &mut i.attrs,
-        Item::ForeignMod(i) => &mut i.attrs,
-        Item::Impl(i) => &mut i.attrs,
-        Item::Macro(i) => &mut i.attrs,
-        Item::Mod(i) => &mut i.attrs,
-        Item::Static(i) => &mut i.attrs,
-        Item::Struct(i) => &mut i.attrs,
-        Item::Trait(i) => &mut i.attrs,
-        Item::TraitAlias(i) => &mut i.attrs,
-        Item::Type(i) => &mut i.attrs,
-        Item::Union(i) => &mut i.attrs,
-        Item::Use(i) => &mut i.attrs,
-        _ => return,
+    let Some(target) = super::common::item_attrs_mut(item) else {
+        return;
     };
     let mut combined = branch_attrs.to_vec();
     combined.append(target);

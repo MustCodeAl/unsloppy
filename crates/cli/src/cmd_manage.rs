@@ -502,7 +502,7 @@ pub(crate) fn handle_config(cwd: &Path, output: CliOutput) -> i32 {
         ));
         if sources.is_empty() {
             write_out(
-                "  (defaults only — no config files, mise settings, or UNSLOPPY_* env vars found)\n",
+                "  (defaults only: no config files, mise settings, or UNSLOPPY_* env vars found)\n",
             );
         } else {
             for src in &sources {

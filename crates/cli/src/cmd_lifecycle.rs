@@ -295,7 +295,7 @@ fn render_plan_human(
         .unwrap_or(1);
     if total == 0 {
         return format!(
-            "{} 0 findings — nothing to schedule.\n",
+            "{} 0 findings: nothing to schedule.\n",
             style.paint(Tone::GreenBold, "PLAN")
         );
     }
@@ -322,7 +322,7 @@ fn render_plan_human(
             let tasks = w.get("tasks").and_then(Value::as_array);
             let count = tasks.map_or(0, Vec::len);
             out.push_str(&format!(
-                "  {} Wave {num} [{}] — {count} non-conflicting task(s)\n",
+                "  {} Wave {num} [{}]: {count} non-conflicting task(s)\n",
                 style.paint(Tone::BlueBold, "▸"),
                 style.paint(Tone::Cyan, mode),
             ));

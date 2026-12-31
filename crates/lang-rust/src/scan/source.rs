@@ -98,9 +98,16 @@ fn merge_pack_scans(mut a: PackScan, b: PackScan) -> PackScan {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum CrateKind {
-    Library,
-    Other,
+enum SourceRole {
+    ProductionLib,
+    ProductionOther,
+    NonProduction,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TestFileKind {
+    Regular,
+    CfgTestSupport,
 }
 
 fn scan_single_rust_file(
@@ -114,46 +121,29 @@ fn scan_single_rust_file(
         return PackScan::default();
     };
     with_scan_arena(|bump| {
-        let is_cfg_test_file = is_cfg_test_or_support_file(&file.rel_path, cfg_test_paths);
-        let effective_prod = file.scope == FileScope::Production && !is_cfg_test_file;
-        let needs_ast = file.scope.is_production_code() && !is_cfg_test_file;
-        let raw_lines = collect_lines_in_bump(raw, bump);
-        let parsed = if needs_ast {
-            syn::parse_file(raw).ok()
+        let test_kind = if is_cfg_test_or_support_file(&file.rel_path, cfg_test_paths) {
+            TestFileKind::CfgTestSupport
         } else {
-            None
+            TestFileKind::Regular
         };
+        let is_prod = file.scope == FileScope::Production && test_kind == TestFileKind::Regular;
+        let needs_ast = file.scope.is_production_code() && test_kind == TestFileKind::Regular;
+        let raw_lines = collect_lines_in_bump(raw, bump);
+        let parsed = needs_ast.then(|| syn::parse_file(raw).ok()).flatten();
         let stripped = strip_rust_with_parsed_ast(raw, parsed.as_ref());
         let mut findings = Vec::new();
-
-        if !is_cfg_test_file {
-            if let Some(ast_file) = &parsed {
-                collect_ast_signature_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    &mut findings,
-                );
-            } else if file.scope.is_production_code() {
-                collect_lexical_signature_findings(file, &raw_lines, &stripped, &mut findings);
-            }
-        }
-
-        let is_prod = effective_prod;
         let assumptions = if is_prod {
             count_stripped_assumptions(&stripped)
         } else {
             CodeAssumptions::default()
         };
-        let crate_kind = if is_prod && is_library_source(root, file, path_index, library_crate_dirs)
-        {
-            CrateKind::Library
+        let role = if !is_prod {
+            SourceRole::NonProduction
+        } else if is_library_source(root, file, path_index, library_crate_dirs) {
+            SourceRole::ProductionLib
         } else {
-            CrateKind::Other
+            SourceRole::ProductionOther
         };
-        let hints = FileScanHints::from_source(raw);
-
         let meta = FileScanMeta {
             file,
             path_index,
@@ -162,129 +152,151 @@ fn scan_single_rust_file(
             } else {
                 ParseMode::Lexical
             },
-            hints,
+            hints: FileScanHints::from_source(raw),
             stripped: &stripped,
             bump,
             full_code_cell: OnceLock::new(),
         };
 
         if let Some(ast_file) = &parsed {
-            if !is_cfg_test_file {
-                let target_kind = if crate_kind == CrateKind::Library {
-                    TargetKind::Library
-                } else {
-                    TargetKind::Other
-                };
-                collect_rust_idiom_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    target_kind,
-                    &mut findings,
-                );
-                collect_api_guidelines_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    target_kind,
-                    &mut findings,
-                );
-                collect_beautiful_rust_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    target_kind,
-                    &mut findings,
-                );
-            }
-            if raw.contains("async") || raw.contains("std::sync::") {
-                let async_hint = if raw.contains("std::sync::") || raw.contains("use std::") {
-                    meta.full_code()
-                } else {
-                    ""
-                };
-                collect_async_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    async_hint,
-                    &mut findings,
-                );
-            }
-            if raw.contains("Regex::new(") {
-                collect_uncached_regex_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    &mut findings,
-                );
-            }
-            if raw.contains("[..") || raw.contains("..]") || raw.contains("..=") {
-                collect_utf8_byte_slice_findings(
-                    file,
-                    &raw_lines,
-                    &stripped,
-                    ast_file,
-                    &mut findings,
-                );
-            }
-        }
-
-        let mut accum = FileScanAccum::default();
-
-        let check_unsafe_or_lint =
-            hints.has(FileScanHints::UNSAFE | FileScanHints::ALLOW_OR_EXPECT);
-        let check_ignore = hints.has(FileScanHints::IGNORE_ATTR);
-        let check_clones = is_prod && hints.has(FileScanHints::CLONE_CALL);
-        let can_scan_prod = file.scope.is_production_code() && !is_cfg_test_file;
-
-        for (idx, line) in stripped.iter().enumerate() {
-            let raw_line = raw_lines.get(idx).copied().unwrap_or("").trim();
-            if check_unsafe_or_lint {
-                check_unsafe_and_lint_attrs(file, &raw_lines, &stripped, idx, hints, &mut findings);
-            }
-            if check_ignore && has_unjustified_ignore_test(raw_line, line.code.as_str()) {
-                findings.push(make_finding(
-                    "RUST_UNJUSTIFIED_IGNORE_TEST",
-                    file,
-                    idx + 1,
-                    raw_line,
-                ));
-            }
-            if line.in_test || !can_scan_prod {
-                continue;
-            }
-            scan_idiom_and_panic_line(&meta, &raw_lines, &stripped, idx, raw_line, &mut findings);
-            scan_resource_and_module_line(
+            run_ast_file_checks(
                 &meta,
-                &stripped,
-                idx,
-                raw_line,
-                &mut accum,
+                &raw_lines,
+                ast_file,
+                raw,
+                role,
+                test_kind,
                 &mut findings,
             );
-            if is_prod {
-                accum.prod_lines += 1;
-                if check_clones
-                    && !line.code.contains("Arc::clone(")
-                    && !line.code.contains("Rc::clone(")
-                {
-                    accum.clone_count += line.code.matches(".clone()").count();
-                }
-            }
+        } else if test_kind == TestFileKind::Regular && file.scope.is_production_code() {
+            collect_lexical_signature_findings(file, &raw_lines, &stripped, &mut findings);
         }
 
+        let accum = scan_stripped_lines(&meta, &raw_lines, role, test_kind, &mut findings);
         append_file_level_findings(&meta, &accum, &mut findings);
         PackScan {
             findings,
             assumptions,
         }
     })
+}
+
+fn run_ast_file_checks(
+    meta: &FileScanMeta<'_, '_>,
+    raw_lines: &[&str],
+    ast_file: &syn::File,
+    raw: &str,
+    role: SourceRole,
+    test_kind: TestFileKind,
+    findings: &mut Vec<unsloppy_schema::types::Finding>,
+) {
+    if test_kind == TestFileKind::Regular {
+        collect_ast_signature_findings(meta.file, raw_lines, meta.stripped, ast_file, findings);
+        let target_kind = if role == SourceRole::ProductionLib {
+            TargetKind::Library
+        } else {
+            TargetKind::Other
+        };
+        collect_rust_idiom_findings(
+            meta.file,
+            raw_lines,
+            meta.stripped,
+            ast_file,
+            target_kind,
+            findings,
+        );
+        collect_api_guidelines_findings(
+            meta.file,
+            raw_lines,
+            meta.stripped,
+            ast_file,
+            target_kind,
+            findings,
+        );
+        collect_beautiful_rust_findings(
+            meta.file,
+            raw_lines,
+            meta.stripped,
+            ast_file,
+            target_kind,
+            findings,
+        );
+    }
+    if raw.contains("async") || raw.contains("std::sync::") {
+        let async_hint = if raw.contains("std::sync::") || raw.contains("use std::") {
+            meta.full_code()
+        } else {
+            ""
+        };
+        collect_async_findings(
+            meta.file,
+            raw_lines,
+            meta.stripped,
+            ast_file,
+            async_hint,
+            findings,
+        );
+    }
+    if raw.contains("Regex::new(") {
+        collect_uncached_regex_findings(meta.file, raw_lines, meta.stripped, ast_file, findings);
+    }
+    if raw.contains("[..") || raw.contains("..]") || raw.contains("..=") {
+        collect_utf8_byte_slice_findings(meta.file, raw_lines, meta.stripped, ast_file, findings);
+    }
+}
+
+fn scan_stripped_lines(
+    meta: &FileScanMeta<'_, '_>,
+    raw_lines: &[&str],
+    role: SourceRole,
+    test_kind: TestFileKind,
+    findings: &mut Vec<unsloppy_schema::types::Finding>,
+) -> FileScanAccum {
+    let mut accum = FileScanAccum::default();
+    let is_prod = role != SourceRole::NonProduction;
+    let check_unsafe_or_lint = meta
+        .hints
+        .has(FileScanHints::UNSAFE | FileScanHints::ALLOW_OR_EXPECT);
+    let check_ignore = meta.hints.has(FileScanHints::IGNORE_ATTR);
+    let check_clones = is_prod && meta.hints.has(FileScanHints::CLONE_CALL);
+    let can_scan_prod = meta.file.scope.is_production_code() && test_kind == TestFileKind::Regular;
+
+    for (idx, line) in meta.stripped.iter().enumerate() {
+        let raw_line = raw_lines.get(idx).copied().unwrap_or("").trim();
+        if check_unsafe_or_lint {
+            check_unsafe_and_lint_attrs(
+                meta.file,
+                raw_lines,
+                meta.stripped,
+                idx,
+                meta.hints,
+                findings,
+            );
+        }
+        if check_ignore && has_unjustified_ignore_test(raw_line, line.code.as_str()) {
+            findings.push(make_finding(
+                "RUST_UNJUSTIFIED_IGNORE_TEST",
+                meta.file,
+                idx + 1,
+                raw_line,
+            ));
+        }
+        if line.in_test || !can_scan_prod {
+            continue;
+        }
+        scan_idiom_and_panic_line(meta, raw_lines, meta.stripped, idx, raw_line, findings);
+        scan_resource_and_module_line(meta, meta.stripped, idx, raw_line, &mut accum, findings);
+        if is_prod {
+            accum.prod_lines += 1;
+            if check_clones
+                && !line.code.contains("Arc::clone(")
+                && !line.code.contains("Rc::clone(")
+            {
+                accum.clone_count += line.code.matches(".clone()").count();
+            }
+        }
+    }
+    accum
 }
 
 #[cfg(test)]
@@ -308,5 +320,42 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].rule_id, "RUST_BOX_DYN_ERROR_API");
         assert!(findings.iter().all(|f| f.line == 1));
+    }
+
+    #[test]
+    fn scan_single_rust_file_skips_cfg_test_support_modules() {
+        let tmp = tempfile::tempdir().expect("create temp directory");
+        let support_path = tmp.path().join("src/helpers_mod.rs");
+        std::fs::create_dir_all(tmp.path().join("src")).expect("create src directory");
+        let fixture = format!("pub fn helper() -> usize {{ Some(1).{}() }}\n", "unwrap");
+        std::fs::write(&support_path, fixture).expect("write test support fixture");
+        let file = new_scanned_file(
+            "src/helpers_mod.rs".to_string(),
+            support_path,
+            Lang::Rust,
+            FileScope::Production,
+        );
+        let path_index: BTreeSet<&str> = ["src/helpers_mod.rs"].into_iter().collect();
+        let lib_dirs = BTreeSet::new();
+        let cfg_test_paths: BTreeSet<String> =
+            ["src/helpers_mod.rs".to_string()].into_iter().collect();
+        let support_scan =
+            scan_single_rust_file(tmp.path(), &file, &path_index, &lib_dirs, &cfg_test_paths);
+        assert!(
+            support_scan.findings.is_empty(),
+            "cfg(test) support module should not emit production findings: {:?}",
+            support_scan.findings
+        );
+
+        let prod_scan =
+            scan_single_rust_file(tmp.path(), &file, &path_index, &lib_dirs, &BTreeSet::new());
+        assert!(
+            prod_scan
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "RUST_PROD_UNWRAP"),
+            "production file should still emit RUST_PROD_UNWRAP: {:?}",
+            prod_scan.findings
+        );
     }
 }

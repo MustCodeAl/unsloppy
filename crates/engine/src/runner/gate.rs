@@ -12,15 +12,15 @@ use unsloppy_schema::types::{
 use unsloppy_store::SyncStore;
 use unsloppy_sys::atomic_write;
 
+use super::{
+    CheckOptions, CheckReport, GateOptions, GateReport, load_engine_config, run_check_internal,
+    select_packs,
+};
 use crate::companion_cache::persist_gate_receipt;
 use crate::companion_select::CompanionMask;
 use crate::doctor_companions::{merge_with_steps, run_companion_gate_steps};
 use crate::native_cache::{CachePolicy, CacheStats, open_cache_store};
 use crate::pack::{FailFastMode, GateContext, LanguagePack, ScanScope};
-use crate::runner::{
-    CheckOptions, CheckReport, GateOptions, GateReport, load_engine_config, run_check_internal,
-    select_packs,
-};
 use crate::step_exec::{
     GateScopeGuard, repo_has_gha_workflows, run_gha_zizmor_step, should_skip_step,
 };
