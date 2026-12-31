@@ -26,7 +26,7 @@ use crate::companions::store_ops::debug_store_log;
 pub(crate) use crate::companions::store_ops::{
     load_companion_cache, persist_check_run, persist_gate_receipt, save_companion_entries,
 };
-use crate::native_cache::file_metadata_stamp;
+use crate::native_cache::{file_metadata_stamp, file_metadata_stamp_cached};
 use crate::pack::ScanScope;
 
 const RUST_ECO_ROOT_FILES: &[&str] = &[
@@ -422,7 +422,7 @@ fn stamp_workspace_inputs(
             if buckets.is_empty() {
                 return None;
             }
-            let stamp = file_metadata_stamp(&sf.abs_path);
+            let stamp = file_metadata_stamp_cached(sf);
             Some(StampedInput {
                 buckets,
                 entry: format!("{}|{stamp}", sf.rel_path),

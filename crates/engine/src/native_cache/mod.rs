@@ -88,6 +88,9 @@ pub enum ToolProbeSpec<'a> {
     },
 }
 
+const EMPTY_CORE_SCAN_JSON: &str = r#"{"findings":[],"inline_waivers":[]}"#;
+const EMPTY_PACK_SCAN_JSON: &str = r#"{"findings":[],"assumptions":{"waived_count":0,"expired_waivers":0,"allow_attributes":0,"unsafe_blocks":0,"ffi_externs":0,"inline_asm":0,"project_waivers":[]}}"#;
+
 /// Returns a fast `len:mtime_ns` metadata stamp for `path`, or `"missing"` if inaccessible.
 #[must_use]
 pub fn file_metadata_stamp(path: &Path) -> String {
@@ -101,6 +104,15 @@ pub fn file_metadata_stamp(path: &Path) -> String {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0u128, |d| d.as_nanos());
     format!("{len}:{nanos}")
+}
+
+/// Returns a lazily cached `len:mtime_ns` metadata stamp for `file`, issuing at most one
+/// `fs::metadata` syscall per discovered file across companion, core, tag, and pack caches.
+#[must_use]
+pub fn file_metadata_stamp_cached(file: &ScannedFile) -> &str {
+    file.cached_meta_stamp
+        .get_or_init(|| file_metadata_stamp(&file.abs_path))
+        .as_str()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,12 +250,17 @@ pub(crate) fn scan_core_cached(
     for (file, fp) in targets.iter().zip(fps) {
         if let Some((saved_fp, payload)) = cached.get(&file.rel_path)
             && saved_fp == &fp
-            && let Ok(mut decoded) = serde_json::from_str::<CoreScanOutput>(payload)
         {
-            merged.findings.append(&mut decoded.findings);
-            merged.inline_waivers.append(&mut decoded.inline_waivers);
-            hits += 1;
-            continue;
+            if payload == EMPTY_CORE_SCAN_JSON {
+                hits += 1;
+                continue;
+            }
+            if let Ok(mut decoded) = serde_json::from_str::<CoreScanOutput>(payload) {
+                merged.findings.append(&mut decoded.findings);
+                merged.inline_waivers.append(&mut decoded.inline_waivers);
+                hits += 1;
+                continue;
+            }
         }
         missed_targets.push(*file);
         missed_fps.push(fp);
@@ -254,7 +271,9 @@ pub(crate) fn scan_core_cached(
         let fresh = scan_core_per_file(&missed_targets, ctx.config);
         let mut upserts = Vec::with_capacity(fresh.len());
         for ((file, fp), mut item) in missed_targets.into_iter().zip(missed_fps).zip(fresh) {
-            if let Ok(json) = serde_json::to_string(&item) {
+            if item.findings.is_empty() && item.inline_waivers.is_empty() {
+                upserts.push((file.rel_path.clone(), fp, EMPTY_CORE_SCAN_JSON.to_owned()));
+            } else if let Ok(json) = serde_json::to_string(&item) {
                 upserts.push((file.rel_path.clone(), fp, json));
             }
             merged.findings.append(&mut item.findings);
@@ -264,8 +283,9 @@ pub(crate) fn scan_core_cached(
     }
 
     if prune == PrunePolicy::PruneDeleted && !cached.is_empty() {
-        let keep: BTreeSet<String> = targets.iter().map(|f| f.rel_path.clone()).collect();
-        if cached.keys().any(|k| !keep.contains(k)) {
+        let keep_refs: BTreeSet<&str> = targets.iter().map(|f| f.rel_path.as_str()).collect();
+        if cached.keys().any(|k| !keep_refs.contains(k.as_str())) {
+            let keep: BTreeSet<String> = keep_refs.into_iter().map(str::to_owned).collect();
             let _ = store.prune_file_scan_cache("core", &keep);
         }
     }
@@ -353,11 +373,16 @@ pub(crate) fn scan_pack_cached(
         let file = &full_ctx.files[idx];
         if let Some((saved_fp, payload)) = cached.get(&file.rel_path)
             && saved_fp == &fp
-            && let Ok(decoded) = serde_json::from_str::<PackScan>(payload)
         {
-            merge_pack_scan(&mut merged, decoded);
-            hits += 1;
-            continue;
+            if payload == EMPTY_PACK_SCAN_JSON {
+                hits += 1;
+                continue;
+            }
+            if let Ok(decoded) = serde_json::from_str::<PackScan>(payload) {
+                merge_pack_scan(&mut merged, decoded);
+                hits += 1;
+                continue;
+            }
         }
         missed_indices.push(idx);
         missed_fps.insert(file.rel_path.clone(), fp);
@@ -368,10 +393,12 @@ pub(crate) fn scan_pack_cached(
         let fresh = pack.scan_static_subset_with_salt(full_ctx, &missed_indices, &salt);
         let mut upserts = Vec::with_capacity(fresh.len());
         for (rel_path, scan) in fresh {
-            if let Some(fp) = missed_fps.get(&rel_path)
-                && let Ok(json) = serde_json::to_string(&scan)
-            {
-                upserts.push((rel_path, fp.clone(), json));
+            if let Some(fp) = missed_fps.get(&rel_path) {
+                if scan == PackScan::default() {
+                    upserts.push((rel_path, fp.clone(), EMPTY_PACK_SCAN_JSON.to_owned()));
+                } else if let Ok(json) = serde_json::to_string(&scan) {
+                    upserts.push((rel_path, fp.clone(), json));
+                }
             }
             merge_pack_scan(&mut merged, scan);
         }
@@ -379,8 +406,10 @@ pub(crate) fn scan_pack_cached(
     }
 
     if prune == PrunePolicy::PruneDeleted && !cached.is_empty() {
-        let keep: BTreeSet<String> = eligible_files.iter().map(|f| f.rel_path.clone()).collect();
-        if cached.keys().any(|k| !keep.contains(k)) {
+        let keep_refs: BTreeSet<&str> =
+            eligible_files.iter().map(|f| f.rel_path.as_str()).collect();
+        if cached.keys().any(|k| !keep_refs.contains(k.as_str())) {
+            let keep: BTreeSet<String> = keep_refs.into_iter().map(str::to_owned).collect();
             let _ = store.prune_file_scan_cache(&bucket, &keep);
         }
     }
@@ -476,7 +505,7 @@ fn compute_file_fingerprints(
     salt: &str,
 ) -> Vec<String> {
     let build = |file: &&ScannedFile| {
-        let stamp = file_metadata_stamp(&file.abs_path);
+        let stamp = file_metadata_stamp_cached(file);
         let raw = format!(
             "{engine_epoch}|{salt}|{}|{:?}|{}|{stamp}",
             file.rel_path, file.scope, file.is_manifest
@@ -560,5 +589,34 @@ mod tests {
             CachePolicy::Disabled,
             EnvNoCacheState::NotSet
         ));
+    }
+
+    #[test]
+    fn empty_cache_json_constants_match_serde_serialization() {
+        let core_json =
+            serde_json::to_string(&CoreScanOutput::default()).expect("serialize CoreScanOutput");
+        assert_eq!(core_json, EMPTY_CORE_SCAN_JSON);
+
+        let pack_json = serde_json::to_string(&PackScan::default()).expect("serialize PackScan");
+        assert_eq!(pack_json, EMPTY_PACK_SCAN_JSON);
+    }
+
+    #[test]
+    fn file_metadata_stamp_cached_reuses_first_metadata_lookup() {
+        let tmp = tempfile::tempdir().expect("create temp directory");
+        let path = tmp.path().join("sample.rs");
+        fs::write(&path, "pub fn ok() {}\n").expect("write test fixture file");
+        let sf = unsloppy_scan::walker::new_scanned_file(
+            "sample.rs".to_string(),
+            path.clone(),
+            Lang::Rust,
+            unsloppy_schema::types::FileScope::Production,
+        );
+        let first = file_metadata_stamp_cached(&sf).to_owned();
+        assert_ne!(first, "missing");
+
+        fs::remove_file(&path).expect("remove fixture file");
+        // Cached stamp must reuse the OnceLock value without issuing another stat syscall.
+        assert_eq!(file_metadata_stamp_cached(&sf), first);
     }
 }

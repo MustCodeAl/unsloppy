@@ -451,14 +451,12 @@ mod tests {
     use super::*;
 
     fn prod_file(rel: &str, lang: Lang) -> ScannedFile {
-        ScannedFile {
-            abs_path: PathBuf::from(rel),
-            rel_path: rel.to_string(),
+        crate::walker::new_scanned_file(
+            rel.to_string(),
+            PathBuf::from(rel),
             lang,
-            scope: FileScope::Production,
-            is_manifest: false,
-            cached_text: std::sync::Arc::new(std::sync::OnceLock::new()),
-        }
+            FileScope::Production,
+        )
     }
 
     #[test]

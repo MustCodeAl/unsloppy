@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex};
 
 use unsloppy_policy::ratchet::{evaluate_ratchet, parse_baseline_json};
 use unsloppy_schema::config::{env_var, resolve_state_file};
@@ -16,22 +16,82 @@ use crate::pack::InitAction;
 /// Default timeout applied to individual build/lint/test gate steps (10 minutes).
 pub const GATE_STEP_TIMEOUT_MS: u64 = 600_000;
 
+static GATE_SCOPE_LOCK: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 static GATE_TIMEOUT_OVERRIDE_MS: AtomicU64 = AtomicU64::new(0);
 static GATE_ONLY_STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Sets an explicit per-step timeout override (in seconds) for the current `unsloppy gate` run.
-pub fn set_gate_timeout_override_secs(secs: Option<u64>) {
+fn acquire_gate_scope_lock() {
+    let (lock, cvar) = &GATE_SCOPE_LOCK;
+    if let Ok(mut active) = lock.lock() {
+        while *active {
+            match cvar.wait(active) {
+                Ok(guard) => active = guard,
+                Err(_) => return,
+            }
+        }
+        *active = true;
+    }
+}
+
+fn release_gate_scope_lock() {
+    let (lock, cvar) = &GATE_SCOPE_LOCK;
+    if let Ok(mut active) = lock.lock() {
+        *active = false;
+        cvar.notify_one();
+    }
+}
+
+/// RAII guard serializing concurrent gate scopes and restoring global timeout / `--only` state on drop.
+#[derive(Debug)]
+pub(crate) struct GateScopeGuard {
+    prev_timeout_ms: u64,
+    prev_only_steps: Vec<String>,
+}
+
+impl GateScopeGuard {
+    /// Acquires exclusive gate-override scope, installs `timeout_secs` and `only_steps`,
+    /// and restores previous values when dropped (including during unwind).
+    #[must_use]
+    pub(crate) fn enter(timeout_secs: Option<u64>, only_steps: Vec<String>) -> Self {
+        acquire_gate_scope_lock();
+        let timeout_ms = timeout_secs
+            .filter(|&s| s > 0)
+            .map_or(0, |s| s.saturating_mul(1_000));
+        let prev_timeout_ms = GATE_TIMEOUT_OVERRIDE_MS.swap(timeout_ms, Ordering::AcqRel);
+        let prev_only_steps = match GATE_ONLY_STEPS.lock() {
+            Ok(mut guard) => std::mem::replace(&mut *guard, only_steps),
+            Err(_) => Vec::new(),
+        };
+        Self {
+            prev_timeout_ms,
+            prev_only_steps,
+        }
+    }
+}
+
+impl Drop for GateScopeGuard {
+    fn drop(&mut self) {
+        GATE_TIMEOUT_OVERRIDE_MS.store(self.prev_timeout_ms, Ordering::Release);
+        if let Ok(mut guard) = GATE_ONLY_STEPS.lock() {
+            *guard = std::mem::take(&mut self.prev_only_steps);
+        }
+        release_gate_scope_lock();
+    }
+}
+
+#[cfg(test)]
+fn set_gate_timeout_override_secs(secs: Option<u64>) {
     let ms = secs
         .filter(|&s| s > 0)
         .map_or(0, |s| s.saturating_mul(1_000));
-    GATE_TIMEOUT_OVERRIDE_MS.store(ms, Ordering::Relaxed);
+    GATE_TIMEOUT_OVERRIDE_MS.store(ms, Ordering::Release);
 }
 
 /// Resolves the active per-step gate timeout in milliseconds, honoring `--timeout` first,
 /// then `UNSLOPPY_GATE_TIMEOUT_SECS`, then `GATE_STEP_TIMEOUT_MS` (600 s).
 #[must_use]
 pub fn gate_step_timeout_ms() -> u64 {
-    let cli_ms = GATE_TIMEOUT_OVERRIDE_MS.load(Ordering::Relaxed);
+    let cli_ms = GATE_TIMEOUT_OVERRIDE_MS.load(Ordering::Acquire);
     if cli_ms > 0 {
         return cli_ms;
     }
@@ -41,8 +101,8 @@ pub fn gate_step_timeout_ms() -> u64 {
         .map_or(GATE_STEP_TIMEOUT_MS, |secs| secs.saturating_mul(1_000))
 }
 
-/// Restricts the current `unsloppy gate` run to only the listed step names (empty = run all).
-pub fn set_gate_only_steps(only_steps: Vec<String>) {
+#[cfg(test)]
+fn set_gate_only_steps(only_steps: Vec<String>) {
     if let Ok(mut guard) = GATE_ONLY_STEPS.lock() {
         *guard = only_steps;
     }
@@ -440,9 +500,53 @@ pub fn evaluate_optional_baseline(
 #[cfg(test)]
 mod tests {
     use super::{
-        collect_failure_tail, compute_audit_score, count_rust_compile_errors,
-        is_rust_compile_failure,
+        GateScopeGuard, collect_failure_tail, compute_audit_score, count_rust_compile_errors,
+        gate_step_timeout_ms, is_rust_compile_failure, set_gate_only_steps,
+        set_gate_timeout_override_secs, should_skip_step,
     };
+
+    #[test]
+    fn gate_scope_guard_restores_prior_state_on_drop_and_unwind() {
+        set_gate_timeout_override_secs(Some(42));
+        set_gate_only_steps(vec!["prior_step".to_string()]);
+        assert_eq!(gate_step_timeout_ms(), 42_000);
+        assert!(!should_skip_step(&[], "prior_step", "prior_step"));
+        assert!(should_skip_step(&[], "scoped_step", "scoped_step"));
+
+        {
+            let _guard = GateScopeGuard::enter(Some(9), vec!["scoped_step".to_string()]);
+            assert_eq!(gate_step_timeout_ms(), 9_000);
+            assert!(!should_skip_step(&[], "scoped_step", "scoped_step"));
+            assert!(should_skip_step(&[], "prior_step", "prior_step"));
+        }
+
+        assert_eq!(gate_step_timeout_ms(), 42_000);
+        assert!(!should_skip_step(&[], "prior_step", "prior_step"));
+        assert!(should_skip_step(&[], "scoped_step", "scoped_step"));
+
+        let unwound = std::panic::catch_unwind(|| {
+            let _guard = GateScopeGuard::enter(Some(7), vec!["panic_step".to_string()]);
+            assert_eq!(gate_step_timeout_ms(), 7_000);
+            assert!(!should_skip_step(&[], "panic_step", "panic_step"));
+            std::panic::resume_unwind(Box::new("simulated gate unwind"));
+        });
+        assert!(unwound.is_err());
+
+        assert_eq!(gate_step_timeout_ms(), 42_000);
+        assert!(!should_skip_step(&[], "prior_step", "prior_step"));
+        assert!(should_skip_step(&[], "panic_step", "panic_step"));
+
+        // Confirm scope lock remains usable after unwind.
+        {
+            let _guard = GateScopeGuard::enter(Some(15), Vec::new());
+            assert_eq!(gate_step_timeout_ms(), 15_000);
+            assert!(!should_skip_step(&[], "any_step", "any_step"));
+        }
+        assert_eq!(gate_step_timeout_ms(), 42_000);
+
+        set_gate_timeout_override_secs(None);
+        set_gate_only_steps(Vec::new());
+    }
 
     #[test]
     fn detects_rustc_compile_failure_distinct_from_clippy_warnings() {

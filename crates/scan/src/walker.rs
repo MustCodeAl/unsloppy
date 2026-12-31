@@ -24,6 +24,8 @@ pub struct ScannedFile {
     pub is_manifest: bool,
     /// Lazy shared UTF-8 source cache populated on first `read_text` call.
     pub cached_text: Arc<OnceLock<Option<String>>>,
+    /// Lazy shared `len:mtime_ns` metadata stamp populated on first cache/fingerprint lookup.
+    pub cached_meta_stamp: Arc<OnceLock<String>>,
 }
 
 impl PartialEq for ScannedFile {
@@ -53,6 +55,7 @@ pub fn new_scanned_file(
         scope,
         is_manifest: false,
         cached_text: Arc::new(OnceLock::new()),
+        cached_meta_stamp: Arc::new(OnceLock::new()),
     }
 }
 

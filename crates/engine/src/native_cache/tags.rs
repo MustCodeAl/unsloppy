@@ -9,7 +9,7 @@ use std::path::Path;
 use rayon::prelude::*;
 use unsloppy_scan::walker::ScannedFile;
 
-use crate::native_cache::{CachePolicy, file_metadata_stamp, open_cache_store};
+use crate::native_cache::{CachePolicy, file_metadata_stamp_cached, open_cache_store};
 
 const TAG_CACHE_VERSION: &str = "v1";
 
@@ -32,12 +32,7 @@ where
     let cached = store.load_file_scan_cache(bucket).unwrap_or_default();
     let stamps: Vec<String> = files
         .par_iter()
-        .map(|file| {
-            format!(
-                "{TAG_CACHE_VERSION}|{}",
-                file_metadata_stamp(&file.abs_path)
-            )
-        })
+        .map(|file| format!("{TAG_CACHE_VERSION}|{}", file_metadata_stamp_cached(file)))
         .collect();
 
     let mut result = BTreeSet::new();
@@ -46,10 +41,14 @@ where
     for (&file, fp) in files.iter().zip(stamps) {
         if let Some((saved_fp, payload)) = cached.get(&file.rel_path)
             && saved_fp == &fp
-            && let Ok(tags) = serde_json::from_str::<Vec<String>>(payload)
         {
-            result.extend(tags);
-            continue;
+            if payload == "[]" {
+                continue;
+            }
+            if let Ok(tags) = serde_json::from_str::<Vec<String>>(payload) {
+                result.extend(tags);
+                continue;
+            }
         }
         missed.push((file, fp));
     }
@@ -61,7 +60,9 @@ where
             .collect();
         let mut upserts = Vec::with_capacity(fresh.len());
         for (rel_path, fp, tags) in fresh {
-            if let Ok(json) = serde_json::to_string(&tags) {
+            if tags.is_empty() {
+                upserts.push((rel_path, fp, "[]".to_owned()));
+            } else if let Ok(json) = serde_json::to_string(&tags) {
                 upserts.push((rel_path, fp, json));
             }
             result.extend(tags);
@@ -70,8 +71,9 @@ where
     }
 
     if !cached.is_empty() {
-        let keep: BTreeSet<String> = files.iter().map(|f| f.rel_path.clone()).collect();
-        if cached.keys().any(|k| !keep.contains(k)) {
+        let keep_refs: BTreeSet<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
+        if cached.keys().any(|k| !keep_refs.contains(k.as_str())) {
+            let keep: BTreeSet<String> = keep_refs.into_iter().map(str::to_owned).collect();
             let _ = store.prune_file_scan_cache(bucket, &keep);
         }
     }

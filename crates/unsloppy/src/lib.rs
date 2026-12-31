@@ -174,20 +174,12 @@ impl Unsloppy {
         opts.fail_fast = request.fail_fast;
         opts.lang_filter = request.lang;
         opts.skip_steps = request.skip;
-        if !request.only.is_empty() && opts.skip_steps.is_empty() {
-            opts.skip_steps
-                .push(format!("--only:{}", request.only.join(",")));
-        }
         opts.with_steps = request.with_steps;
         opts.receipt_path = request.receipt_path;
-        unsloppy_engine::step_exec::set_gate_timeout_override_secs(request.timeout_secs);
-        unsloppy_engine::step_exec::set_gate_only_steps(request.only);
-        let outcome = unsloppy_engine::runner::run_gate(&self.root, opts, ALL_PACKS)
-            .map_err(UnsloppyError::Gate);
-        unsloppy_engine::step_exec::set_gate_timeout_override_secs(None);
-        unsloppy_engine::step_exec::set_gate_only_steps(Vec::new());
-        let _ = request.strict;
-        outcome
+        opts.strict = request.strict;
+        opts.timeout_secs = request.timeout_secs;
+        opts.only_steps = request.only;
+        unsloppy_engine::runner::run_gate(&self.root, opts, ALL_PACKS).map_err(UnsloppyError::Gate)
     }
 
     /// Computes the workspace Dependency Structure Matrix (DSM) and upper-triangular violations.
@@ -324,5 +316,44 @@ mod tests {
         );
         assert!(io_err.source().is_some());
         assert!(io_err.to_string().contains("missing.toml"));
+    }
+
+    #[test]
+    fn gate_request_strict_fails_on_warnings_while_standard_passes() {
+        let temp_dir = tempfile::tempdir().expect("create temp directory");
+        let dir = temp_dir.path();
+        std::fs::create_dir_all(dir.join("src")).expect("create test directory");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[lints.clippy]\nunwrap_used = \"warn\"\n",
+        )
+        .expect("write test fixture file");
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "#[derive(Debug)]\npub struct Cfg { pub timeout: u64 }\nimpl Cfg {\n    pub fn get_timeout(&self) -> u64 { self.timeout }\n}\n",
+        )
+        .expect("write test fixture file");
+
+        let client = Unsloppy::new(dir);
+        let standard = client
+            .gate(GateRequest::pre_commit())
+            .expect("standard pre_commit gate should succeed");
+        assert_eq!(standard.check.summary.errors, 0);
+        assert!(
+            standard.check.summary.warnings > 0,
+            "expected warning from RUST_PUBLIC_GET_PREFIX"
+        );
+        assert_eq!(standard.strict, StrictMode::Standard);
+        assert!(standard.passed());
+        assert!(standard.is_clean());
+
+        let strict = client
+            .gate(GateRequest::pre_commit().strict())
+            .expect("strict pre_commit gate should succeed");
+        assert_eq!(strict.check.summary.errors, 0);
+        assert!(strict.check.summary.warnings > 0);
+        assert_eq!(strict.strict, StrictMode::Strict);
+        assert!(!strict.passed());
+        assert!(!strict.is_clean());
     }
 }

@@ -14,7 +14,8 @@ use unsloppy_engine::pack::{
 use unsloppy_engine::runner::{CachePolicy, CheckOptions, GateOptions, run_check, run_gate};
 use unsloppy_scan::walker::read_file_text;
 use unsloppy_schema::types::{
-    CodeAssumptions, Finding, Lang, Layer, Phase, RuleProbe, RuleSpec, Severity, Status, StepResult,
+    CodeAssumptions, Finding, Lang, Layer, Phase, RuleProbe, RuleSpec, Severity, Status,
+    StepResult, StrictMode,
 };
 use unsloppy_store::repo_db_path;
 
@@ -77,11 +78,16 @@ fn runner_gate_honors_pass_degraded_and_skip_tainting() {
         with_steps: Vec::new(),
         fail_fast: FailFastMode::RunAll,
         receipt_path: Some(".deslop/receipt.json".to_string()),
+        strict: StrictMode::Standard,
+        timeout_secs: None,
+        only_steps: Vec::new(),
         today_ymd: "2026-12-10".to_string(),
         generated_at: "2026-12-10T10:00:00Z".to_string(),
     };
     let rep = run_gate(&dir, opts.clone(), &[&pass_pack]).expect("run_gate should succeed");
     assert_eq!(rep.receipt.status, Status::Pass);
+    assert!(rep.passed());
+    assert!(rep.is_clean());
     assert!(!rep.receipt.tainted);
     assert!(dir.join(".deslop/receipt.json").is_file());
 
@@ -90,7 +96,26 @@ fn runner_gate_honors_pass_degraded_and_skip_tainting() {
     };
     let rep_deg = run_gate(&dir, opts.clone(), &[&deg_pack]).expect("run_gate should succeed");
     assert_eq!(rep_deg.receipt.status, Status::Degraded);
+    assert!(rep_deg.passed());
     assert!(rep_deg.receipt.tainted);
+
+    let mut strict_deg_opts = opts.clone();
+    strict_deg_opts.strict = StrictMode::Strict;
+    let rep_deg_strict =
+        run_gate(&dir, strict_deg_opts, &[&deg_pack]).expect("run_gate should succeed");
+    assert_eq!(rep_deg_strict.receipt.status, Status::Degraded);
+    assert!(!rep_deg_strict.passed());
+    assert!(!rep_deg_strict.is_clean());
+
+    let mut only_opts = opts.clone();
+    only_opts.only_steps = vec!["static_audit".to_string()];
+    only_opts.timeout_secs = Some(30);
+    let rep_only = run_gate(&dir, only_opts, &[&pass_pack]).expect("run_gate should succeed");
+    assert!(rep_only.receipt.tainted);
+    assert_eq!(
+        rep_only.receipt.skipped_steps,
+        vec!["--only:static_audit".to_string()]
+    );
 
     let mut skip_opts = opts;
     skip_opts.skip_steps = vec!["fake_step".to_string()];

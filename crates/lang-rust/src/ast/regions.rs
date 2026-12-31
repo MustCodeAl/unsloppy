@@ -7,7 +7,7 @@ use syn::{File, ImplItemFn, Item, ItemImpl, ItemMacro, Macro, TraitItemFn};
 
 pub(crate) use super::common::{has_test_attr, item_attrs};
 use super::macro_descent::{BoundedMacroVisitor, visit_bounded_macro, visit_item_macro_body};
-use crate::strip::{StrippedLine, strip_rust_file};
+use crate::strip::{StrippedLine, strip_rust_file, strip_rust_file_for_ast};
 
 #[derive(Debug, Clone, Copy, Default)]
 struct LineFlags {
@@ -25,10 +25,10 @@ enum RegionKind {
 /// `in_drop_impl` on `strip_rust_file` output, falling back lexically if `None`.
 #[must_use]
 pub(crate) fn strip_rust_with_parsed_ast(raw: &str, parsed: Option<&File>) -> Vec<StrippedLine> {
-    let mut stripped = strip_rust_file(raw);
     let Some(file) = parsed else {
-        return stripped;
+        return strip_rust_file(raw);
     };
+    let mut stripped = strip_rust_file_for_ast(raw);
     let flags = compute_ast_line_flags(file, stripped.len());
     for (line, flag) in stripped.iter_mut().zip(flags) {
         line.in_test = flag.in_test;

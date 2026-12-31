@@ -4,30 +4,22 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use bumpalo::Bump;
-use bumpalo::collections::String as BumpString;
 use rayon::prelude::*;
 use unsloppy_engine::pack::PackScan;
 use unsloppy_scan::alloc_util::{collect_lines_in_bump, with_scan_arena};
 use unsloppy_scan::walker::{ScannedFile, read_file_text};
-use unsloppy_schema::types::{CodeAssumptions, FileScope, Finding, Lang};
+use unsloppy_schema::types::{CodeAssumptions, FileScope, Lang};
 
 use super::assumptions::{count_stripped_assumptions, merge_assumptions};
 use super::checks::{
-    check_unsafe_and_lint_attrs, has_piped_drain, has_sql_begin_deferred,
-    has_std_mutex_across_await, is_library_source, is_silent_error_drop, is_unbounded_channel,
+    FileScanHints, check_unsafe_and_lint_attrs, collect_library_crate_dirs, is_library_source,
 };
-use super::idioms::{
-    collect_lexical_signature_findings, has_deny_warnings_attr, has_lexical_utf8_slice,
-    has_mem_forget, has_mem_leak, has_mem_uninitialized, has_poison_into_inner,
-    has_unbounded_body_to_bytes, has_unbounded_reqwest_client, has_unjustified_ignore_test,
-    is_blocking_call,
+use super::idioms::{collect_lexical_signature_findings, has_unjustified_ignore_test};
+use super::line_scan::{
+    FileScanAccum, FileScanMeta, ParseMode, append_file_level_findings, scan_idiom_and_panic_line,
+    scan_resource_and_module_line,
 };
-use super::test_mods::{
-    ExpectAttrTarget, classify_panic_call, collect_cfg_test_module_paths,
-    has_justified_expect_attr, is_cfg_test_or_support_file, is_lazy_static_init_line,
-    missing_mod_target,
-};
+use super::test_mods::{collect_cfg_test_module_paths, is_cfg_test_or_support_file};
 use crate::ast::api_guidelines::collect_api_guidelines_findings;
 use crate::ast::async_rules::collect_async_findings;
 use crate::ast::beautiful_rust::collect_beautiful_rust_findings;
@@ -37,9 +29,6 @@ use crate::ast::rules::collect_ast_signature_findings;
 use crate::ast::rust_idioms::{TargetKind, collect_rust_idiom_findings};
 use crate::ast::utf8_slice::collect_utf8_byte_slice_findings;
 use crate::rules_catalog::make_finding;
-use crate::strip::{StrippedLine, has_macro_call, has_method_call};
-
-const CLONE_DENSITY_THRESHOLD: usize = 8;
 
 /// Scans all discovered `.rs` files in `files` in a single pass, returning both
 /// D0 rule findings and production escape-hatch metrics (`PackScan`).
@@ -54,11 +43,20 @@ pub fn scan_rust_sources(root: &Path, files: &[ScannedFile]) -> PackScan {
         .iter()
         .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
         .collect();
+    let library_crate_dirs = collect_library_crate_dirs(root, &path_index);
     let cfg_test_paths = collect_cfg_test_module_paths(&rust_files);
 
     rust_files
         .par_iter()
-        .map(|file| scan_single_rust_file(root, file, &path_index, &cfg_test_paths))
+        .map(|file| {
+            scan_single_rust_file(
+                root,
+                file,
+                &path_index,
+                &library_crate_dirs,
+                &cfg_test_paths,
+            )
+        })
         .reduce(PackScan::default, merge_pack_scans)
 }
 
@@ -76,6 +74,7 @@ pub(crate) fn scan_rust_sources_subset_with_cfg_test_paths(
         .filter(|f| f.lang == Lang::Rust)
         .map(|f| f.rel_path.as_str())
         .collect();
+    let library_crate_dirs = collect_library_crate_dirs(root, &path_index);
     let targets: Vec<&ScannedFile> = target_indices
         .iter()
         .filter_map(|&idx| all_files.get(idx))
@@ -86,7 +85,7 @@ pub(crate) fn scan_rust_sources_subset_with_cfg_test_paths(
         .map(|file| {
             (
                 file.rel_path.clone(),
-                scan_single_rust_file(root, file, &path_index, cfg_test_paths),
+                scan_single_rust_file(root, file, &path_index, &library_crate_dirs, cfg_test_paths),
             )
         })
         .collect()
@@ -104,56 +103,11 @@ enum CrateKind {
     Other,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ParseMode {
-    Ast,
-    Lexical,
-}
-
-struct FileScanMeta<'a, 'bump> {
-    file: &'a ScannedFile,
-    path_index: &'a BTreeSet<&'a str>,
-    parse_mode: ParseMode,
-    stripped: &'a [StrippedLine],
-    bump: &'bump Bump,
-    full_code_cell: OnceLock<&'bump str>,
-}
-
-impl<'bump> FileScanMeta<'_, 'bump> {
-    fn full_code(&self) -> &'bump str {
-        self.full_code_cell.get_or_init(|| {
-            let total_bytes: usize = self
-                .stripped
-                .iter()
-                .filter(|l| !l.in_test)
-                .map(|l| l.code.len().saturating_add(1))
-                .sum();
-            let mut out = BumpString::with_capacity_in(total_bytes, self.bump);
-            for l in self.stripped {
-                if !l.in_test {
-                    if !out.is_empty() {
-                        out.push('\n');
-                    }
-                    out.push_str(&l.code);
-                }
-            }
-            out.into_bump_str()
-        })
-    }
-}
-
-#[derive(Default)]
-struct FileScanAccum {
-    clone_count: usize,
-    prod_lines: usize,
-    piped_line: Option<(usize, String)>,
-    deflate_line: Option<(usize, String)>,
-}
-
 fn scan_single_rust_file(
     root: &Path,
     file: &ScannedFile,
     path_index: &BTreeSet<&str>,
+    library_crate_dirs: &BTreeSet<&str>,
     cfg_test_paths: &BTreeSet<String>,
 ) -> PackScan {
     let Some(raw) = read_file_text(file) else {
@@ -192,11 +146,13 @@ fn scan_single_rust_file(
         } else {
             CodeAssumptions::default()
         };
-        let crate_kind = if is_prod && is_library_source(root, file, path_index) {
+        let crate_kind = if is_prod && is_library_source(root, file, path_index, library_crate_dirs)
+        {
             CrateKind::Library
         } else {
             CrateKind::Other
         };
+        let hints = FileScanHints::from_source(raw);
 
         let meta = FileScanMeta {
             file,
@@ -206,6 +162,7 @@ fn scan_single_rust_file(
             } else {
                 ParseMode::Lexical
             },
+            hints,
             stripped: &stripped,
             bump,
             full_code_cell: OnceLock::new(),
@@ -280,10 +237,18 @@ fn scan_single_rust_file(
 
         let mut accum = FileScanAccum::default();
 
+        let check_unsafe_or_lint =
+            hints.has(FileScanHints::UNSAFE | FileScanHints::ALLOW_OR_EXPECT);
+        let check_ignore = hints.has(FileScanHints::IGNORE_ATTR);
+        let check_clones = is_prod && hints.has(FileScanHints::CLONE_CALL);
+        let can_scan_prod = file.scope.is_production_code() && !is_cfg_test_file;
+
         for (idx, line) in stripped.iter().enumerate() {
             let raw_line = raw_lines.get(idx).copied().unwrap_or("").trim();
-            check_unsafe_and_lint_attrs(file, &raw_lines, &stripped, idx, &mut findings);
-            if has_unjustified_ignore_test(raw_line, line.code.as_str()) {
+            if check_unsafe_or_lint {
+                check_unsafe_and_lint_attrs(file, &raw_lines, &stripped, idx, hints, &mut findings);
+            }
+            if check_ignore && has_unjustified_ignore_test(raw_line, line.code.as_str()) {
                 findings.push(make_finding(
                     "RUST_UNJUSTIFIED_IGNORE_TEST",
                     file,
@@ -291,7 +256,7 @@ fn scan_single_rust_file(
                     raw_line,
                 ));
             }
-            if line.in_test || !file.scope.is_production_code() || is_cfg_test_file {
+            if line.in_test || !can_scan_prod {
                 continue;
             }
             scan_idiom_and_panic_line(&meta, &raw_lines, &stripped, idx, raw_line, &mut findings);
@@ -305,7 +270,10 @@ fn scan_single_rust_file(
             );
             if is_prod {
                 accum.prod_lines += 1;
-                if !line.code.contains("Arc::clone(") && !line.code.contains("Rc::clone(") {
+                if check_clones
+                    && !line.code.contains("Arc::clone(")
+                    && !line.code.contains("Rc::clone(")
+                {
                     accum.clone_count += line.code.matches(".clone()").count();
                 }
             }
@@ -317,246 +285,6 @@ fn scan_single_rust_file(
             assumptions,
         }
     })
-}
-
-fn scan_idiom_and_panic_line(
-    meta: &FileScanMeta<'_, '_>,
-    raw_lines: &[&str],
-    stripped: &[StrippedLine],
-    idx: usize,
-    raw_line: &str,
-    findings: &mut Vec<Finding>,
-) {
-    let file = meta.file;
-    let is_prod = file.scope == FileScope::Production;
-    let line = &stripped[idx];
-    let code = line.code.as_str();
-    let line_no = idx + 1;
-
-    if has_deny_warnings_attr(code) {
-        findings.push(make_finding(
-            "RUST_DENY_WARNINGS_IN_SRC",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if has_poison_into_inner(stripped, idx)
-        && !has_justified_expect_attr(
-            raw_lines,
-            stripped,
-            idx,
-            ExpectAttrTarget::DisallowedMethods,
-        )
-    {
-        findings.push(make_finding(
-            "RUST_POISON_INTO_INNER",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if is_prod && has_mem_forget(code) {
-        findings.push(make_finding("RUST_MEM_FORGET", file, line_no, raw_line));
-    }
-    if is_prod && has_mem_leak(code) {
-        findings.push(make_finding("RUST_MEM_LEAK", file, line_no, raw_line));
-    }
-    if is_prod && has_mem_uninitialized(code) {
-        findings.push(make_finding("RUST_UNINIT_MEMORY", file, line_no, raw_line));
-    }
-    if is_prod && let Some(kind) = classify_panic_call(code) {
-        if line.in_drop_impl {
-            findings.push(make_finding("RUST_DROP_PANIC", file, line_no, raw_line));
-        } else if !is_lazy_static_init_line(stripped, idx)
-            && !has_justified_expect_attr(raw_lines, stripped, idx, kind)
-        {
-            findings.push(make_finding("RUST_PROD_UNWRAP", file, line_no, raw_line));
-        }
-    }
-    if is_prod
-        && (has_macro_call(code, "panic")
-            || has_macro_call(code, "unimplemented")
-            || has_macro_call(code, "unreachable"))
-    {
-        let rule_id = if line.in_drop_impl {
-            "RUST_DROP_PANIC"
-        } else {
-            "RUST_PROD_PANIC"
-        };
-        findings.push(make_finding(rule_id, file, line_no, raw_line));
-    }
-    if meta.parse_mode == ParseMode::Lexical
-        && line.in_async_fn
-        && has_std_mutex_across_await(stripped, idx, meta.full_code())
-    {
-        findings.push(make_finding(
-            "RUST_MUTEX_ACROSS_AWAIT",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if meta.parse_mode == ParseMode::Lexical
-        && line.in_async_fn
-        && is_blocking_call(code, meta.full_code())
-    {
-        findings.push(make_finding(
-            "RUST_BLOCKING_IN_ASYNC",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if is_silent_error_drop(stripped, idx) {
-        findings.push(make_finding(
-            "RUST_SILENT_ERROR_DROP",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-}
-
-fn scan_resource_and_module_line(
-    meta: &FileScanMeta<'_, '_>,
-    stripped: &[StrippedLine],
-    idx: usize,
-    raw_line: &str,
-    accum: &mut FileScanAccum,
-    findings: &mut Vec<Finding>,
-) {
-    let file = meta.file;
-    let is_prod = file.scope == FileScope::Production;
-    let code = stripped[idx].code.as_str();
-    let trimmed = code.trim();
-    let line_no = idx + 1;
-
-    if code.contains("mem::transmute") {
-        findings.push(make_finding("RUST_TRANSMUTE", file, line_no, raw_line));
-    }
-    if is_unbounded_channel(code) {
-        findings.push(make_finding(
-            "RUST_UNBOUNDED_CHANNEL",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if code.contains("Stdio::piped(") && !code.contains(".stdin(") && accum.piped_line.is_none() {
-        accum.piped_line = Some((line_no, raw_line.to_string()));
-    }
-    if code.contains("DeflateDecoder::new") && accum.deflate_line.is_none() {
-        accum.deflate_line = Some((line_no, raw_line.to_string()));
-    }
-    if (has_method_call(code, "transaction")
-        && !code.contains(".await")
-        && meta.full_code().contains("rusqlite"))
-        || has_sql_begin_deferred(raw_line)
-    {
-        findings.push(make_finding(
-            "RUST_SQLITE_DEFERRED_TX",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if meta.parse_mode == ParseMode::Lexical
-        && (raw_line.contains("Regex::new(\"")
-            || raw_line.contains("Regex::new(r\"")
-            || raw_line.contains("Regex::new(r#"))
-        && !raw_line.contains("OnceLock")
-        && !raw_line.contains("LazyLock")
-        && !trimmed.starts_with("static ")
-    {
-        findings.push(make_finding("RUST_UNCACHED_REGEX", file, line_no, raw_line));
-    }
-    if meta.parse_mode == ParseMode::Lexical && is_prod && has_lexical_utf8_slice(code) {
-        findings.push(make_finding(
-            "RUST_UTF8_BYTE_SLICE",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if is_prod
-        && (code.contains("Client") || code.contains("reqwest"))
-        && has_unbounded_reqwest_client(code, meta.full_code())
-    {
-        findings.push(make_finding(
-            "RUST_HTTP_CLIENT_NO_TIMEOUT",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if is_prod && has_unbounded_body_to_bytes(stripped, idx) {
-        findings.push(make_finding(
-            "RUST_UNBOUNDED_BODY_TO_BYTES",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if trimmed.starts_with("pub use ")
-        && trimmed.contains("::*;")
-        && !trimmed.contains("self::*")
-        && !trimmed.contains("super::*")
-    {
-        findings.push(make_finding(
-            "RUST_WILDCARD_REEXPORT",
-            file,
-            line_no,
-            raw_line,
-        ));
-    }
-    if is_prod && let Some(mod_name) = missing_mod_target(stripped, idx, file, meta.path_index) {
-        let mut f = make_finding("RUST_MISSING_MOD_FILE", file, line_no, raw_line);
-        f.what = format!(
-            "Out-of-line `mod {mod_name};` in '{}' has no matching '{mod_name}.rs' or '{mod_name}/mod.rs'.",
-            file.rel_path
-        );
-        findings.push(f);
-    }
-}
-
-fn append_file_level_findings(
-    meta: &FileScanMeta<'_, '_>,
-    accum: &FileScanAccum,
-    findings: &mut Vec<Finding>,
-) {
-    let file = meta.file;
-    if let Some((line_no, snip)) = &accum.piped_line {
-        let full = meta.full_code();
-        if full.contains(".spawn(") && !has_piped_drain(full) {
-            findings.push(make_finding(
-                "RUST_UNREAD_PIPED_STDIO",
-                file,
-                *line_no,
-                snip,
-            ));
-        }
-    }
-    if let Some((line_no, snip)) = &accum.deflate_line {
-        let full = meta.full_code();
-        if full.contains(".read_to_end(") && !full.contains(".take(") {
-            findings.push(make_finding("RUST_UNBOUNDED_DEFLATE", file, *line_no, snip));
-        }
-    }
-    let clone_limit = CLONE_DENSITY_THRESHOLD.max(accum.prod_lines / 30);
-    if file.scope == FileScope::Production && accum.clone_count >= clone_limit {
-        let mut f = make_finding(
-            "RUST_CLONE_DENSITY",
-            file,
-            1,
-            &format!("{} .clone() calls", accum.clone_count),
-        );
-        f.what = format!(
-            "File '{}' has {} `.clone()` calls (threshold: {CLONE_DENSITY_THRESHOLD}).",
-            file.rel_path, accum.clone_count
-        );
-        findings.push(f);
-    }
 }
 
 #[cfg(test)]

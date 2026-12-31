@@ -50,7 +50,7 @@ impl UnsloppyStore {
         let mut rows = conn
             .query(
                 "SELECT rel_path, fingerprint, payload_json \
-                 FROM file_scan_cache WHERE bucket = ?1 ORDER BY rel_path ASC",
+                 FROM file_scan_cache WHERE bucket = ?1",
                 [bucket],
             )
             .await?;
@@ -155,7 +155,7 @@ impl UnsloppyStore {
         let conn = self.connect()?;
         let mut rows = conn
             .query(
-                "SELECT tool, binary_fingerprint, version_text FROM tool_probe_cache ORDER BY tool ASC",
+                "SELECT tool, binary_fingerprint, version_text FROM tool_probe_cache",
                 (),
             )
             .await?;

@@ -47,6 +47,7 @@ use crate::tools_history::run_history_tool_async;
 const SERVER_INSTRUCTIONS: &str = "Unsloppy verification server: `unsloppy_check` returns lean, zero-ANSI rule-deduplicated agent diagnostics backed by 122 native D0 rules + Turso-cached companions (use `files`, `hunks_only`, `fast`, or `include_details` to control scope and detail). Use `unsloppy_history` to inspect recent Turso runs and fixed/introduced finding deltas, `unsloppy_batch_script` for multi-file cleanup waves, `unsloppy_crate_context` before editing Rust crates, and `unsloppy_gate` before PRs. Waivers stay human-only in the CLI.";
 
 /// Errors returned while starting or running the `rmcp` MCP server.
+#[non_exhaustive]
 #[derive(Debug, thiserror::Error)]
 pub enum McpServerError {
     /// Initializing the `rmcp` transport handshake failed.

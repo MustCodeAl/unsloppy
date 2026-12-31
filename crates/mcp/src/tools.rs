@@ -21,7 +21,7 @@ use unsloppy_report::builder::receipt_to_json;
 use unsloppy_report::organize::{FalsePositiveFilter, FindingFilter, GroupBy};
 use unsloppy_report::render::{render_check_with_options, render_gate_human};
 use unsloppy_report::render_opts::{RenderOptions, Verbosity, parse_output_format};
-use unsloppy_schema::types::{Lang, OutputFormat, Phase, Severity, Status};
+use unsloppy_schema::types::{Lang, OutputFormat, Phase, Severity, StrictMode};
 
 use crate::params::{
     AiSyncParams, BatchScriptParams, CheckParams, CrateContextParams, CwdParams, GateParams,
@@ -352,11 +352,14 @@ pub(crate) fn run_gate_tool(
     opts.lang_filter = lang;
     opts.with_steps = params.with;
     opts.receipt_path = params.receipt.filter(|s| !s.trim().is_empty());
+    opts.strict = if params.strict {
+        StrictMode::Strict
+    } else {
+        StrictMode::Standard
+    };
     match run_gate(root, opts, packs) {
         Ok(rep) => {
-            let failed = rep.receipt.status == Status::Fail
-                || (params.strict && rep.receipt.status == Status::Degraded)
-                || (params.strict && rep.receipt.audit.warnings > 0);
+            let failed = !rep.passed();
             let receipt_json = match receipt_to_json(&rep.receipt) {
                 Ok(s) => s,
                 Err(err) => return err_result(format!("Gate failed: {err}")),

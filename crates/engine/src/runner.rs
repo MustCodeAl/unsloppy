@@ -1,5 +1,6 @@
 //! Top-level workflows for `check`, `gate`, `doctor`, and `init`.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -9,8 +10,8 @@ use unsloppy_scan::walker::{ScannedFile, discover_files};
 use unsloppy_schema::config::{env_flag, load_repo_config};
 use unsloppy_schema::time::{now_utc_iso8601, today_ymd};
 use unsloppy_schema::types::{
-    AuditSummary, CodeAssumptions, Finding, Lang, Phase, RepoConfig, StepResult,
-    VerificationReceipt,
+    AuditSummary, CodeAssumptions, Finding, Lang, Phase, RepoConfig, Status, StepResult,
+    StrictMode, VerificationReceipt,
 };
 use unsloppy_store::SyncStore;
 use unsloppy_sys::atomic_write;
@@ -110,6 +111,12 @@ pub struct GateOptions {
     pub fail_fast: FailFastMode,
     /// Optional path where `receipt.json` should be written atomically.
     pub receipt_path: Option<String>,
+    /// Strictness policy applied when evaluating [`GateReport::passed`] / [`GateReport::is_clean`].
+    pub strict: StrictMode,
+    /// Optional per-step subprocess timeout override in seconds (`--timeout`).
+    pub timeout_secs: Option<u64>,
+    /// Optional allowlist of step names to execute (`--only`; empty runs all non-skipped steps).
+    pub only_steps: Vec<String>,
     /// Today's UTC date string (`YYYY-MM-DD`).
     pub today_ymd: String,
     /// Timestamp (`YYYY-MM-DDTHH:MM:SSZ`) for receipt creation.
@@ -127,6 +134,9 @@ impl GateOptions {
             with_steps: Vec::new(),
             fail_fast: FailFastMode::RunAll,
             receipt_path: None,
+            strict: StrictMode::Standard,
+            timeout_secs: None,
+            only_steps: Vec::new(),
             today_ymd: today_ymd(),
             generated_at: now_utc_iso8601(),
         }
@@ -142,6 +152,27 @@ pub struct GateReport {
     pub steps: Vec<StepResult>,
     /// Resulting verification receipt.
     pub receipt: VerificationReceipt,
+    /// Strictness policy active for this gate run.
+    pub strict: StrictMode,
+}
+
+impl GateReport {
+    /// Returns `true` when the gate passed under its configured [`StrictMode`].
+    ///
+    /// Under [`StrictMode::Standard`], only `Status::Fail` fails the gate.
+    /// Under [`StrictMode::Strict`], `Status::Degraded` steps and static warnings also fail.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.receipt.status != Status::Fail
+            && (self.strict == StrictMode::Standard
+                || (self.receipt.status != Status::Degraded && self.check.summary.warnings == 0))
+    }
+
+    /// Returns `true` when the gate passed under its configured [`StrictMode`].
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.passed()
+    }
 }
 
 /// Runs fast deterministic static D0 checks across `unsloppy-scan` and matching language packs.
@@ -193,13 +224,15 @@ pub(crate) fn run_check_internal(
         select_check_indices(root, opts.scope, &opts.files, opts.hunk_filter, &all_files);
     let selected_indices = selection.indices;
     let changed_hunks = selection.changed_hunks;
-    let selected_files: Vec<ScannedFile> = if selected_indices.len() == all_files.len() {
-        all_files.clone()
+    let selected_files: Cow<'_, [ScannedFile]> = if selected_indices.len() == all_files.len() {
+        Cow::Borrowed(&all_files)
     } else {
-        selected_indices
-            .iter()
-            .map(|&i| all_files[i].clone())
-            .collect()
+        Cow::Owned(
+            selected_indices
+                .iter()
+                .map(|&i| all_files[i].clone())
+                .collect(),
+        )
     };
     let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
 

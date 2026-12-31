@@ -14,7 +14,7 @@ use unsloppy_lang_wire::WirePack;
 use unsloppy_report::organize::FindingFilter;
 use unsloppy_report::render::{render_check_with_options, render_gate_human};
 use unsloppy_report::render_opts::RenderOptions;
-use unsloppy_schema::types::{Phase, Status, StrictMode};
+use unsloppy_schema::types::{Phase, StrictMode};
 
 use crate::args::{CliOutput, Command, TaintPolicy, completion_script, parse_args, usage_spec_kdl};
 use crate::cmd_ai::{
@@ -443,18 +443,13 @@ fn handle_gate(req: GateDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
     let mut opts = GateOptions::default_now(req.phase);
     opts.lang_filter = req.lang;
     opts.skip_steps = req.skip;
-    if !req.only.is_empty() && opts.skip_steps.is_empty() {
-        opts.skip_steps
-            .push(format!("--only:{}", req.only.join(",")));
-    }
     opts.with_steps = req.with;
     opts.fail_fast = req.fail_fast;
     opts.receipt_path = req.receipt;
-    unsloppy_engine::step_exec::set_gate_timeout_override_secs(req.timeout_secs);
-    unsloppy_engine::step_exec::set_gate_only_steps(req.only);
+    opts.strict = req.strict;
+    opts.timeout_secs = req.timeout_secs;
+    opts.only_steps = req.only;
     let outcome = run_gate(req.root, opts, packs);
-    unsloppy_engine::step_exec::set_gate_timeout_override_secs(None);
-    unsloppy_engine::step_exec::set_gate_only_steps(Vec::new());
     match outcome {
         Ok(rep) => {
             if req.output == CliOutput::Json {
@@ -471,10 +466,7 @@ fn handle_gate(req: GateDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
             } else {
                 write_out(&render_gate_human(&rep.steps, &rep.receipt));
             }
-            let failed = rep.receipt.status == Status::Fail
-                || (req.strict == StrictMode::Strict && rep.receipt.status == Status::Degraded)
-                || (req.strict == StrictMode::Strict && rep.check.summary.warnings > 0)
-                || (req.taint == TaintPolicy::Reject && rep.receipt.tainted);
+            let failed = !rep.passed() || (req.taint == TaintPolicy::Reject && rep.receipt.tainted);
             if failed { 2 } else { 0 }
         }
         Err(err) => {

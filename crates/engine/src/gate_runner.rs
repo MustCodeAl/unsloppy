@@ -21,7 +21,9 @@ use crate::runner::{
     CheckOptions, CheckReport, GateOptions, GateReport, load_engine_config, run_check_internal,
     select_packs,
 };
-use crate::step_exec::{repo_has_gha_workflows, run_gha_zizmor_step, should_skip_step};
+use crate::step_exec::{
+    GateScopeGuard, repo_has_gha_workflows, run_gha_zizmor_step, should_skip_step,
+};
 
 fn skipped_check_report() -> CheckReport {
     CheckReport {
@@ -225,9 +227,15 @@ fn run_gate_sequential_tracks(
 /// Returns a clear error message if repository configuration fails or writing the receipt fails.
 pub fn run_gate(
     root: &Path,
-    opts: GateOptions,
+    mut opts: GateOptions,
     packs: &[&dyn LanguagePack],
 ) -> Result<GateReport, String> {
+    if !opts.only_steps.is_empty() && opts.skip_steps.is_empty() {
+        opts.skip_steps
+            .push(format!("--only:{}", opts.only_steps.join(",")));
+    }
+    let _scope_guard =
+        GateScopeGuard::enter(opts.timeout_secs, std::mem::take(&mut opts.only_steps));
     let mut config = load_engine_config(root)?;
     merge_with_steps(&mut config.rust_deep_checks, &opts.with_steps)?;
     let enabled_packs = select_packs(root, &config, opts.lang_filter, packs);
@@ -326,5 +334,6 @@ pub fn run_gate(
         check,
         steps,
         receipt,
+        strict: opts.strict,
     })
 }
