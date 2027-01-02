@@ -132,29 +132,11 @@ impl<'ast> Visit<'ast> for Utf8SliceVisitor<'_> {
     }
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
-        if has_test_attr(&node.attrs) {
-            return;
-        }
-        self.visit_fn_body_with_typed_inputs(
-            node.sig.inputs.iter().filter_map(|arg| match arg {
-                FnArg::Typed(pt) => Some((pt.pat.as_ref(), Some(pt.ty.as_ref()))),
-                FnArg::Receiver(_) => None,
-            }),
-            &node.block,
-        );
+        visit_sig_fn_if_prod(self, &node.attrs, &node.sig, &node.block);
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
-        if has_test_attr(&node.attrs) {
-            return;
-        }
-        self.visit_fn_body_with_typed_inputs(
-            node.sig.inputs.iter().filter_map(|arg| match arg {
-                FnArg::Typed(pt) => Some((pt.pat.as_ref(), Some(pt.ty.as_ref()))),
-                FnArg::Receiver(_) => None,
-            }),
-            &node.block,
-        );
+        visit_sig_fn_if_prod(self, &node.attrs, &node.sig, &node.block);
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
@@ -233,6 +215,24 @@ impl<'ast> Visit<'ast> for Utf8SliceVisitor<'_> {
             self.macro_depth -= 1;
         }
     }
+}
+
+fn visit_sig_fn_if_prod(
+    visitor: &mut Utf8SliceVisitor<'_>,
+    attrs: &[syn::Attribute],
+    sig: &syn::Signature,
+    block: &syn::Block,
+) {
+    if has_test_attr(attrs) {
+        return;
+    }
+    visitor.visit_fn_body_with_typed_inputs(
+        sig.inputs.iter().filter_map(|arg| match arg {
+            FnArg::Typed(pt) => Some((pt.pat.as_ref(), Some(pt.ty.as_ref()))),
+            FnArg::Receiver(_) => None,
+        }),
+        block,
+    );
 }
 
 impl Utf8SliceVisitor<'_> {

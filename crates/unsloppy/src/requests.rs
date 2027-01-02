@@ -18,6 +18,7 @@ pub struct CheckRequest {
     pub(crate) lang: Option<Lang>,
     pub(crate) filter: FindingFilter,
     pub(crate) render: RenderOptions,
+    pub(crate) jobs: Option<usize>,
 }
 
 impl Default for CheckRequest {
@@ -28,6 +29,7 @@ impl Default for CheckRequest {
             lang: None,
             filter: FindingFilter::default(),
             render: RenderOptions::default(),
+            jobs: None,
         }
     }
 }
@@ -79,6 +81,13 @@ impl CheckRequest {
     #[must_use]
     pub fn render_options(mut self, render: RenderOptions) -> Self {
         self.render = render;
+        self
+    }
+
+    /// Sets the maximum parallel worker count (`--jobs`).
+    #[must_use]
+    pub fn jobs(mut self, jobs: usize) -> Self {
+        self.jobs = Some(jobs.max(1));
         self
     }
 }
@@ -191,6 +200,7 @@ pub struct GateRequest {
     pub(crate) with_steps: Vec<String>,
     pub(crate) receipt_path: Option<String>,
     pub(crate) timeout_secs: Option<u64>,
+    pub(crate) jobs: Option<usize>,
 }
 
 impl GateRequest {
@@ -207,6 +217,7 @@ impl GateRequest {
             with_steps: Vec::new(),
             receipt_path: None,
             timeout_secs: None,
+            jobs: None,
         }
     }
 
@@ -293,6 +304,13 @@ impl GateRequest {
     #[must_use]
     pub fn timeout_secs(mut self, secs: u64) -> Self {
         self.timeout_secs = Some(secs);
+        self
+    }
+
+    /// Sets the maximum parallel worker count (`--jobs`).
+    #[must_use]
+    pub fn jobs(mut self, jobs: usize) -> Self {
+        self.jobs = Some(jobs.max(1));
         self
     }
 }

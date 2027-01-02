@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use unsloppy_engine::companion_deslop_please::probe_deslop_please;
-use unsloppy_engine::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel};
-use unsloppy_sys::probe_tool;
+use unsloppy_engine::pack::{
+    DoctorCheck, InitAction, InitExecutable, ProbeLevel, broken_doctor_check,
+};
+use unsloppy_sys::{ToolProbe, probe_tool_status};
 
 /// Probes Node/Bun runtimes and TS static tooling concurrently.
 #[must_use]
@@ -26,8 +28,9 @@ pub fn probe_ts_environment(root: &Path) -> Vec<DoctorCheck> {
             }
         }
     });
-    if crate::tla::repo_has_tla_specs(root) {
-        checks.push(match crate::tla::resolve_tla_binary_in_workspace(root) {
+    let discovered = unsloppy_scan::workspace_roots::WorkspaceRoots::discover_on_disk(root);
+    if crate::tla::repo_has_tla_specs_in_roots(root, &discovered) {
+        checks.push(match crate::tla::resolve_tla_binary_in_roots(root, &discovered) {
             Some((_bin, obs)) => DoctorCheck {
                 name: "tla".to_string(),
                 level: ProbeLevel::Healthy,
@@ -63,14 +66,19 @@ pub fn plan_ts_init(root: &Path) -> Vec<InitAction> {
 }
 
 fn probe_opt(cmd: &str, arg: &str, root: &Path, install: &str) -> DoctorCheck {
-    match probe_tool(cmd, arg, root) {
-        Some(v) => DoctorCheck {
+    match probe_tool_status(cmd, arg, root) {
+        ToolProbe::Available(v) => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Healthy,
             observation: v,
             action: String::new(),
         },
-        None => DoctorCheck {
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check(cmd, &path, exit_code, &reason, install),
+        ToolProbe::Missing => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Degraded,
             observation: "not installed".to_string(),

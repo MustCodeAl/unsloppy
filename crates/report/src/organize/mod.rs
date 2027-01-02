@@ -10,6 +10,7 @@ use classify::{
     extract_directory, extract_workspace,
 };
 pub use priority::finding_priority;
+pub(crate) use priority::{is_debug_log_rule_id, is_structural_architecture_rule};
 use serde_json::{Value, json};
 use unsloppy_schema::types::{Finding, Severity};
 
@@ -169,60 +170,42 @@ impl FindingFilter {
     #[must_use]
     pub fn matches(&self, finding: &Finding) -> bool {
         let facets = classify_finding(finding);
-        let rule_ok = self
-            .rule
-            .as_deref()
-            .is_none_or(|r| finding.rule_id.eq_ignore_ascii_case(r));
         let file_ok = self
             .file
             .as_deref()
             .is_none_or(|p| finding.file.contains(p));
-        let dir_ok = self.directory.as_deref().is_none_or(|d| {
-            let norm = d.trim_end_matches('/');
-            facets.directory == norm || facets.directory.starts_with(&format!("{norm}/"))
-        });
-        let ws_ok = self
-            .workspace
-            .as_deref()
-            .is_none_or(|w| facets.workspace.eq_ignore_ascii_case(w));
         let tool_ok = self.tool.as_deref().is_none_or(|t| {
             facets.tool.eq_ignore_ascii_case(t)
                 || (facets.tool == "unsloppy" && t.eq_ignore_ascii_case("deslop"))
         });
-        let sev_ok = self.severity.is_none_or(|s| finding.severity == s);
-        let type_ok = self
-            .finding_type
-            .as_deref()
-            .is_none_or(|t| facets.finding_type.eq_ignore_ascii_case(t));
-        let comp_ok = self
-            .complexity
-            .as_deref()
-            .is_none_or(|c| facets.complexity.eq_ignore_ascii_case(c));
-        let stage_ok = self
-            .stage
-            .as_deref()
-            .is_none_or(|s| facets.stage.eq_ignore_ascii_case(s));
-        let cert_ok = self
-            .certainty
-            .as_deref()
-            .is_none_or(|c| facets.certainty.eq_ignore_ascii_case(c));
         let fp_ok = match self.false_positives {
             FalsePositiveFilter::Include => true,
             FalsePositiveFilter::Only => facets.possible_false_positive,
             FalsePositiveFilter::Exclude => !facets.possible_false_positive,
         };
-        rule_ok
+        matches_ci(self.rule.as_deref(), &finding.rule_id)
             && file_ok
-            && dir_ok
-            && ws_ok
+            && matches_dir(self.directory.as_deref(), &facets.directory)
+            && matches_ci(self.workspace.as_deref(), &facets.workspace)
             && tool_ok
-            && sev_ok
-            && type_ok
-            && comp_ok
-            && stage_ok
-            && cert_ok
+            && self.severity.is_none_or(|s| finding.severity == s)
+            && matches_ci(self.finding_type.as_deref(), facets.finding_type)
+            && matches_ci(self.complexity.as_deref(), facets.complexity)
+            && matches_ci(self.stage.as_deref(), facets.stage)
+            && matches_ci(self.certainty.as_deref(), facets.certainty)
             && fp_ok
     }
+}
+
+fn matches_ci(filter: Option<&str>, actual: &str) -> bool {
+    filter.is_none_or(|expected| actual.eq_ignore_ascii_case(expected))
+}
+
+fn matches_dir(filter: Option<&str>, actual_dir: &str) -> bool {
+    filter.is_none_or(|d| {
+        let norm = d.trim_end_matches('/');
+        actual_dir == norm || actual_dir.starts_with(&format!("{norm}/"))
+    })
 }
 
 /// Deterministic multi-dimensional metadata derived for a single `Finding`.
@@ -301,57 +284,73 @@ pub fn group_key(f: &Finding, group_by: GroupBy) -> String {
     }
 }
 
-/// Builds a compact JSON summary counting findings across every supported organizational dimension.
-#[must_use]
-pub fn build_facets_summary_json(findings: &[Finding]) -> Value {
-    let mut by_type: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_file: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_directory: BTreeMap<String, usize> = BTreeMap::new();
-    let mut by_workspace: BTreeMap<String, usize> = BTreeMap::new();
-    let mut by_tool: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_severity: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_language: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_complexity: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_stage: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut by_certainty: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut possible_fp = 0usize;
-    let mut likely_real = 0usize;
+#[derive(Default)]
+struct FacetCounters<'a> {
+    by_type: BTreeMap<&'a str, usize>,
+    by_file: BTreeMap<&'a str, usize>,
+    by_directory: BTreeMap<String, usize>,
+    by_workspace: BTreeMap<String, usize>,
+    by_tool: BTreeMap<&'a str, usize>,
+    by_severity: BTreeMap<&'a str, usize>,
+    by_language: BTreeMap<&'a str, usize>,
+    by_complexity: BTreeMap<&'a str, usize>,
+    by_stage: BTreeMap<&'a str, usize>,
+    by_certainty: BTreeMap<&'a str, usize>,
+    possible_fp: usize,
+    likely_real: usize,
+}
 
-    for f in findings {
-        let fac = classify_finding(f);
-        *by_type.entry(fac.finding_type).or_insert(0) += 1;
-        *by_file.entry(f.file.as_str()).or_insert(0) += 1;
-        *by_directory.entry(fac.directory).or_insert(0) += 1;
-        *by_workspace.entry(fac.workspace).or_insert(0) += 1;
-        *by_tool.entry(fac.tool).or_insert(0) += 1;
-        *by_severity.entry(f.severity.as_str()).or_insert(0) += 1;
-        *by_language.entry(f.lang.as_str()).or_insert(0) += 1;
-        *by_complexity.entry(fac.complexity).or_insert(0) += 1;
-        *by_stage.entry(fac.stage).or_insert(0) += 1;
-        *by_certainty.entry(fac.certainty).or_insert(0) += 1;
+impl<'a> FacetCounters<'a> {
+    fn record(&mut self, f: &'a Finding, fac: FindingFacets) {
+        bump_str(&mut self.by_type, fac.finding_type);
+        bump_str(&mut self.by_file, f.file.as_str());
+        *self.by_directory.entry(fac.directory).or_insert(0) += 1;
+        *self.by_workspace.entry(fac.workspace).or_insert(0) += 1;
+        bump_str(&mut self.by_tool, fac.tool);
+        bump_str(&mut self.by_severity, f.severity.as_str());
+        bump_str(&mut self.by_language, f.lang.as_str());
+        bump_str(&mut self.by_complexity, fac.complexity);
+        bump_str(&mut self.by_stage, fac.stage);
+        bump_str(&mut self.by_certainty, fac.certainty);
         if fac.possible_false_positive {
-            possible_fp += 1;
+            self.possible_fp += 1;
         } else {
-            likely_real += 1;
+            self.likely_real += 1;
         }
     }
 
-    json!({
-        "by_type": by_type,
-        "by_file": by_file,
-        "by_directory": by_directory,
-        "by_workspace": by_workspace,
-        "by_tool": by_tool,
-        "by_severity": by_severity,
-        "by_language": by_language,
-        "by_complexity": by_complexity,
-        "by_stage": by_stage,
-        "by_certainty": by_certainty,
-        "false_positives": {
-            "possible_false_positives": possible_fp,
-            "likely_true_positives": likely_real,
-        },
-    })
+    fn into_json(self) -> Value {
+        json!({
+            "by_type": self.by_type,
+            "by_file": self.by_file,
+            "by_directory": self.by_directory,
+            "by_workspace": self.by_workspace,
+            "by_tool": self.by_tool,
+            "by_severity": self.by_severity,
+            "by_language": self.by_language,
+            "by_complexity": self.by_complexity,
+            "by_stage": self.by_stage,
+            "by_certainty": self.by_certainty,
+            "false_positives": {
+                "possible_false_positives": self.possible_fp,
+                "likely_true_positives": self.likely_real,
+            },
+        })
+    }
+}
+
+fn bump_str<'a>(map: &mut BTreeMap<&'a str, usize>, key: &'a str) {
+    *map.entry(key).or_insert(0) += 1;
+}
+
+/// Builds a compact JSON summary counting findings across every supported organizational dimension.
+#[must_use]
+pub fn build_facets_summary_json(findings: &[Finding]) -> Value {
+    let mut counters = FacetCounters::default();
+    for f in findings {
+        counters.record(f, classify_finding(f));
+    }
+    counters.into_json()
 }
 
 struct GroupBucket<'a> {
@@ -365,15 +364,9 @@ struct GroupBucket<'a> {
     items: Vec<(&'a Finding, FindingFacets)>,
 }
 
-/// Organizes findings into urgency-sorted groups along the chosen `GroupBy` dimension as JSON.
-#[must_use]
-pub fn build_organized_json(findings: &[Finding], group_by: GroupBy) -> Value {
-    let mut map: BTreeMap<String, GroupBucket<'_>> = BTreeMap::new();
-    for f in findings {
-        let key = group_key(f, group_by);
-        let fac = classify_finding(f);
-        let (prio, rank, _) = finding_priority(f);
-        let bucket = map.entry(key).or_insert_with(|| GroupBucket {
+impl<'a> GroupBucket<'a> {
+    fn new(prio: &'static str, rank: u8) -> Self {
+        Self {
             highest_priority: prio,
             highest_rank: rank,
             errors: 0,
@@ -382,21 +375,68 @@ pub fn build_organized_json(findings: &[Finding], group_by: GroupBy) -> Value {
             files: BTreeSet::new(),
             rules: BTreeSet::new(),
             items: Vec::new(),
-        });
-        if rank < bucket.highest_rank {
-            bucket.highest_priority = prio;
-            bucket.highest_rank = rank;
+        }
+    }
+
+    fn record(&mut self, f: &'a Finding, fac: FindingFacets, prio: &'static str, rank: u8) {
+        if rank < self.highest_rank {
+            self.highest_priority = prio;
+            self.highest_rank = rank;
         }
         match f.severity {
-            Severity::Error => bucket.errors += 1,
-            Severity::Warning => bucket.warnings += 1,
+            Severity::Error => self.errors += 1,
+            Severity::Warning => self.warnings += 1,
         }
         if fac.possible_false_positive {
-            bucket.possible_false_positives += 1;
+            self.possible_false_positives += 1;
         }
-        bucket.files.insert(f.file.as_str());
-        bucket.rules.insert(f.rule_id.as_str());
-        bucket.items.push((f, fac));
+        self.files.insert(f.file.as_str());
+        self.rules.insert(f.rule_id.as_str());
+        self.items.push((f, fac));
+    }
+
+    fn into_json(self, key: String) -> Value {
+        let item_refs: Vec<Value> = self
+            .items
+            .iter()
+            .map(|(f, fac)| {
+                json!({
+                    "rule_id": f.rule_id,
+                    "file": f.file,
+                    "line": f.line,
+                    "severity": f.severity.as_str(),
+                    "priority": finding_priority(f).0,
+                    "certainty": fac.certainty,
+                    "possible_false_positive": fac.possible_false_positive,
+                })
+            })
+            .collect();
+        json!({
+            "key": key,
+            "count": self.items.len(),
+            "highest_priority": self.highest_priority,
+            "errors": self.errors,
+            "warnings": self.warnings,
+            "possible_false_positives": self.possible_false_positives,
+            "files": self.files.into_iter().collect::<Vec<_>>(),
+            "rules": self.rules.into_iter().collect::<Vec<_>>(),
+            "items": item_refs,
+        })
+    }
+}
+
+/// Organizes findings into urgency-sorted groups along the chosen `GroupBy` dimension as JSON.
+#[must_use]
+pub fn build_organized_json(findings: &[Finding], group_by: GroupBy) -> Value {
+    let mut map: BTreeMap<String, GroupBucket<'_>> = BTreeMap::new();
+    for f in findings {
+        let key = group_key(f, group_by);
+        let fac = classify_finding(f);
+        let (prio, rank, _) = finding_priority(f);
+        let bucket = map
+            .entry(key)
+            .or_insert_with(|| GroupBucket::new(prio, rank));
+        bucket.record(f, fac, prio, rank);
     }
 
     let mut rows: Vec<(String, GroupBucket<'_>)> = map.into_iter().collect();
@@ -408,37 +448,7 @@ pub fn build_organized_json(findings: &[Finding], group_by: GroupBy) -> Value {
             .then_with(|| ka.cmp(kb))
     });
 
-    let groups: Vec<Value> = rows
-        .into_iter()
-        .map(|(key, b)| {
-            let item_refs: Vec<Value> = b
-                .items
-                .iter()
-                .map(|(f, fac)| {
-                    json!({
-                        "rule_id": f.rule_id,
-                        "file": f.file,
-                        "line": f.line,
-                        "severity": f.severity.as_str(),
-                        "priority": finding_priority(f).0,
-                        "certainty": fac.certainty,
-                        "possible_false_positive": fac.possible_false_positive,
-                    })
-                })
-                .collect();
-            json!({
-                "key": key,
-                "count": b.items.len(),
-                "highest_priority": b.highest_priority,
-                "errors": b.errors,
-                "warnings": b.warnings,
-                "possible_false_positives": b.possible_false_positives,
-                "files": b.files.into_iter().collect::<Vec<_>>(),
-                "rules": b.rules.into_iter().collect::<Vec<_>>(),
-                "items": item_refs,
-            })
-        })
-        .collect();
+    let groups: Vec<Value> = rows.into_iter().map(|(key, b)| b.into_json(key)).collect();
 
     json!({
         "group_by": group_by.as_str(),

@@ -5,29 +5,61 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
+use unsloppy_scan::workspace_roots::WorkspaceRoots;
 use unsloppy_schema::config::{env_flag, resolve_state_file};
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
-use unsloppy_sys::{probe_tool, run_command_bounded};
+use unsloppy_sys::probe_tool;
 
-use crate::companion_util::{normalize_path, normalize_rule_id};
+use crate::companion_util::{
+    JsonCompanionSpec, companion_fix, companion_why, extract_items_array, extract_line_number,
+    first_str, normalize_path, normalize_rule_id, parse_json_value, parse_severity,
+    run_json_companion, run_nonzero_command,
+};
 
 const FAST_TOOL_TIMEOUT_MS: u64 = 20_000;
 
 /// Collects findings from installed fast Rust ecosystem companions (`cargo-audit`, `cargo-vet`,
-/// `cargo-hakari`, cached/enabled `cargo-geiger`, and cached/enabled `cargo-anneal`).
+/// `cargo-hakari`, cached/enabled `cargo-geiger`, and cached/enabled `cargo-anneal`) across root
+/// and nested Cargo roots.
 #[must_use]
 pub(crate) fn collect_rust_ecosystem_findings(root: &Path) -> Vec<Finding> {
-    if !root.join("Cargo.toml").is_file() {
+    let discovered = WorkspaceRoots::discover_on_disk(root);
+    let mut targets = discovered.rust_roots().to_vec();
+    if targets.is_empty() && root.join("Cargo.toml").is_file() {
+        targets.push(String::new());
+    }
+    if targets.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    out.extend(collect_cargo_audit_findings(root));
-    out.extend(collect_cargo_outdated_findings(root));
-    out.extend(collect_cargo_vet_findings(root));
-    out.extend(collect_cargo_hakari_findings(root));
-    out.extend(collect_cargo_geiger_findings(root));
-    out.extend(collect_cargo_anneal_findings(root));
+    for sub in targets {
+        let target_root = if sub.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(&sub)
+        };
+        let mut batch = Vec::new();
+        batch.extend(collect_cargo_audit_findings(&target_root));
+        batch.extend(collect_cargo_outdated_findings(&target_root));
+        batch.extend(collect_cargo_vet_findings(&target_root));
+        batch.extend(collect_cargo_hakari_findings(&target_root));
+        batch.extend(collect_cargo_geiger_findings(&target_root));
+        batch.extend(collect_cargo_anneal_findings(&target_root));
+        if !sub.is_empty() {
+            prefix_nested_rust_eco_paths(&sub, &mut batch);
+        }
+        out.extend(batch);
+    }
     out
+}
+
+fn prefix_nested_rust_eco_paths(sub: &str, findings: &mut [Finding]) {
+    let prefix = format!("{sub}/");
+    for f in findings {
+        if f.file != "." && !f.file.starts_with(&prefix) {
+            f.file = format!("{prefix}{}", f.file);
+        }
+    }
 }
 
 fn collect_cargo_outdated_findings(root: &Path) -> Vec<Finding> {
@@ -42,24 +74,26 @@ fn collect_cargo_outdated_findings(root: &Path) -> Vec<Finding> {
     if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-outdated", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
-        "cargo",
-        &[
-            "outdated",
-            "--workspace",
-            "--root-deps-only",
-            "--format",
-            "json",
-        ],
+    let Some(stdout) = run_json_companion(
         root,
-        FAST_TOOL_TIMEOUT_MS,
+        &JsonCompanionSpec {
+            probe_program: "cargo-outdated",
+            help_args: &["outdated", "--help"],
+            json_flag: "--format",
+            run_program: "cargo",
+            run_args: &[
+                "outdated",
+                "--workspace",
+                "--root-deps-only",
+                "--format",
+                "json",
+            ],
+            timeout_ms: FAST_TOOL_TIMEOUT_MS,
+        },
     ) else {
         return Vec::new();
     };
-    if out.timed_out || out.stdout.trim().is_empty() {
-        return Vec::new();
-    }
-    parse_cargo_outdated_json(&out.stdout)
+    parse_cargo_outdated_json(&stdout)
 }
 
 /// Parses `cargo outdated --format json` output (single or multi-JSON-document workspace output)
@@ -137,20 +171,26 @@ fn collect_cargo_audit_findings(root: &Path) -> Vec<Finding> {
     if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-audit", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded("cargo", &["audit", "--json"], root, FAST_TOOL_TIMEOUT_MS)
-    else {
+    let Some(stdout) = run_json_companion(
+        root,
+        &JsonCompanionSpec {
+            probe_program: "cargo-audit",
+            help_args: &["audit", "--help"],
+            json_flag: "--json",
+            run_program: "cargo",
+            run_args: &["audit", "--json"],
+            timeout_ms: FAST_TOOL_TIMEOUT_MS,
+        },
+    ) else {
         return Vec::new();
     };
-    if out.timed_out || out.stdout.trim().is_empty() {
-        return Vec::new();
-    }
-    parse_cargo_audit_json(&out.stdout)
+    parse_cargo_audit_json(&stdout)
 }
 
 /// Parses `cargo audit --json` output into `CARGO_AUDIT_*` findings.
 #[must_use]
 pub(crate) fn parse_cargo_audit_json(stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -160,55 +200,7 @@ pub(crate) fn parse_cargo_audit_json(stdout: &str) -> Vec<Finding> {
         .and_then(|v| v.get("list"))
         .and_then(Value::as_array)
     {
-        for item in list {
-            let advisory = item.get("advisory").unwrap_or(item);
-            let adv_id = advisory
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or("VULNERABILITY");
-            let title = advisory
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("RustSec vulnerability advisory detected");
-            let pkg = item
-                .get("package")
-                .and_then(|p| p.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            let ver = item
-                .get("package")
-                .and_then(|p| p.get("version"))
-                .and_then(Value::as_str)
-                .unwrap_or("?");
-            let patched = item
-                .get("versions")
-                .and_then(|v| v.get("patched"))
-                .and_then(Value::as_array)
-                .map_or_default(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                });
-            let fix = if patched.is_empty() {
-                format!("Upgrade or replace `{pkg}` ({ver}) and re-run `cargo audit`.")
-            } else {
-                format!("Upgrade `{pkg}` from {ver} to patched version ({patched}).")
-            };
-            out.push(Finding {
-                rule_id: normalize_rule_id("CARGO_AUDIT_", adv_id),
-                lang: Lang::Rust,
-                layer: Layer::BuildD1,
-                severity: Severity::Error,
-                file: "Cargo.lock".to_string(),
-                line: 1,
-                what: format!("{adv_id} in `{pkg} {ver}`: {title}"),
-                why: "Known RustSec security vulnerability in resolved Cargo.lock dependency."
-                    .to_string(),
-                fix,
-                snippet: format!("{pkg} = \"{ver}\""),
-            });
-        }
+        out.extend(list.iter().map(parse_cargo_audit_vulnerability));
     }
 
     if let Some(warnings) = val.get("warnings").and_then(Value::as_object) {
@@ -217,16 +209,7 @@ pub(crate) fn parse_cargo_audit_json(stdout: &str) -> Vec<Finding> {
                 continue;
             };
             for item in arr {
-                let pkg = item
-                    .get("package")
-                    .and_then(|p| p.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown");
-                let ver = item
-                    .get("package")
-                    .and_then(|p| p.get("version"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("?");
+                let (pkg, ver) = extract_audit_package(item);
                 let adv_title = item
                     .get("advisory")
                     .and_then(|a| a.get("title"))
@@ -252,6 +235,67 @@ pub(crate) fn parse_cargo_audit_json(stdout: &str) -> Vec<Finding> {
     out
 }
 
+fn extract_audit_package(item: &Value) -> (&str, &str) {
+    let pkg = item
+        .get("package")
+        .and_then(|p| p.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let ver = item
+        .get("package")
+        .and_then(|p| p.get("version"))
+        .and_then(Value::as_str)
+        .unwrap_or("?");
+    (pkg, ver)
+}
+
+fn parse_cargo_audit_vulnerability(item: &Value) -> Finding {
+    let advisory = item.get("advisory").unwrap_or(item);
+    let adv_obj = advisory.as_object();
+    let adv_id = adv_obj
+        .and_then(|o| first_str(o, &["id"]))
+        .unwrap_or("VULNERABILITY");
+    let title = adv_obj
+        .and_then(|o| first_str(o, &["title"]))
+        .unwrap_or("RustSec vulnerability advisory detected");
+    let adv_url = adv_obj.and_then(|o| first_str(o, &["url"]));
+    let (pkg, ver) = extract_audit_package(item);
+    let patched = item
+        .get("versions")
+        .and_then(|v| v.get("patched"))
+        .and_then(Value::as_array)
+        .map_or_default(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+    let base_fix = if patched.is_empty() {
+        format!("Upgrade or replace `{pkg}` ({ver}) and re-run `cargo audit`.")
+    } else {
+        format!("Upgrade `{pkg}` from {ver} to patched version ({patched}).")
+    };
+    let fix = match adv_url {
+        Some(url) => format!("{base_fix} (see {url})"),
+        None => base_fix,
+    };
+    let why = adv_obj.and_then(companion_why).unwrap_or_else(|| {
+        "Known RustSec security vulnerability in resolved Cargo.lock dependency.".to_string()
+    });
+    Finding {
+        rule_id: normalize_rule_id("CARGO_AUDIT_", adv_id),
+        lang: Lang::Rust,
+        layer: Layer::BuildD1,
+        severity: Severity::Error,
+        file: "Cargo.lock".to_string(),
+        line: 1,
+        what: format!("{adv_id} in `{pkg} {ver}`: {title}"),
+        why,
+        fix,
+        snippet: format!("{pkg} = \"{ver}\""),
+    }
+}
+
 fn collect_cargo_vet_findings(root: &Path) -> Vec<Finding> {
     if !root.join("supply-chain/config.toml").is_file() {
         return Vec::new();
@@ -264,24 +308,26 @@ fn collect_cargo_vet_findings(root: &Path) -> Vec<Finding> {
     if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-vet", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
-        "cargo",
-        &["vet", "--locked", "--output-format", "json"],
+    let Some(stdout) = run_json_companion(
         root,
-        FAST_TOOL_TIMEOUT_MS,
+        &JsonCompanionSpec {
+            probe_program: "cargo-vet",
+            help_args: &["vet", "--help"],
+            json_flag: "--output-format",
+            run_program: "cargo",
+            run_args: &["vet", "--locked", "--output-format", "json"],
+            timeout_ms: FAST_TOOL_TIMEOUT_MS,
+        },
     ) else {
         return Vec::new();
     };
-    if out.timed_out || out.stdout.trim().is_empty() {
-        return Vec::new();
-    }
-    parse_cargo_vet_json(&out.stdout)
+    parse_cargo_vet_json(&stdout)
 }
 
 /// Parses `cargo vet --output-format json` into `CARGO_VET_UNAUDITED_CRATE` findings.
 #[must_use]
 pub(crate) fn parse_cargo_vet_json(stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let Some(failures) = val.get("failures").and_then(Value::as_array) else {
@@ -334,13 +380,10 @@ fn collect_cargo_hakari_findings(root: &Path) -> Vec<Finding> {
     if !env_flag("DEEP_FINDINGS") || probe_tool("cargo-hakari", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded("cargo", &["hakari", "verify"], root, FAST_TOOL_TIMEOUT_MS)
+    let Some(out) = run_nonzero_command("cargo", &["hakari", "verify"], root, FAST_TOOL_TIMEOUT_MS)
     else {
         return Vec::new();
     };
-    if out.timed_out || out.exit_code == Some(0) {
-        return Vec::new();
-    }
     let detail = out
         .stderr
         .lines()
@@ -374,24 +417,26 @@ fn collect_cargo_geiger_findings(root: &Path) -> Vec<Finding> {
     if probe_tool("cargo-geiger", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
-        "cargo",
-        &["geiger", "--output-format", "Json"],
+    let Some(stdout) = run_json_companion(
         root,
-        FAST_TOOL_TIMEOUT_MS,
+        &JsonCompanionSpec {
+            probe_program: "cargo-geiger",
+            help_args: &["geiger", "--help"],
+            json_flag: "--output-format",
+            run_program: "cargo",
+            run_args: &["geiger", "--output-format", "Json"],
+            timeout_ms: FAST_TOOL_TIMEOUT_MS,
+        },
     ) else {
         return Vec::new();
     };
-    if out.timed_out || out.stdout.trim().is_empty() {
-        return Vec::new();
-    }
-    parse_cargo_geiger_json(&out.stdout)
+    parse_cargo_geiger_json(&stdout)
 }
 
 /// Parses `cargo geiger --output-format Json` into `CARGO_GEIGER_UNSAFE_USED` findings.
 #[must_use]
 pub(crate) fn parse_cargo_geiger_json(stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let Some(packages) = val.get("packages").and_then(Value::as_array) else {
@@ -449,13 +494,10 @@ fn collect_cargo_anneal_findings(root: &Path) -> Vec<Finding> {
     if probe_tool("cargo-anneal", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded("cargo", &["anneal", "verify"], root, FAST_TOOL_TIMEOUT_MS)
+    let Some(out) = run_nonzero_command("cargo", &["anneal", "verify"], root, FAST_TOOL_TIMEOUT_MS)
     else {
         return Vec::new();
     };
-    if out.timed_out || out.exit_code == Some(0) {
-        return Vec::new();
-    }
     let combined = format!("{}\n{}", out.stdout, out.stderr);
     parse_cargo_anneal_output(root, &combined)
 }
@@ -464,56 +506,64 @@ fn collect_cargo_anneal_findings(root: &Path) -> Vec<Finding> {
 #[must_use]
 pub(crate) fn parse_cargo_anneal_output(root: &Path, raw: &str) -> Vec<Finding> {
     let mut out = Vec::new();
-    if let Ok(val) = serde_json::from_str::<Value>(raw)
-        && let Some(items) = val
-            .get("obligations")
-            .or_else(|| val.get("failures"))
-            .and_then(Value::as_array)
+    if let Some(val) = parse_json_value(raw)
+        && let Some(items) = extract_items_array(
+            &val,
+            &["obligations", "failures", "findings", "diagnostics"],
+        )
     {
         for item in items {
-            let status = item
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("failed");
+            let Some(obj) = item.as_object() else {
+                continue;
+            };
+            let status = first_str(obj, &["status"]).unwrap_or("failed");
             if status.eq_ignore_ascii_case("proven") || status.eq_ignore_ascii_case("passed") {
                 continue;
             }
             let is_assumed = status.eq_ignore_ascii_case("assumed");
-            let file = item
-                .get("file")
-                .and_then(Value::as_str)
-                .map_or_else(|| "anneal.toml".to_string(), |p| normalize_path(root, p));
-            let line = item
-                .get("line")
-                .and_then(Value::as_u64)
-                .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or(1)
-                .max(1);
-            let msg = item
-                .get("message")
-                .or_else(|| item.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("Anneal formal verification obligation failed");
-            out.push(Finding {
-                    rule_id: if is_assumed {
+            let rule_id = first_str(obj, &["rule_id", "rule", "code", "kind"]).map_or_else(
+                || {
+                    if is_assumed {
                         "CARGO_ANNEAL_ASSUMED_OBLIGATION".to_string()
                     } else {
                         "CARGO_ANNEAL_PROOF_FAILED".to_string()
-                    },
-                    lang: Lang::Rust,
-                    layer: Layer::RuntimeD2,
-                    severity: if is_assumed {
-                        Severity::Warning
-                    } else {
-                        Severity::Error
-                    },
-                    file,
-                    line,
-                    what: format!("cargo-anneal ({status}): {msg}"),
-                    why: "Unproven or failing Lean 4 proof obligation leaves unsafe/contract guarantees unverified.".to_string(),
-                    fix: "Complete or repair the Anneal specification/proof and re-run `cargo anneal verify`.".to_string(),
-                    snippet: msg.to_string(),
-                });
+                    }
+                },
+                |raw_code| normalize_rule_id("CARGO_ANNEAL_", raw_code),
+            );
+            let severity = first_str(obj, &["severity", "level"]).map_or(
+                if is_assumed {
+                    Severity::Warning
+                } else {
+                    Severity::Error
+                },
+                parse_severity,
+            );
+            let file = first_str(obj, &["file", "path"])
+                .map_or_else(|| "anneal.toml".to_string(), |p| normalize_path(root, p));
+            let line = extract_line_number(obj);
+            let msg = first_str(obj, &["message", "name", "what"])
+                .unwrap_or("Anneal formal verification obligation failed");
+            let why = companion_why(obj).unwrap_or_else(|| {
+                "Unproven or failing Lean 4 proof obligation leaves unsafe/contract guarantees unverified."
+                    .to_string()
+            });
+            let fix = companion_fix(obj).unwrap_or_else(|| {
+                "Complete or repair the Anneal specification/proof and re-run `cargo anneal verify`."
+                    .to_string()
+            });
+            out.push(Finding {
+                rule_id,
+                lang: Lang::Rust,
+                layer: Layer::RuntimeD2,
+                severity,
+                file,
+                line,
+                what: format!("cargo-anneal ({status}): {msg}"),
+                why,
+                fix,
+                snippet: msg.to_string(),
+            });
         }
         return out;
     }
@@ -576,5 +626,78 @@ mod tests {
         assert_eq!(of.len(), 2);
         assert_eq!(of[0].rule_id, "CARGO_OUTDATED_COMPAT");
         assert_eq!(of[1].rule_id, "CARGO_OUTDATED_LATEST");
+    }
+
+    #[test]
+    fn preserves_future_fields_and_companion_guidance_across_rust_ecosystem_parsers() {
+        let audit = r#"warning: offline db
+        {
+            "schema_version": 9,
+            "vulnerabilities": {
+                "list": [{
+                    "advisory": {
+                        "id": "RUSTSEC-2029-0042",
+                        "title": "Future advisory",
+                        "explanation": "Companion advisory rationale.",
+                        "url": "https://rustsec.org/advisories/RUSTSEC-2029-0042"
+                    },
+                    "package": {"name": "demo", "version": "1.0.0"},
+                    "versions": {"patched": [">=1.0.1"]},
+                    "extra_meta": true
+                }]
+            }
+        }"#;
+        let af = parse_cargo_audit_json(audit);
+        assert_eq!(af.len(), 1);
+        assert_eq!(af[0].rule_id, "CARGO_AUDIT_RUSTSEC_2029_0042");
+        assert_eq!(af[0].why, "Companion advisory rationale.");
+        assert!(
+            af[0]
+                .fix
+                .contains("https://rustsec.org/advisories/RUSTSEC-2029-0042")
+        );
+
+        let anneal = r#"{
+            "schema_version": 2,
+            "obligations": [{
+                "rule": "future_contract_gap",
+                "status": "failed",
+                "severity": "warning",
+                "file": "src/ring.rs",
+                "line": 12,
+                "message": "Loop invariant missing",
+                "why": "Unchecked wraparound on index.",
+                "fix": "Add invariant `i < buf.len()`."
+            }]
+        }"#;
+        let anf = parse_cargo_anneal_output(Path::new("/repo"), anneal);
+        assert_eq!(anf.len(), 1);
+        assert_eq!(anf[0].rule_id, "CARGO_ANNEAL_FUTURE_CONTRACT_GAP");
+        assert_eq!(anf[0].severity, Severity::Warning);
+        assert_eq!(anf[0].why, "Unchecked wraparound on index.");
+        assert_eq!(anf[0].fix, "Add invariant `i < buf.len()`.");
+    }
+
+    #[test]
+    fn discovers_nested_cargo_root_and_prefixes_finding_paths() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let e2e = tmp.path().join("e2e");
+        std::fs::create_dir_all(e2e.join(".unsloppy")).expect("mkdir .unsloppy");
+        std::fs::write(
+            e2e.join("Cargo.toml"),
+            "[package]\nname = \"e2e\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("write e2e Cargo.toml");
+        std::fs::write(e2e.join("Cargo.lock"), "version = 3\n").expect("write e2e Cargo.lock");
+        std::fs::write(
+            e2e.join(".unsloppy/cargo-audit.json"),
+            r#"{"vulnerabilities":{"list":[{"advisory":{"id":"RUSTSEC-2026-9999","title":"Nested advisory"},"package":{"name":"vuln","version":"0.1.0"},"versions":{"patched":[">=0.1.1"]}}]}}"#,
+        )
+        .expect("write cached cargo-audit.json");
+
+        let findings = collect_rust_ecosystem_findings(tmp.path());
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "CARGO_AUDIT_RUSTSEC_2026_9999");
+        assert_eq!(findings[0].file, "e2e/Cargo.lock");
     }
 }

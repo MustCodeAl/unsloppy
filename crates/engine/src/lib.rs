@@ -9,11 +9,14 @@ mod doctor_companions;
 pub mod native_cache;
 pub mod pack;
 pub mod runner;
+pub(crate) mod scheduler;
 pub mod selftest;
 mod selftest_fixtures;
 pub mod step_exec;
 
 pub(crate) use companions::{
-    deep_tools as companion_deep_tools, rust_ecosystem as companion_rust_ecosystem,
-    select as companion_select, tokensave as companion_tokensave, util as companion_util,
+    auditmysite as companion_auditmysite, deep_tools as companion_deep_tools,
+    filters as companion_filters, gate_steps as companion_gate_steps,
+    rust_ecosystem as companion_rust_ecosystem, select as companion_select,
+    tokensave as companion_tokensave, ts_zizmor as companion_ts_zizmor, util as companion_util,
 };

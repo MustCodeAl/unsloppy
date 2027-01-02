@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use unsloppy_engine::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
+use unsloppy_engine::pack::{LanguagePack, doctor_checks_to_json, render_doctor_human};
 use unsloppy_engine::runner::{
     CheckOptions, CompanionMode, GateOptions, HunkFilter, ScanScope, run_check, run_doctor,
     run_gate,
@@ -146,7 +146,7 @@ fn param_err_result(err: &serde_json::Error) -> ToolCallResult {
 
 pub(crate) fn run_doctor_tool(root: &Path, packs: &[&dyn LanguagePack]) -> ToolCallResult {
     let checks = run_doctor(root, packs);
-    let blocking = checks.iter().any(|c| c.level == ProbeLevel::Blocking);
+    let blocking = unsloppy_engine::pack::checks_have_blocker(&checks);
     ToolCallResult {
         text: render_doctor_human(&checks),
         is_error: blocking,
@@ -193,12 +193,7 @@ pub(crate) fn run_check_tool(
         Ok(mut rep) => {
             if !filter.is_empty() {
                 rep.findings.retain(|f| filter.matches(f));
-                rep.summary.errors = rep
-                    .findings
-                    .iter()
-                    .filter(|f| f.severity == Severity::Error)
-                    .count();
-                rep.summary.warnings = rep.findings.len().saturating_sub(rep.summary.errors);
+                unsloppy_engine::runner::recompute_summary_counts(&mut rep);
             }
             let failed = rep.summary.errors > 0 || (params.strict && rep.summary.warnings > 0);
             let total_findings = rep.findings.len();

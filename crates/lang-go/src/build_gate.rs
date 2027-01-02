@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use unsloppy_engine::companion_deslop_please::run_deslop_please_gate_step;
 use unsloppy_engine::pack::{FailFastMode, GateContext, missing_tool_step};
 use unsloppy_engine::step_exec::{
-    GATE_STEP_TIMEOUT_MS, qualify_step_name, run_bounded_step, should_skip_step,
+    GATE_STEP_TIMEOUT_MS, join_optional_step_handle, join_step_handles, push_step_checking_failure,
+    qualify_step_name, resolve_sub_targets, run_bounded_step, should_skip_step,
 };
 use unsloppy_scan::workspace_roots::WorkspaceRoots;
 use unsloppy_schema::types::{Layer, Phase, Status, StepResult};
@@ -33,22 +34,7 @@ pub fn discover_go_module_roots(root: &Path) -> Vec<PathBuf> {
 pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
     type GoStepFn = fn(&Path) -> StepResult;
     let discovered = WorkspaceRoots::discover_on_disk(ctx.root);
-    let go_roots = discovered.go_roots();
-    let targets: Vec<(String, PathBuf)> = if go_roots.is_empty() {
-        vec![(String::new(), ctx.root.to_path_buf())]
-    } else {
-        go_roots
-            .iter()
-            .map(|sub| {
-                let path = if sub.is_empty() {
-                    ctx.root.to_path_buf()
-                } else {
-                    ctx.root.join(sub)
-                };
-                (sub.clone(), path)
-            })
-            .collect()
-    };
+    let targets = resolve_sub_targets(ctx.root, discovered.go_roots());
 
     let planned: &[(&str, GoStepFn)] = &[
         ("go_fmt", run_gofmt_step),
@@ -129,21 +115,9 @@ pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
                         })
                     })
                     .collect();
-                for h in main_handles {
-                    if let Ok(res) = h.join() {
-                        steps.push(res);
-                    }
-                }
-                if let Some(h) = dp_handle
-                    && let Ok(res) = h.join()
-                {
-                    steps.push(res);
-                }
-                for h in pre_pr_handles {
-                    if let Ok(res) = h.join() {
-                        steps.push(res);
-                    }
-                }
+                join_step_handles(main_handles, &mut steps);
+                join_optional_step_handle(dp_handle, &mut steps);
+                join_step_handles(pre_pr_handles, &mut steps);
             });
             continue;
         }
@@ -151,9 +125,7 @@ pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
         for (_, qualified, func) in active_fns {
             let mut res = func(mod_root);
             res.name = qualified;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed {
+            if push_step_checking_failure(&mut steps, res) {
                 return steps;
             }
         }
@@ -161,18 +133,14 @@ pub fn run_go_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
             let mut res =
                 run_deslop_please_gate_step("go_deslop_please", "go", mod_root, ctx.config);
             res.name = dp_name;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed {
+            if push_step_checking_failure(&mut steps, res) {
                 return steps;
             }
         }
         for (qualified, func) in pre_pr_fns {
             let mut res = func(mod_root);
             res.name = qualified;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed {
+            if push_step_checking_failure(&mut steps, res) {
                 return steps;
             }
         }
@@ -248,8 +216,25 @@ fn run_mygovet_step(root: &Path) -> StepResult {
     )
 }
 
+pub(crate) fn probe_go_flag_tool(program: &str, arg: &str, root: &Path) -> Option<String> {
+    if let Some(ver) = probe_tool(program, arg, root) {
+        return Some(ver);
+    }
+    let out = run_command_bounded(program, &[arg], root, 3_000).ok()?;
+    if out.timed_out || !matches!(out.exit_code, Some(0 | 2)) {
+        return None;
+    }
+    let line = out.trimmed_output_lines().find(|l| !l.is_empty())?;
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("usage") || lower.contains(program) || line.starts_with('-') {
+        Some(line.to_string())
+    } else {
+        None
+    }
+}
+
 fn run_deadcode_step(root: &Path) -> StepResult {
-    if probe_tool("deadcode", "-h", root).is_none() {
+    if probe_go_flag_tool("deadcode", "-h", root).is_none() {
         return missing_tool_step(
             "go_deadcode",
             "go install golang.org/x/tools/cmd/deadcode@latest",
@@ -409,7 +394,7 @@ fn run_govulncheck_step(root: &Path) -> StepResult {
 }
 
 fn run_nilaway_step(root: &Path) -> StepResult {
-    if probe_tool("nilaway", "-help", root).is_none() {
+    if probe_go_flag_tool("nilaway", "-help", root).is_none() {
         return missing_tool_step(
             "go_nilaway",
             "go install go.uber.org/nilaway/cmd/nilaway@latest",
@@ -428,7 +413,7 @@ fn run_nilaway_step(root: &Path) -> StepResult {
 }
 
 fn run_capslock_step(root: &Path) -> StepResult {
-    if probe_tool("capslock", "-h", root).is_none() {
+    if probe_go_flag_tool("capslock", "-h", root).is_none() {
         return missing_tool_step(
             "go_capslock",
             "go install github.com/google/capslock/cmd/capslock@latest",
@@ -442,4 +427,29 @@ fn run_capslock_step(root: &Path) -> StepResult {
         "`capslock -packages=./...` capability audit completed",
         "`capslock` capability analysis failed.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_go_flag_tool_accepts_exit_code_2_usage() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bin = tmp.path().join("fake-go-tool");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\necho 'Usage of fake-go-tool: [flags] ./...' >&2\nexit 2\n",
+        )
+        .expect("write fake script");
+        let mut perms = std::fs::metadata(&bin).expect("metadata").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).expect("chmod");
+
+        let obs = probe_go_flag_tool(&bin.to_string_lossy(), "-h", tmp.path());
+        assert!(obs.is_some_and(|s| s.contains("Usage of fake-go-tool")));
+    }
 }

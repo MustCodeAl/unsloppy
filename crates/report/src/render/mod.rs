@@ -10,7 +10,8 @@ mod verbose;
 
 use serde_json::{Value, json};
 use unsloppy_schema::types::{
-    AuditSummary, Finding, OutputFormat, Severity, Status, StepResult, VerificationReceipt,
+    AuditSummary, CompanionState, CompanionStatus, Finding, OutputFormat, Severity, Status,
+    StepResult, VerificationReceipt,
 };
 use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
 
@@ -23,6 +24,63 @@ use crate::organize::{build_facets_summary_json, build_organized_json};
 use crate::render_opts::{
     RenderOptions, finding_to_json, score_colored, score_meter_bar, shape_top_level_json,
 };
+
+pub(crate) fn group_findings_by_rule_and_fix<'a>(findings: &'a [Finding]) -> Vec<Vec<&'a Finding>> {
+    let mut by_rule: std::collections::BTreeMap<(&str, &str), Vec<&'a Finding>> =
+        std::collections::BTreeMap::new();
+    for f in findings {
+        by_rule
+            .entry((f.rule_id.as_str(), f.fix.trim()))
+            .or_default()
+            .push(f);
+    }
+    by_rule.into_values().collect()
+}
+
+pub(crate) fn group_lines_by_file<'a>(
+    group: &[&'a Finding],
+) -> std::collections::BTreeMap<&'a str, Vec<usize>> {
+    let mut by_file: std::collections::BTreeMap<&'a str, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for f in group {
+        by_file.entry(f.file.as_str()).or_default().push(f.line);
+    }
+    by_file
+}
+
+pub(crate) fn pluralize_word(
+    count: usize,
+    singular: &'static str,
+    plural: &'static str,
+) -> &'static str {
+    if count == 1 { singular } else { plural }
+}
+
+pub(crate) fn error_warning_labels(errs: usize, warns: usize) -> (&'static str, &'static str) {
+    (
+        pluralize_word(errs, "error", "errors"),
+        pluralize_word(warns, "warning", "warnings"),
+    )
+}
+
+pub(crate) fn unique_file_count_and_label(items: &[&Finding]) -> (usize, &'static str) {
+    let unique: std::collections::BTreeSet<&str> = items.iter().map(|f| f.file.as_str()).collect();
+    let count = unique.len();
+    (count, pluralize_word(count, "file", "files"))
+}
+
+/// Counts `(errors, warnings)` across a sequence of findings in one pass.
+#[must_use]
+pub fn count_finding_severities<'a>(
+    findings: impl IntoIterator<Item = &'a Finding>,
+) -> (usize, usize) {
+    findings
+        .into_iter()
+        .fold((0usize, 0usize), |(errs, warns), f| match f.severity {
+            Severity::Error => (errs + 1, warns),
+            Severity::Warning => (errs, warns + 1),
+        })
+}
 
 /// Formats `unsloppy check` findings and summary into Human, JSON, SARIF 2.1.0, or GitHub Annotations.
 #[must_use]
@@ -140,6 +198,69 @@ pub fn render_gate_human(steps: &[StepResult], receipt: &VerificationReceipt) ->
     ));
     out.push_str(&render_receipt_human(receipt));
     out
+}
+
+/// Formats a compact single-line breakdown of companion tool executions (`Ran`, `Cached`, `Skipped`)
+/// and optional parallel scheduler speedup for `check --verbose` and `gate`.
+#[must_use]
+pub fn format_companion_summary_line(
+    statuses: &[CompanionStatus],
+    parallel_speedup: Option<f64>,
+) -> String {
+    if statuses.is_empty() && parallel_speedup.is_none() {
+        return String::new();
+    }
+    let style = Style::stdout();
+    let mut ran = Vec::new();
+    let mut cached = Vec::new();
+    let mut skipped = Vec::new();
+    for item in statuses {
+        match &item.state {
+            CompanionState::Ran => ran.push(item.name.as_str()),
+            CompanionState::Cached => cached.push(item.name.as_str()),
+            CompanionState::Skipped { reason } => skipped.push(format!("{} ({reason})", item.name)),
+        }
+    }
+    let mut segments = Vec::new();
+    if !ran.is_empty() {
+        segments.push(format!(
+            "{} [{}]",
+            style.paint(Tone::Green, "Ran"),
+            ran.join(", ")
+        ));
+    }
+    if !cached.is_empty() {
+        segments.push(format!(
+            "{} [{}]",
+            style.paint(Tone::Cyan, "Cached"),
+            cached.join(", ")
+        ));
+    }
+    if !skipped.is_empty() {
+        segments.push(format!(
+            "{} [{}]",
+            style.paint(Tone::Dim, "Skipped"),
+            skipped.join(", ")
+        ));
+    }
+    if let Some(speedup) = parallel_speedup
+        && speedup.is_finite()
+        && speedup > 1.0
+    {
+        segments.push(format!(
+            "{} {:.2}x",
+            style.paint(Tone::BrightCyan, "Speedup"),
+            speedup
+        ));
+    }
+    if segments.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{} {}\n",
+        style.paint(Tone::Dim, "Companions:"),
+        segments.join(&style.paint(Tone::Dim, " · "))
+    )
 }
 
 /// Renders a human-readable receipt trust verdict explaining whether every step ran honestly on clean committed code.

@@ -213,6 +213,11 @@ fn contains_broad_allow_group(stripped_span: &str) -> bool {
         .any(|tok| BROAD_ALLOW_GROUPS.contains(&tok.as_str()))
 }
 
+pub(crate) fn push_trimmed_segment(buf: &mut String, code: &str) {
+    buf.push(' ');
+    buf.push_str(code.trim());
+}
+
 pub(crate) fn collect_fn_signature(lines: &[StrippedLine], start: usize) -> Option<String> {
     let first = lines[start].code.trim();
     if !has_word(first, "fn") {
@@ -220,8 +225,7 @@ pub(crate) fn collect_fn_signature(lines: &[StrippedLine], start: usize) -> Opti
     }
     let mut joined = String::new();
     for l in lines.iter().skip(start).take(10) {
-        joined.push(' ');
-        joined.push_str(l.code.trim());
+        push_trimmed_segment(&mut joined, &l.code);
         if l.code.contains('{') || l.code.contains(';') {
             break;
         }
@@ -307,8 +311,7 @@ pub(crate) fn is_silent_error_drop(lines: &[StrippedLine], start: usize) -> bool
     let mut stmt = String::from(&line_code[pos..]);
     if !stmt.contains(';') {
         for l in lines.iter().skip(start + 1).take(4) {
-            stmt.push(' ');
-            stmt.push_str(l.code.trim());
+            push_trimmed_segment(&mut stmt, &l.code);
             if l.code.contains(';') {
                 break;
             }

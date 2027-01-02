@@ -142,9 +142,8 @@ fn parse_porcelain_z_handles_renames_copies_short_tokens_and_unicode() {
 
 #[test]
 fn read_file_text_rejects_oversized_agnostic_files_and_accepts_rust() {
-    let dir = std::env::temp_dir().join(format!("unsloppy-walker-cap-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create test directory");
+    let temp = tempfile::tempdir().expect("create temporary test directory");
+    let dir = temp.path();
 
     let exact_ag_path = dir.join("exact.txt");
     fs::write(&exact_ag_path, vec![b'a'; 2 * 1024 * 1024]).expect("write test fixture file");
@@ -175,14 +174,12 @@ fn read_file_text_rejects_oversized_agnostic_files_and_accepts_rust() {
         FileScope::Production,
     );
     assert!(read_file_text(&two_mb_rust).is_some());
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
-    let dir = std::env::temp_dir().join(format!("unsloppy-walker-ignore-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let temp = tempfile::tempdir().expect("create temporary test directory");
+    let dir = temp.path();
     fs::create_dir_all(dir.join("src")).expect("create test directory");
     fs::create_dir_all(dir.join("target")).expect("create test directory");
     fs::create_dir_all(dir.join("custom_skip")).expect("create test directory");
@@ -195,14 +192,14 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
     #[cfg(unix)]
     let _ = std::os::unix::fs::symlink(dir.join("src/lib.rs"), dir.join("link.rs"));
 
-    assert_eq!(git_head_and_dirty(&dir), (None, false));
-    assert_eq!(git_changed_files(&dir), None);
+    assert_eq!(git_head_and_dirty(dir), (None, false));
+    assert_eq!(git_changed_files(dir), None);
 
     let cfg = RepoConfig {
         exclude_dirs: vec!["custom_skip".to_string()],
         ..RepoConfig::default()
     };
-    let files = discover_files(&dir, &cfg);
+    let files = discover_files(dir, &cfg);
     let rels: BTreeSet<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
     assert!(!rels.contains("skip.gen.rs"));
     assert!(!rels.contains("target/build.rs"));
@@ -214,7 +211,7 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
     assert!(
         Command::new("git")
             .args(["init", "-q"])
-            .current_dir(&dir)
+            .current_dir(dir)
             .status()
             .expect("run subprocess command")
             .success()
@@ -228,13 +225,13 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
         assert!(
             Command::new("git")
                 .args(args)
-                .current_dir(&dir)
+                .current_dir(dir)
                 .status()
                 .expect("run subprocess command")
                 .success()
         );
     }
-    let (head_clean, dirty_clean) = git_head_and_dirty(&dir);
+    let (head_clean, dirty_clean) = git_head_and_dirty(dir);
     assert!(head_clean.is_some());
     assert!(dirty_clean); // untracked keep.gen.rs / .gitignore present
 
@@ -242,30 +239,71 @@ fn walker_honors_gitignore_excludes_symlinks_and_git_status_helpers() {
         dir.join(".gitignore"),
         "*.gen.rs\n!keep.gen.rs\nkeep.gen.rs\n",
     )
-    .ok();
+    .expect("update .gitignore");
     for args in [&["add", "-A"][..], &["commit", "-q", "-m", "all"][..]] {
         assert!(
             Command::new("git")
                 .args(args)
-                .current_dir(&dir)
+                .current_dir(dir)
                 .status()
                 .expect("run subprocess command")
                 .success()
         );
     }
-    let (head2, dirty2) = git_head_and_dirty(&dir);
+    let (head2, dirty2) = git_head_and_dirty(dir);
     assert!(head2.is_some());
     assert!(!dirty2);
-    assert_eq!(git_changed_files(&dir), Some(BTreeSet::new()));
+    assert_eq!(git_changed_files(dir), Some(BTreeSet::new()));
 
     fs::write(dir.join("src/lib.rs"), "pub fn changed() {}\n").expect("write test fixture file");
-    let (_, dirty3) = git_head_and_dirty(&dir);
+    let (_, dirty3) = git_head_and_dirty(dir);
     assert!(dirty3);
     assert!(
-        git_changed_files(&dir)
+        git_changed_files(dir)
             .expect("query git changed files")
             .contains("src/lib.rs")
     );
+}
 
-    let _ = fs::remove_dir_all(&dir);
+#[test]
+fn git_changed_files_expands_untracked_subdirectories_and_honors_gitignore() {
+    let temp = tempfile::tempdir().expect("create temporary test directory");
+    let dir = temp.path();
+    fs::create_dir_all(dir.join("src")).expect("create test directory");
+    fs::write(dir.join(".gitignore"), "*.gen.rs\n").expect("write .gitignore");
+    fs::write(dir.join("src/lib.rs"), "pub fn init() {}\n").expect("write initial lib.rs");
+
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "test@example.com"][..],
+        &["config", "user.name", "Test User"][..],
+        &["add", "-A"][..],
+        &["commit", "-q", "-m", "init"][..],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .status()
+                .expect("run git command")
+                .success()
+        );
+    }
+
+    fs::write(dir.join("src/lib.rs"), "pub fn edited() {}\n").expect("edit tracked file");
+    fs::create_dir_all(dir.join("src/new_feature")).expect("create new untracked directory");
+    fs::write(
+        dir.join("src/new_feature/mod.rs"),
+        "pub fn fresh() -> usize { 1 }\n",
+    )
+    .expect("write new untracked source file");
+    fs::write(dir.join("src/new_feature/ignored.gen.rs"), "fn skip() {}\n")
+        .expect("write ignored untracked file");
+
+    let detailed = git_changed_files_detailed(dir).expect("query detailed git changed files");
+    assert!(detailed.all.contains("src/lib.rs"));
+    assert!(detailed.all.contains("src/new_feature/mod.rs"));
+    assert!(!detailed.all.contains("src/new_feature/ignored.gen.rs"));
+    assert!(detailed.untracked.contains("src/new_feature/mod.rs"));
+    assert!(!detailed.untracked.contains("src/lib.rs"));
 }

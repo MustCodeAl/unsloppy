@@ -312,7 +312,7 @@ fn structural_or_safety_playbook(id: &str) -> Option<&'static str> {
         Some(
             "Propagate with `?` or handle None/Err explicitly (edit bottom-up per file; safe to parallelize across files).",
         )
-    } else if id.contains("DBG") || id.contains("CONSOLE") {
+    } else if crate::batch_hints::is_debug_log_rule_id(id) {
         Some(
             "Strip debug print statements in one bottom-up pass across listed files (parallel-safe).",
         )

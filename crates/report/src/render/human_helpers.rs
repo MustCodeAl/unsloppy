@@ -135,11 +135,7 @@ pub(crate) fn format_collapsed_locations(
         return format!("lines {}", style.paint(Tone::Bold, &joined.join(", ")));
     }
 
-    let mut by_file: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for f in group {
-        by_file.entry(f.file.as_str()).or_default().push(f.line);
-    }
-    let parts: Vec<String> = by_file
+    let parts: Vec<String> = super::group_lines_by_file(group)
         .into_iter()
         .map(|(file, mut lines)| {
             lines.sort_unstable();
@@ -156,8 +152,7 @@ pub(crate) fn format_collapsed_locations(
 }
 
 pub(crate) fn format_counts(style: Style, errs: usize, warns: usize) -> String {
-    let err_label = if errs == 1 { "error" } else { "errors" };
-    let warn_label = if warns == 1 { "warning" } else { "warnings" };
+    let (err_label, warn_label) = super::error_warning_labels(errs, warns);
     match (errs, warns) {
         (0, 0) => style.paint(Tone::Green, "0 issues"),
         (e, 0) => style.paint(Tone::RedBold, &format!("{e} {err_label}")),

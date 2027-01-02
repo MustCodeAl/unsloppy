@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 
 use unsloppy_schema::types::{Finding, Layer, Severity};
 
-use crate::companion_util::{infer_lang_from_path, normalize_path, normalize_rule_id};
+use crate::companions::antislop_parse::{parse_antislop_audit_md, parse_antislop_json};
+use crate::scheduler::{SchedulerTelemetry, StepScheduler};
 
 /// Discovered `anti-slop` installation details for `unsloppy doctor` and checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,7 +233,9 @@ pub(crate) fn collect_antislop_findings(root: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     match find_latest_audit_report(root) {
         Ok(Some((rel_report, path))) => match fs::read_to_string(&path) {
-            Ok(raw) => findings.extend(parse_antislop_audit_md(root, &rel_report, &raw)),
+            Ok(raw) => {
+                findings.extend(parse_antislop_report(root, &rel_report, &raw));
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => findings.push(Finding {
                 rule_id: "ANTISLOP_AUDIT_READ_ERROR".to_string(),
@@ -288,6 +291,64 @@ pub(crate) fn collect_antislop_findings(root: &Path) -> Vec<Finding> {
     findings
 }
 
+/// Runs anti-slop report ingestion using batched `StepScheduler` workers when multiple audit reports
+/// are present, falling back cleanly to single-report ingestion otherwise.
+#[must_use]
+pub(crate) fn collect_antislop_findings_batched(
+    root: &Path,
+    scheduler: StepScheduler,
+) -> (Vec<Finding>, SchedulerTelemetry) {
+    let audit_dir = root.join("anti-slop");
+    let reports = list_audit_reports(&audit_dir);
+    if reports.len() > 1 {
+        let report_rels: Vec<String> = reports.into_iter().map(|(rel, _)| rel).collect();
+        return scheduler.run_batched_file_step("companion_antislop", &report_rels, 2, |batch| {
+            let mut out = Vec::new();
+            for rel in batch {
+                if let Ok(raw) = fs::read_to_string(root.join(rel)) {
+                    out.extend(parse_antislop_report(root, rel, &raw));
+                }
+            }
+            out
+        });
+    }
+    (
+        collect_antislop_findings(root),
+        SchedulerTelemetry::default(),
+    )
+}
+
+fn parse_antislop_report(root: &Path, rel_report: &str, raw: &str) -> Vec<Finding> {
+    if rel_report.ends_with(".json") {
+        parse_antislop_json(root, rel_report, raw)
+    } else {
+        parse_antislop_audit_md(root, rel_report, raw)
+    }
+}
+
+fn collect_sorted_audit_reports(entries: fs::ReadDir) -> Vec<(String, PathBuf)> {
+    let mut reports: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with("audit-") && (name.ends_with(".md") || name.ends_with(".json")) {
+                Some((format!("anti-slop/{name}"), entry.path()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    reports.sort_by(|a, b| a.0.cmp(&b.0));
+    reports
+}
+
+fn list_audit_reports(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    collect_sorted_audit_reports(entries)
+}
+
 fn find_latest_audit_report(root: &Path) -> io::Result<Option<(String, PathBuf)>> {
     let dir = root.join("anti-slop");
     if !dir.is_dir() {
@@ -298,172 +359,7 @@ fn find_latest_audit_report(root: &Path) -> io::Result<Option<(String, PathBuf)>
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
-    let mut reports: Vec<(String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            if name.starts_with("audit-") && name.ends_with(".md") {
-                Some((format!("anti-slop/{name}"), entry.path()))
-            } else {
-                None
-            }
-        })
-        .collect();
-    reports.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(reports.pop())
-}
-
-/// Parses an `anti-slop` Mode 2 audit Markdown report (`anti-slop/audit-NNN-YYYY-MM-DD.md`)
-/// into `unsloppy` `Finding` entries, skipping resolved/checked-off/passing items.
-#[must_use]
-pub(crate) fn parse_antislop_audit_md(root: &Path, rel_report: &str, raw: &str) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with('#')
-            || trimmed.starts_with("<!--")
-            || is_resolved_line(trimmed)
-        {
-            continue;
-        }
-
-        let Some(rule_token) = extract_rule_token(trimmed) else {
-            continue;
-        };
-        let rule_id = normalize_rule_id("ANTISLOP_", rule_token);
-        let severity = classify_antislop_severity(trimmed);
-        let (file, line_no) = extract_file_and_line(root, trimmed)
-            .unwrap_or_else(|| (rel_report.to_string(), idx + 1));
-
-        findings.push(Finding {
-            rule_id,
-            lang: infer_lang_from_path(&file),
-            layer: Layer::AiAuditA1,
-            severity,
-            file,
-            line: line_no,
-            what: trimmed.to_string(),
-            why: antislop_rule_why(rule_token).to_string(),
-            fix: antislop_rule_fix(rule_token).to_string(),
-            snippet: rule_token.to_string(),
-        });
-    }
-    findings
-}
-
-fn antislop_rule_why(token: &str) -> &'static str {
-    match token.to_ascii_uppercase().as_str() {
-        "R-25" => {
-            "Low contrast text or non-text controls fail WCAG AA (4.5:1 normal, 3:1 large/UI) and exclude low-vision users."
-        }
-        "R-32" | "R-34" => {
-            "Removing focus outlines or mouse-only interactions makes interfaces unusable for keyboard and assistive-tech users."
-        }
-        "R-37" => {
-            "Without an explicit DESIGN.md direction, UI output regresses to generic AI templates."
-        }
-        "DELIVERY_GATE" => {
-            "The anti-slop Delivery Gate failed: unresolved Hard Gate or accessibility defects remain."
-        }
-        _ => {
-            "Flagged by anti-slop (miqdadbadjuber/anti-slop R-01..R-40) for generic AI UI, copy, accessibility, or code-comment patterns."
-        }
-    }
-}
-
-fn antislop_rule_fix(token: &str) -> &'static str {
-    match token.to_ascii_uppercase().as_str() {
-        "R-25" => {
-            "Verify color pairs with `contrast-check.py` (4.5:1 normal, 3:1 large/UI) and adjust foreground/background colors."
-        }
-        "R-32" | "R-34" => {
-            "Provide visible `:focus-visible` outlines (>= 3:1 contrast) and full Tab/Enter/Escape keyboard operation."
-        }
-        "R-37" => {
-            "Define palette, typography, and layout dials in DESIGN.md before shipping UI edits."
-        }
-        _ => "Resolve the cited anti-slop rule (R-XX) and re-run the anti-slop Delivery Gate.",
-    }
-}
-
-fn is_resolved_line(trimmed: &str) -> bool {
-    let lower = trimmed.to_ascii_lowercase();
-    lower.starts_with("- [x]")
-        || lower.starts_with("* [x]")
-        || lower.contains("[fixed]")
-        || lower.contains("[resolved]")
-        || lower.contains("(fixed)")
-        || lower.contains("(resolved)")
-        || lower.contains("| pass |")
-        || lower.contains(": pass")
-        || trimmed.contains("~~")
-}
-
-fn extract_rule_token(line: &str) -> Option<&str> {
-    let bytes = line.as_bytes();
-    for i in 0..bytes.len().saturating_sub(2) {
-        if (bytes[i] == b'R' || bytes[i] == b'r')
-            && bytes[i + 1] == b'-'
-            && bytes[i + 2].is_ascii_digit()
-        {
-            let prev_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
-            if !prev_ok {
-                continue;
-            }
-            let mut end = i + 2;
-            while end < bytes.len() && bytes[end].is_ascii_digit() {
-                end += 1;
-            }
-            if end < bytes.len() && bytes[end].is_ascii_alphanumeric() {
-                continue;
-            }
-            return line.get(i..end);
-        }
-    }
-    let upper = line.to_ascii_uppercase();
-    if upper.contains("DELIVERY GATE") && upper.contains("FAIL") {
-        return Some("DELIVERY_GATE");
-    }
-    None
-}
-
-fn classify_antislop_severity(line: &str) -> Severity {
-    let upper = line.to_ascii_uppercase();
-    if upper.contains("[HIGH]")
-        || upper.contains("HIGH:")
-        || upper.contains("HARD GATE")
-        || upper.contains("[FAIL]")
-        || upper.contains("| FAIL")
-        || upper.contains("FAIL |")
-    {
-        Severity::Error
-    } else {
-        Severity::Warning
-    }
-}
-
-fn extract_file_and_line(root: &Path, line: &str) -> Option<(String, usize)> {
-    let mut rest = line;
-    while let Some(start) = rest.find('`') {
-        let after = rest.get(start + 1..)?;
-        let end = after.find('`')?;
-        let token = after.get(..end)?.trim();
-        rest = after.get(end + 1..)?;
-
-        if !token.contains('/') || token.contains(' ') {
-            continue;
-        }
-        let (path_part, line_no) = match token.rsplit_once(':') {
-            Some((p, l)) => match l.parse::<usize>() {
-                Ok(n) if n > 0 => (p, n),
-                _ => (token, 1),
-            },
-            None => (token, 1),
-        };
-        return Some((normalize_path(root, path_part), line_no));
-    }
-    None
+    Ok(collect_sorted_audit_reports(entries).pop())
 }
 
 #[cfg(test)]
@@ -498,6 +394,59 @@ mod tests {
 
         assert_eq!(parsed[2].rule_id, "ANTISLOP_DELIVERY_GATE");
         assert_eq!(parsed[2].severity, Severity::Error);
+    }
+
+    #[test]
+    fn parses_future_antislop_rule_ids_and_json_reports_with_companion_guidance() {
+        let md = "\
+1. [HIGH] R99_FUTURE in `src/pages/Home.tsx:12` | Why: New motion accessibility constraint | Fix: Respect prefers-reduced-motion\n\
+2. [MEDIUM] C-5 in `src/pages/Pricing.tsx:8` | Unverified claim\n\
+3. [HIGH] ANTISLOP_R101_CUSTOM in `src/ui/Modal.tsx:33` | Missing escape close\n";
+        let md_parsed = parse_antislop_audit_md(Path::new("/repo"), "anti-slop/audit-002.md", md);
+        assert_eq!(md_parsed.len(), 3);
+        assert_eq!(md_parsed[0].rule_id, "ANTISLOP_R99_FUTURE");
+        assert_eq!(md_parsed[0].why, "New motion accessibility constraint");
+        assert_eq!(md_parsed[0].fix, "Respect prefers-reduced-motion");
+        assert_eq!(md_parsed[1].rule_id, "ANTISLOP_C_5");
+        assert_eq!(md_parsed[2].rule_id, "ANTISLOP_R101_CUSTOM");
+
+        let json = r#"{
+            "schema_version": 5,
+            "findings": [
+                {
+                    "rule": "R99_FUTURE",
+                    "severity": "error",
+                    "file": "src/pages/Home.tsx",
+                    "line": 12,
+                    "message": "Motion runs without reduced-motion guard",
+                    "why": "Continuous animation causes vestibular discomfort.",
+                    "suggestion": "Disable non-essential keyframes under prefers-reduced-motion.",
+                    "url": "https://example.invalid/antislop/r99",
+                    "extra_future_field": true
+                },
+                {
+                    "rule": "R-02",
+                    "status": "fixed",
+                    "file": "src/pages/Done.tsx",
+                    "line": 4,
+                    "message": "Already resolved"
+                }
+            ]
+        }"#;
+        let json_parsed = parse_antislop_json(Path::new("/repo"), "anti-slop/audit-002.json", json);
+        assert_eq!(json_parsed.len(), 1);
+        assert_eq!(json_parsed[0].rule_id, "ANTISLOP_R99_FUTURE");
+        assert_eq!(json_parsed[0].severity, Severity::Error);
+        assert_eq!(
+            json_parsed[0].why,
+            "Continuous animation causes vestibular discomfort."
+        );
+        assert!(json_parsed[0].fix.contains("prefers-reduced-motion"));
+        assert!(
+            json_parsed[0]
+                .fix
+                .contains("https://example.invalid/antislop/r99")
+        );
     }
 
     #[test]

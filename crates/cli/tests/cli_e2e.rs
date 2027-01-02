@@ -763,8 +763,8 @@ fn cli_plan_script_generates_and_runs_python_mechanical_batch_fix() {
 }
 
 #[test]
-fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
-    let temp_dir = temp_repo("eyre-plain").expect("create temp repo");
+fn cli_jdx_err_diagnostics_stay_ansi_free_under_no_color_and_machine_flags() {
+    let temp_dir = temp_repo("jdx-err-plain").expect("create temp repo");
     let dir = temp_dir.path();
 
     let missing_receipt = Command::new(bin_path())
@@ -785,8 +785,8 @@ fn cli_color_eyre_errors_stay_ansi_free_under_no_color_and_machine_flags() {
         "expected zero ANSI codes in stderr under `--color never`, got: {stderr:?}"
     );
     assert!(
-        stderr.contains("Suggestion:"),
-        "expected color-eyre suggestion section, got: {stderr}"
+        stderr.contains("unsloppy gate --receipt"),
+        "expected jdx-err help guidance in stderr, got: {stderr}"
     );
 
     let json_err = Command::new(bin_path())

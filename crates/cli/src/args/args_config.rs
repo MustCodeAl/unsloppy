@@ -49,4 +49,7 @@ pub(crate) struct UnsloppySettings {
     /// Per-step gate timeout in seconds.
     #[usage(env = "UNSLOPPY_GATE_TIMEOUT_SECS", default = 600)]
     pub(crate) gate_timeout_secs: u64,
+    /// Maximum parallel worker slots for `check` and `gate` (`--jobs`).
+    #[usage(env = "UNSLOPPY_JOBS")]
+    pub(crate) jobs: Option<u64>,
 }

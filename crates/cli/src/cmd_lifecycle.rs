@@ -17,12 +17,12 @@ use unsloppy_report::organize::{
 };
 use unsloppy_report::render_opts::Verbosity;
 use unsloppy_schema::config::load_repo_config;
-use unsloppy_schema::time::{ExpiryCheck, check_expiry, today_ymd};
+use unsloppy_schema::time::{is_waiver_expired, today_ymd};
 use unsloppy_schema::types::{Lang, OutputFormat};
 use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
 
 use crate::args::PlanScriptConfig;
-use crate::io_out::{write_eyre_suggestion, write_out};
+use crate::io_out::{write_diag_suggestion, write_out};
 
 /// Runs unified repository health snapshot (`unsloppy status`).
 pub(crate) fn handle_status(
@@ -38,7 +38,7 @@ pub(crate) fn handle_status(
         .count();
     let doc_degraded = doctor
         .iter()
-        .filter(|c| c.level == ProbeLevel::Degraded)
+        .filter(|c| matches!(c.level, ProbeLevel::Degraded | ProbeLevel::Broken))
         .count();
     let doc_ok = doctor.len().saturating_sub(doc_blocking + doc_degraded);
 
@@ -76,11 +76,7 @@ pub(crate) fn handle_status(
     let waivers = load_project_waivers(root).0;
     let expired_waivers = waivers
         .iter()
-        .filter(|w| {
-            w.expires_on
-                .as_deref()
-                .is_some_and(|d| check_expiry(d, &today) == ExpiryCheck::Expired)
-        })
+        .filter(|w| is_waiver_expired(w, &today))
         .count();
 
     let sync_state = match sync_harnesses(root, SyncMode::Check) {
@@ -225,7 +221,7 @@ pub(crate) fn handle_plan(req: &PlanRequest<'_>, packs: &[&dyn LanguagePack]) ->
             };
             if let Some(target) = req.out_file {
                 if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
-                    write_eyre_suggestion(
+                    write_diag_suggestion(
                         format!(
                             "Failed writing plan output to '{}': {err}",
                             target.display()
@@ -240,7 +236,7 @@ pub(crate) fn handle_plan(req: &PlanRequest<'_>, packs: &[&dyn LanguagePack]) ->
             0
         }
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Plan failed: {err}"),
                 "Run `unsloppy config` to validate `unsloppy.toml` settings.",
             );
@@ -249,23 +245,34 @@ pub(crate) fn handle_plan(req: &PlanRequest<'_>, packs: &[&dyn LanguagePack]) ->
     }
 }
 
-fn render_plan_markdown(plan: &Value, organized: &Value, total: usize) -> String {
+fn plan_summary_counts(plan: &Value) -> (u64, u64) {
     let waves = plan.get("total_waves").and_then(Value::as_u64).unwrap_or(0);
     let max_p = plan
         .get("max_parallel_agents")
         .and_then(Value::as_u64)
         .unwrap_or(1);
+    (waves, max_p)
+}
+
+fn wave_fields(wave: &Value) -> (u64, &str, Option<&Vec<Value>>) {
+    let num = wave.get("wave").and_then(Value::as_u64).unwrap_or(0);
+    let mode = wave
+        .get("execution_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("parallel");
+    let tasks = wave.get("tasks").and_then(Value::as_array);
+    (num, mode, tasks)
+}
+
+fn render_plan_markdown(plan: &Value, organized: &Value, total: usize) -> String {
+    let (waves, max_p) = plan_summary_counts(plan);
     let mut out = format!(
         "## unsloppy remediation plan ({total} findings · {waves} wave(s) · max {max_p} parallel)\n\n"
     );
     if let Some(arr) = plan.get("waves").and_then(Value::as_array) {
         for w in arr {
-            let num = w.get("wave").and_then(Value::as_u64).unwrap_or(0);
-            let mode = w
-                .get("execution_mode")
-                .and_then(Value::as_str)
-                .unwrap_or("parallel");
-            let count = w.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
+            let (num, mode, tasks) = wave_fields(w);
+            let count = tasks.map_or(0, Vec::len);
             out.push_str(&format!("- **Wave {num}** (`{mode}`): {count} task(s)\n"));
         }
     }
@@ -288,11 +295,7 @@ fn render_plan_human(
     verbosity: Verbosity,
 ) -> String {
     let style = Style::stdout();
-    let waves = plan.get("total_waves").and_then(Value::as_u64).unwrap_or(0);
-    let max_p = plan
-        .get("max_parallel_agents")
-        .and_then(Value::as_u64)
-        .unwrap_or(1);
+    let (waves, max_p) = plan_summary_counts(plan);
     if total == 0 {
         return format!(
             "{} 0 findings: nothing to schedule.\n",
@@ -314,12 +317,7 @@ fn render_plan_human(
     ));
     if let Some(arr) = plan.get("waves").and_then(Value::as_array) {
         for w in arr {
-            let num = w.get("wave").and_then(Value::as_u64).unwrap_or(0);
-            let mode = w
-                .get("execution_mode")
-                .and_then(Value::as_str)
-                .unwrap_or("parallel");
-            let tasks = w.get("tasks").and_then(Value::as_array);
+            let (num, mode, tasks) = wave_fields(w);
             let count = tasks.map_or(0, Vec::len);
             out.push_str(&format!(
                 "  {} Wave {num} [{}]: {count} non-conflicting task(s)\n",

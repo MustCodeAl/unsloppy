@@ -1,115 +1,15 @@
-//! Deterministic, idempotent hook installer for Claude Code, Codex, Cursor, Antigravity, and Git.
+//! Deterministic, idempotent hook installer for Claude Code, Codex, Cursor, Antigravity, Git, and `hk`.
 
 use std::fs;
 use std::path::Path;
 
-use serde::Serialize;
 use serde_json::{Map, Value, json};
 use unsloppy_sys::atomic_write;
 
-/// Target client(s) for verification hook installation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HookProvider {
-    /// Claude Code (`.claude/settings.json`).
-    Claude,
-    /// OpenAI Codex (`.codex/hooks.json`).
-    Codex,
-    /// Cursor IDE (`.cursor/hooks.json`).
-    Cursor,
-    /// Google Antigravity (`.agents/hooks.json`).
-    Antigravity,
-    /// Git pre-commit hook (`.git/hooks/pre-commit`).
-    Git,
-    /// Install hooks for every supported client (`claude`, `codex`, `cursor`, `antigravity`, `git`).
-    All,
-}
+use crate::hooks_hk::install_hk_hooks;
+pub use crate::hooks_types::{HookAction, HookInstallReport, HookMode, HookProvider, HooksBackend};
 
-impl HookProvider {
-    /// Parses a CLI or MCP provider identifier (`claude`, `codex`, `cursor`, `antigravity`, `git`, `all`).
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "claude" | "claude-code" => Some(Self::Claude),
-            "codex" => Some(Self::Codex),
-            "cursor" => Some(Self::Cursor),
-            "antigravity" | "agy" => Some(Self::Antigravity),
-            "git" => Some(Self::Git),
-            "all" => Some(Self::All),
-            _ => None,
-        }
-    }
-
-    /// Returns the canonical lowercase slug for this provider.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Cursor => "cursor",
-            Self::Antigravity => "antigravity",
-            Self::Git => "git",
-            Self::All => "all",
-        }
-    }
-}
-
-/// Whether `install_hooks` previews planned changes or writes them atomically.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HookMode {
-    /// Preview hook changes without touching disk.
-    DryRun,
-    /// Atomically write/merge hook configurations.
-    Apply,
-}
-
-/// Action taken (or planned) for a single client hook file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct HookAction {
-    /// Target client identifier.
-    pub provider: String,
-    /// Repository-relative path to the hook configuration file.
-    pub path: String,
-    /// Outcome status: `created`, `updated`, `unchanged`, `planned`, or `skipped`.
-    pub status: String,
-    /// Human-readable description of the hook wiring.
-    pub detail: String,
-}
-
-/// Structured report returned by `install_hooks`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct HookInstallReport {
-    /// True when no files were written to disk.
-    pub dry_run: bool,
-    /// Per-provider hook actions.
-    pub actions: Vec<HookAction>,
-}
-
-impl HookInstallReport {
-    /// Serializes this report into a JSON value for CLI and MCP responses.
-    #[must_use]
-    pub fn to_json_value(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
-    }
-
-    /// Renders a concise human-readable summary of installed or planned hooks.
-    #[must_use]
-    pub fn render_human(&self) -> String {
-        let mut out = if self.dry_run {
-            "=== unsloppy hooks (dry-run preview) ===\n".to_string()
-        } else {
-            "=== unsloppy hooks installed ===\n".to_string()
-        };
-        for action in &self.actions {
-            out.push_str(&format!(
-                "  [{:<9}] {:<12} {} — {}\n",
-                action.status, action.provider, action.path, action.detail
-            ));
-        }
-        out
-    }
-}
-
-/// Installs or previews `unsloppy` verification hooks for the selected client(s).
+/// Installs or previews `unsloppy` verification hooks using the default [`HooksBackend::Git`] backend.
 ///
 /// # Errors
 /// Returns a descriptive error if an existing JSON config cannot be parsed or if writing fails.
@@ -118,63 +18,115 @@ pub fn install_hooks(
     provider: HookProvider,
     mode: HookMode,
 ) -> Result<HookInstallReport, String> {
-    let single_buf = [provider];
-    let targets: &[HookProvider] = match provider {
-        HookProvider::All => &[
-            HookProvider::Claude,
-            HookProvider::Codex,
-            HookProvider::Cursor,
-            HookProvider::Antigravity,
-            HookProvider::Git,
-        ],
-        _ => &single_buf,
+    let backend = match provider {
+        HookProvider::Hk => HooksBackend::Hk,
+        _ => HooksBackend::Git,
     };
+    install_hooks_with_backend(root, provider, backend, mode)
+}
 
-    let mut actions = Vec::with_capacity(targets.len());
-    for &target in targets {
-        let action = match target {
-            HookProvider::Claude => install_json_hook(
-                root,
-                "claude",
-                ".claude/settings.json",
-                &claude_hooks_patch(),
-                "PostToolUse + SubagentStop + Stop -> unsloppy check --changed",
-                mode,
-            )?,
-            HookProvider::Codex => install_json_hook(
-                root,
-                "codex",
-                ".codex/hooks.json",
-                &codex_hooks_patch(),
-                "after_file_edit + on_stop -> unsloppy check --changed",
-                mode,
-            )?,
-            HookProvider::Cursor => install_json_hook(
-                root,
-                "cursor",
-                ".cursor/hooks.json",
-                &cursor_hooks_patch(),
-                "afterFileEdit + stop -> unsloppy check --changed",
-                mode,
-            )?,
-            HookProvider::Antigravity => install_json_hook(
-                root,
-                "antigravity",
-                ".agents/hooks.json",
-                &antigravity_hooks_patch(),
-                "unsloppy-guard: SessionStart + PostToolUse + Stop -> unsloppy check --changed --strict",
-                mode,
-            )?,
-            HookProvider::Git => install_git_pre_commit(root, mode)?,
-            HookProvider::All => continue,
-        };
-        actions.push(action);
+/// Installs, verifies (`HookMode::Check`), or previews (`HookMode::DryRun`) verification hooks
+/// across selected AI clients and the chosen [`HooksBackend`] (`git`, `hk`, or `both`).
+///
+/// # Errors
+/// Returns a descriptive error if an existing hook file cannot be read/parsed or if writing fails.
+pub fn install_hooks_with_backend(
+    root: &Path,
+    provider: HookProvider,
+    backend: HooksBackend,
+    mode: HookMode,
+) -> Result<HookInstallReport, String> {
+    let mut actions = Vec::new();
+    match provider {
+        HookProvider::All => {
+            actions.push(install_claude(root, mode)?);
+            actions.push(install_codex(root, mode)?);
+            actions.push(install_cursor(root, mode)?);
+            actions.push(install_antigravity(root, mode)?);
+            append_repo_hook_actions(root, backend, mode, &mut actions)?;
+        }
+        HookProvider::Claude => actions.push(install_claude(root, mode)?),
+        HookProvider::Codex => actions.push(install_codex(root, mode)?),
+        HookProvider::Cursor => actions.push(install_cursor(root, mode)?),
+        HookProvider::Antigravity => actions.push(install_antigravity(root, mode)?),
+        HookProvider::Git => append_repo_hook_actions(root, backend, mode, &mut actions)?,
+        HookProvider::Hk => actions.push(install_hk_hooks(root, mode)?),
     }
 
+    let in_sync = match mode {
+        HookMode::Apply => true,
+        HookMode::DryRun | HookMode::Check => actions
+            .iter()
+            .all(|a| a.status == "unchanged" || a.status == "skipped"),
+    };
+
     Ok(HookInstallReport {
-        dry_run: mode == HookMode::DryRun,
+        dry_run: mode != HookMode::Apply,
+        in_sync,
+        backend: backend.as_str().to_string(),
         actions,
     })
+}
+
+fn append_repo_hook_actions(
+    root: &Path,
+    backend: HooksBackend,
+    mode: HookMode,
+    actions: &mut Vec<HookAction>,
+) -> Result<(), String> {
+    match backend {
+        HooksBackend::Git => actions.push(install_git_pre_commit(root, mode)?),
+        HooksBackend::Hk => actions.push(install_hk_hooks(root, mode)?),
+        HooksBackend::Both => {
+            actions.push(install_git_pre_commit(root, mode)?);
+            actions.push(install_hk_hooks(root, mode)?);
+        }
+    }
+    Ok(())
+}
+
+fn install_claude(root: &Path, mode: HookMode) -> Result<HookAction, String> {
+    install_json_hook(
+        root,
+        "claude",
+        ".claude/settings.json",
+        &claude_hooks_patch(),
+        "PostToolUse + SubagentStop + Stop -> unsloppy check --changed",
+        mode,
+    )
+}
+
+fn install_codex(root: &Path, mode: HookMode) -> Result<HookAction, String> {
+    install_json_hook(
+        root,
+        "codex",
+        ".codex/hooks.json",
+        &codex_hooks_patch(),
+        "after_file_edit + on_stop -> unsloppy check --changed",
+        mode,
+    )
+}
+
+fn install_cursor(root: &Path, mode: HookMode) -> Result<HookAction, String> {
+    install_json_hook(
+        root,
+        "cursor",
+        ".cursor/hooks.json",
+        &cursor_hooks_patch(),
+        "afterFileEdit + stop -> unsloppy check --changed",
+        mode,
+    )
+}
+
+fn install_antigravity(root: &Path, mode: HookMode) -> Result<HookAction, String> {
+    install_json_hook(
+        root,
+        "antigravity",
+        ".agents/hooks.json",
+        &antigravity_hooks_patch(),
+        "unsloppy-guard: SessionStart + PostToolUse + Stop -> unsloppy check --changed --strict",
+        mode,
+    )
 }
 
 fn install_json_hook(
@@ -201,7 +153,7 @@ fn install_json_hook(
     let mut merged = match &existing_raw {
         Some(raw) if !raw.trim().is_empty() => serde_json::from_str::<Value>(raw).map_err(|err| {
             format!(
-                "Existing hook file '{}' is not valid JSON ({err}); fix it before running `unsloppy ai hooks install`.",
+                "Existing hook file '{}' is not valid JSON ({err}); fix it before running `unsloppy hooks install`.",
                 full.display()
             )
         })?,
@@ -223,13 +175,24 @@ fn install_json_hook(
         });
     }
 
-    if mode == HookMode::DryRun {
-        return Ok(HookAction {
-            provider: provider.to_string(),
-            path: rel_path.to_string(),
-            status: "planned".to_string(),
-            detail: detail.to_string(),
-        });
+    match mode {
+        HookMode::DryRun => {
+            return Ok(HookAction {
+                provider: provider.to_string(),
+                path: rel_path.to_string(),
+                status: "planned".to_string(),
+                detail: detail.to_string(),
+            });
+        }
+        HookMode::Check => {
+            return Ok(HookAction {
+                provider: provider.to_string(),
+                path: rel_path.to_string(),
+                status: "drift".to_string(),
+                detail: detail.to_string(),
+            });
+        }
+        HookMode::Apply => {}
     }
 
     atomic_write(&full, rendered.as_bytes())
@@ -266,13 +229,24 @@ fn install_git_pre_commit(root: &Path, mode: HookMode) -> Result<HookAction, Str
         });
     }
 
-    if mode == HookMode::DryRun {
-        return Ok(HookAction {
-            provider: "git".to_string(),
-            path: rel_path.to_string(),
-            status: "planned".to_string(),
-            detail: "pre-commit -> unsloppy check --changed --strict".to_string(),
-        });
+    match mode {
+        HookMode::DryRun => {
+            return Ok(HookAction {
+                provider: "git".to_string(),
+                path: rel_path.to_string(),
+                status: "planned".to_string(),
+                detail: "pre-commit -> unsloppy check --changed --strict".to_string(),
+            });
+        }
+        HookMode::Check => {
+            return Ok(HookAction {
+                provider: "git".to_string(),
+                path: rel_path.to_string(),
+                status: "drift".to_string(),
+                detail: "pre-commit hook missing `unsloppy check` invocation".to_string(),
+            });
+        }
+        HookMode::Apply => {}
     }
 
     let script = if existed {
@@ -336,23 +310,14 @@ fn claude_hooks_patch() -> Value {
             "PostToolUse": [
                 {
                     "matcher": "Edit|Write|MultiEdit",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": "unsloppy check --changed"
-                        }
-                    ]
-                }
-            ],
-            "SubagentStop": [
-                {
                     "hooks": [{ "type": "command", "command": "unsloppy check --changed" }]
                 }
             ],
+            "SubagentStop": [
+                { "hooks": [{ "type": "command", "command": "unsloppy check --changed" }] }
+            ],
             "Stop": [
-                {
-                    "hooks": [{ "type": "command", "command": "unsloppy check --changed --strict" }]
-                }
+                { "hooks": [{ "type": "command", "command": "unsloppy check --changed --strict" }] }
             ]
         }
     })
@@ -362,16 +327,8 @@ fn codex_hooks_patch() -> Value {
     json!({
         "version": 1,
         "hooks": {
-            "after_file_edit": [
-                {
-                    "command": "unsloppy check --changed"
-                }
-            ],
-            "on_stop": [
-                {
-                    "command": "unsloppy check --changed --strict"
-                }
-            ]
+            "after_file_edit": [{ "command": "unsloppy check --changed" }],
+            "on_stop": [{ "command": "unsloppy check --changed --strict" }]
         }
     })
 }
@@ -380,16 +337,8 @@ fn cursor_hooks_patch() -> Value {
     json!({
         "version": 1,
         "hooks": {
-            "afterFileEdit": [
-                {
-                    "command": "unsloppy check --changed"
-                }
-            ],
-            "stop": [
-                {
-                    "command": "unsloppy check --changed --strict"
-                }
-            ]
+            "afterFileEdit": [{ "command": "unsloppy check --changed" }],
+            "stop": [{ "command": "unsloppy check --changed --strict" }]
         }
     })
 }
@@ -403,88 +352,19 @@ fn antigravity_hooks_patch() -> Value {
                 "command": r#"sh -c 'if [ -f .unsloppy/crate-context.md ]; then printf "{\"injectSteps\":[{\"userMessage\":\"Read .unsloppy/crate-context.md before editing Rust crates.\"}]}\n"; else printf "{}\n"; fi'"#,
                 "timeout": 5
             }],
-            "PostToolUse": [
-                {
-                    "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": "sh -c 'unsloppy check --changed >/dev/null 2>&1 || true; printf \"{}\\n\"'",
-                            "timeout": 15
-                        }
-                    ]
-                }
-            ],
-            "Stop": [
-                {
+            "PostToolUse": [{
+                "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content",
+                "hooks": [{
                     "type": "command",
-                    "command": "sh -c 'if unsloppy check --changed --strict >/dev/null 2>&1; then printf \"{}\\n\"; else printf \"{\\\"decision\\\":\\\"continue\\\",\\\"reason\\\":\\\"unsloppy check --changed --strict failed; fix findings before finishing.\\\"}\\n\"; fi'",
-                    "timeout": 30
-                }
-            ]
+                    "command": "sh -c 'unsloppy check --changed >/dev/null 2>&1 || true; printf \"{}\\n\"'",
+                    "timeout": 15
+                }]
+            }],
+            "Stop": [{
+                "type": "command",
+                "command": "sh -c 'if unsloppy check --changed --strict >/dev/null 2>&1; then printf \"{}\\n\"; else printf \"{\\\"decision\\\":\\\"continue\\\",\\\"reason\\\":\\\"unsloppy check --changed --strict failed; fix findings before finishing.\\\"}\\n\"; fi'",
+                "timeout": 30
+            }]
         }
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installs_hooks_for_all_clients_idempotently_and_preserves_existing_keys() {
-        let dir = std::env::temp_dir().join(format!("unsloppy-hooks-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join(".claude")).expect("create test directory");
-        fs::write(dir.join(".claude/settings.json"), r#"{"theme":"dark"}"#)
-            .expect("write test fixture file");
-
-        let preview = install_hooks(&dir, HookProvider::All, HookMode::DryRun)
-            .expect("install_hooks should succeed");
-        assert!(preview.dry_run);
-        assert_eq!(preview.actions.len(), 5);
-
-        let applied = install_hooks(&dir, HookProvider::All, HookMode::Apply)
-            .expect("install_hooks should succeed");
-        assert!(!applied.dry_run);
-        assert!(dir.join(".claude/settings.json").is_file());
-        assert!(dir.join(".codex/hooks.json").is_file());
-        assert!(dir.join(".cursor/hooks.json").is_file());
-        assert!(dir.join(".agents/hooks.json").is_file());
-
-        let claude_json: Value = serde_json::from_str(
-            &fs::read_to_string(dir.join(".claude/settings.json")).expect("read test file"),
-        )
-        .expect("read test file");
-        assert_eq!(claude_json["theme"], "dark");
-        assert!(claude_json["hooks"]["PostToolUse"].is_array());
-
-        let agy_json: Value = serde_json::from_str(
-            &fs::read_to_string(dir.join(".agents/hooks.json")).expect("read test file"),
-        )
-        .expect("read test file");
-        assert_eq!(agy_json["unsloppy-guard"]["enabled"], true);
-        assert!(agy_json["unsloppy-guard"]["PostToolUse"].is_array());
-        assert!(agy_json["unsloppy-guard"]["Stop"].is_array());
-
-        // Verify existing git pre-commit hook is preserved and appended, not overwritten.
-        fs::create_dir_all(dir.join(".git/hooks")).expect("create test directory");
-        fs::write(
-            dir.join(".git/hooks/pre-commit"),
-            "#!/usr/bin/env sh\necho custom\n",
-        )
-        .expect("write test fixture file");
-        let git_upd = install_hooks(&dir, HookProvider::Git, HookMode::Apply)
-            .expect("install_hooks should succeed");
-        assert_eq!(git_upd.actions[0].status, "updated");
-        let hook_body =
-            fs::read_to_string(dir.join(".git/hooks/pre-commit")).expect("read test file");
-        assert!(hook_body.contains("echo custom"));
-        assert!(hook_body.contains("unsloppy check --changed --strict"));
-
-        let second = install_hooks(&dir, HookProvider::All, HookMode::Apply)
-            .expect("install_hooks should succeed");
-        assert!(second.actions.iter().all(|a| a.status == "unchanged"));
-
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

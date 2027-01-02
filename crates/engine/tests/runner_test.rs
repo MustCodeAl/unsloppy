@@ -83,6 +83,7 @@ fn runner_gate_honors_pass_degraded_and_skip_tainting() {
         only_steps: Vec::new(),
         today_ymd: "2026-12-10".to_string(),
         generated_at: "2026-12-10T10:00:00Z".to_string(),
+        jobs: None,
     };
     let rep = run_gate(&dir, opts.clone(), &[&pass_pack]).expect("run_gate should succeed");
     assert_eq!(rep.receipt.status, Status::Pass);

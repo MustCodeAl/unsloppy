@@ -36,8 +36,9 @@ use self::args_lifecycle::{
 pub(crate) use self::args_mcp::{CliOutput, TaintPolicy};
 use self::args_mcp::{McpArgs, convert_mcp_args};
 use self::args_sub::{
-    AiArgs, CompletionsArgs, InspectArgs, RootOutputArgs, SelftestArgs, TimingsArgs, WaiveArgs,
-    convert_ai, convert_completions, convert_inspect, convert_selftest, convert_waive,
+    AiArgs, CompletionsArgs, HooksArgs, InspectArgs, RootOutputArgs, SelftestArgs, TimingsArgs,
+    WaiveArgs, convert_ai, convert_completions, convert_hooks, convert_inspect, convert_selftest,
+    convert_waive,
 };
 pub(crate) use self::args_types::{Command, CrateContextMode, PlanScriptConfig};
 
@@ -72,6 +73,9 @@ pub(crate) enum CliCommand {
     /// Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks.
     #[usage(help_heading = "Setup & diagnostics")]
     Init(InitArgs),
+    /// Install, preview, or drift-check verification hooks (`git`, `hk`, `both`, and AI clients).
+    #[usage(help_heading = "Setup & diagnostics")]
+    Hooks(HooksArgs),
     /// Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.
     #[usage(help_heading = "Setup & diagnostics")]
     Install(InstallArgs),
@@ -202,6 +206,9 @@ pub(crate) struct CheckArgs {
     /// Write rendered output atomically to a file (auto-infers format from extension when `--format` is omitted).
     #[usage(short = 'o', long = "out", value_hint = ValueHint::FilePath)]
     pub(crate) out_file: Option<PathBuf>,
+    /// Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+    #[usage(short = 'j', long, env = "UNSLOPPY_JOBS", value_hint = ValueHint::Other)]
+    pub(crate) jobs: Option<usize>,
     /// Grouping, filtering, verbosity, and output-shaping flags.
     #[usage(flatten)]
     pub(crate) triage: CheckTriageArgs,
@@ -359,6 +366,7 @@ fn convert_command(sub: CliCommand) -> Result<Command, String> {
                 CliOutput::Human
             },
         }),
+        CliCommand::Hooks(a) => Ok(convert_hooks(a)),
         CliCommand::Install(a) => Ok(Command::Install {
             root: a.cwd,
             method: a.method,
@@ -488,6 +496,7 @@ fn convert_check(a: CheckArgs) -> Result<Command, String> {
         lang: a.lang.map(LangArg::into_lang),
         format,
         out_file: a.out_file,
+        jobs: a.jobs,
         filter: Box::new(filter),
         render,
     })

@@ -32,19 +32,19 @@ fn assert_or_update(rel_path: &str, generated: &str) {
 }
 
 fn collect_unhinted(command: &CommandMeta<'_>, path: &str, found: &mut Vec<String>) {
-    for flag in command.flags().iter().filter(|flag| !flag.hide()) {
-        if flag.flag().takes_value
+    for flag in command.flags().filter(|flag| !flag.hide()) {
+        if flag.flag().takes_value()
             && flag.choices().is_empty()
             && flag.complete_type().is_none()
             && flag.complete().is_none()
         {
-            let name = flag.flag().longs.first().copied().unwrap_or("?");
+            let name = flag.flag().longs().into_iter().next().unwrap_or("?");
             found.push(format!("{path} --{name}"));
         }
     }
-    for arg in command.args().iter().filter(|arg| !arg.hide()) {
+    for arg in command.args().filter(|arg| !arg.hide()) {
         if arg.choices().is_empty() && arg.complete_type().is_none() && arg.complete().is_none() {
-            found.push(format!("{path} <{}>", arg.arg().name));
+            found.push(format!("{path} <{}>", arg.arg().name()));
         }
     }
     for sub in command.subcommands().iter().filter(|cmd| !cmd.hide()) {
@@ -202,7 +202,7 @@ fn generated_artifacts_match_cli() {
         .render_spec()
         .expect("usage-lib renders markdown reference");
     let cli_mdx = format!(
-        "---\ntitle: \"CLI Reference\"\ndescription: \"Auto-generated command-by-command CLI reference for unsloppy from usage-rs.\"\n---\n\n<Badge color=\"orange\">v{}</Badge> <Badge color=\"blue\">usage-rs 7.8</Badge> <Badge color=\"gray\" stroke>Auto-Generated</Badge>\n\n<Note>\nGenerated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.\n</Note>\n\n{}",
+        "---\ntitle: \"CLI Reference\"\ndescription: \"Auto-generated command-by-command CLI reference for unsloppy from usage-rs.\"\n---\n\n<Badge color=\"orange\">v{}</Badge> <Badge color=\"blue\">usage-rs 8</Badge> <Badge color=\"gray\" stroke>Auto-Generated</Badge>\n\n<Note>\nGenerated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.\n</Note>\n\n{}",
         env!("CARGO_PKG_VERSION"),
         escape_mdx_cli_reference(&md)
     );

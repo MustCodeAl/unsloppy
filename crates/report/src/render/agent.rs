@@ -197,15 +197,7 @@ fn agent_group_sort_key<'a>(group: &[&'a Finding]) -> (u8, u8, Reverse<usize>, &
 }
 
 fn sort_and_group_agent_findings(findings: &[Finding]) -> Vec<Vec<&Finding>> {
-    let mut by_rule: BTreeMap<(&str, &str), Vec<&Finding>> = BTreeMap::new();
-    for f in findings {
-        by_rule
-            .entry((f.rule_id.as_str(), f.fix.trim()))
-            .or_default()
-            .push(f);
-    }
-
-    let mut groups: Vec<Vec<&Finding>> = by_rule.into_values().collect();
+    let mut groups = super::group_findings_by_rule_and_fix(findings);
     for group in &mut groups {
         group.sort_by(|a, b| {
             hit_sort_rank(a)

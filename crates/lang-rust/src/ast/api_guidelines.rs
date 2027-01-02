@@ -75,6 +75,20 @@ impl ApiGuidelinesVisitor<'_> {
         );
     }
 
+    fn enter_fn_like(
+        &mut self,
+        attrs: &[syn::Attribute],
+        sig: &syn::Signature,
+        vis: &syn::Visibility,
+    ) -> bool {
+        self.check_pub_fn(attrs, sig, ApiVisibility::from_syn(vis));
+        let expected = has_justified_expect_disallowed(attrs);
+        if expected {
+            self.expected_disallowed_depth += 1;
+        }
+        expected
+    }
+
     fn check_pub_fn(&mut self, attrs: &[Attribute], sig: &Signature, api_vis: ApiVisibility) {
         let line_no = sig.span().start().line;
         if self.in_test_line(line_no)
@@ -127,11 +141,7 @@ impl<'ast> Visit<'ast> for ApiGuidelinesVisitor<'_> {
     }
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
-        self.check_pub_fn(&node.attrs, &node.sig, ApiVisibility::from_syn(&node.vis));
-        let expected = has_justified_expect_disallowed(&node.attrs);
-        if expected {
-            self.expected_disallowed_depth += 1;
-        }
+        let expected = self.enter_fn_like(&node.attrs, &node.sig, &node.vis);
         visit::visit_item_fn(self, node);
         if expected {
             self.expected_disallowed_depth -= 1;
@@ -139,11 +149,7 @@ impl<'ast> Visit<'ast> for ApiGuidelinesVisitor<'_> {
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
-        self.check_pub_fn(&node.attrs, &node.sig, ApiVisibility::from_syn(&node.vis));
-        let expected = has_justified_expect_disallowed(&node.attrs);
-        if expected {
-            self.expected_disallowed_depth += 1;
-        }
+        let expected = self.enter_fn_like(&node.attrs, &node.sig, &node.vis);
         visit::visit_impl_item_fn(self, node);
         if expected {
             self.expected_disallowed_depth -= 1;

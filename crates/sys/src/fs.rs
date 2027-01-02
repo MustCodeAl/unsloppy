@@ -29,6 +29,35 @@ fn persist_temp_file(parent: &Path, target: &Path, contents: &[u8]) -> io::Resul
     Ok(())
 }
 
+/// Returns `true` when `byte` is an ASCII identifier byte (`[A-Za-z0-9_]`).
+#[must_use]
+pub const fn is_ascii_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// Reads `Cargo.toml` under `root`, returning `None` if absent or unreadable.
+#[must_use]
+pub fn read_cargo_manifest(root: &Path) -> Option<String> {
+    let manifest_path = root.join("Cargo.toml");
+    match fs::read_to_string(&manifest_path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => {
+            eprintln!(
+                "unsloppy: could not read '{}': {err}",
+                manifest_path.display()
+            );
+            None
+        }
+    }
+}
+
+/// Serializes `value` into JSON, falling back to `Value::Null` if serialization fails.
+#[must_use]
+pub fn serialize_json_or_null<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
 /// Atomically writes `contents` to `target`, refusing symlinks on `target` or its parent directory.
 ///
 /// # Errors

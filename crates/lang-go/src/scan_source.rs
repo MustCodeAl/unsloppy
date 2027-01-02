@@ -1,9 +1,9 @@
 //! Static D0 scanner for the Go `.go` source rules.
 
 use rayon::prelude::*;
-use unsloppy_engine::pack::PackScan;
-use unsloppy_scan::walker::{ScannedFile, read_file_text};
-use unsloppy_schema::types::{CodeAssumptions, FileScope, Finding, Lang};
+use unsloppy_engine::pack::{PackScan, merge_pack_scans};
+use unsloppy_scan::walker::{ScannedFile, prod_files_for_lang, read_file_text};
+use unsloppy_schema::types::{CodeAssumptions, Finding, Lang};
 
 use crate::ast::scan_go_ast;
 use crate::rules_catalog::build_go_finding;
@@ -12,38 +12,20 @@ use crate::strip::{GoStrippedLine, has_go_word, strip_go_file};
 /// Scans production `.go` files in one parallel pass returning findings and escape-hatch counts.
 #[must_use]
 pub fn scan_go_sources(files: &[ScannedFile]) -> PackScan {
-    let go_files: Vec<&ScannedFile> = files
-        .iter()
-        .filter(|f| f.lang == Lang::Go && !f.is_manifest && f.scope == FileScope::Production)
-        .collect();
+    let go_files = prod_files_for_lang(files, Lang::Go);
 
     if go_files.len() >= 8 {
         return go_files
             .par_iter()
             .map(|file| scan_single_go_file(file))
-            .reduce(PackScan::default, merge_go_scans);
+            .reduce(PackScan::default, merge_pack_scans);
     }
 
     let mut out = PackScan::default();
     for file in go_files {
-        out = merge_go_scans(out, scan_single_go_file(file));
+        out = merge_pack_scans(out, scan_single_go_file(file));
     }
     out
-}
-
-fn merge_go_scans(mut acc: PackScan, item: PackScan) -> PackScan {
-    acc.findings.extend(item.findings);
-    acc.assumptions.allow_attributes = acc
-        .assumptions
-        .allow_attributes
-        .saturating_add(item.assumptions.allow_attributes);
-    for (cap, count) in item.assumptions.capabilities {
-        if count > 0 {
-            let entry = acc.assumptions.capabilities.entry(cap).or_insert(0);
-            *entry = entry.saturating_add(count);
-        }
-    }
-    acc
 }
 
 fn scan_single_go_file(file: &ScannedFile) -> PackScan {
@@ -435,6 +417,7 @@ fn pipe_is_consumed(lines: &[GoStrippedLine]) -> bool {
 mod tests {
     use super::*;
     use unsloppy_scan::walker::new_scanned_file;
+    use unsloppy_schema::types::FileScope;
 
     #[test]
     fn falls_back_to_lexical_when_go_syntax_is_invalid() {

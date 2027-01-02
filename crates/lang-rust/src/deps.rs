@@ -46,14 +46,13 @@ impl CargoDepsReport {
                 .map(|(name, version)| NamedCrate { name, version })
                 .collect()
         };
-        serde_json::to_value(DepsPayload {
+        unsloppy_sys::serialize_json_or_null(&DepsPayload {
             total_packages: self.total_packages,
             duplicate_crates: self.duplicate_crates,
             native_tls_crates: to_named(self.native_tls_crates),
             git_crates: to_named(self.git_crates),
             declared_features: self.declared_features,
         })
-        .unwrap_or(Value::Null)
     }
 
     /// Renders this dependency audit as human-readable terminal text.

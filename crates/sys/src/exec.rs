@@ -30,6 +30,16 @@ pub struct CommandOutput {
     pub duration_ms: u64,
 }
 
+impl CommandOutput {
+    /// Iterates over trimmed stdout lines followed by trimmed stderr lines.
+    pub fn trimmed_output_lines(&self) -> impl Iterator<Item = &str> {
+        self.stdout
+            .lines()
+            .chain(self.stderr.lines())
+            .map(str::trim)
+    }
+}
+
 /// Executes `program` with `args` in `cwd`, draining pipes up to `8 MiB` and enforcing `timeout_ms`.
 ///
 /// # Errors
@@ -247,9 +257,38 @@ struct ProbeCacheKey {
     path_env: Option<OsString>,
 }
 
-static PROBE_CACHE: OnceLock<Mutex<HashMap<ProbeCacheKey, Option<String>>>> = OnceLock::new();
+/// Result of probing an external executable on `PATH`, distinguishing missing tools from broken installs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolProbe {
+    /// Binary executed cleanly (`exit_code == 0`) and returned a diagnostic version/help line.
+    Available(String),
+    /// Binary exists on `PATH`, but executing its probe command aborted or returned non-zero.
+    Broken {
+        /// Resolved executable path on disk.
+        path: PathBuf,
+        /// Process exit code, if exited normally (e.g. `134` on dyld abort).
+        exit_code: Option<i32>,
+        /// First meaningful diagnostic line captured from stderr or stdout.
+        reason: String,
+    },
+    /// Binary was not found on `PATH` (or `$CARGO_HOME/bin`).
+    Missing,
+}
 
-fn probe_cache() -> &'static Mutex<HashMap<ProbeCacheKey, Option<String>>> {
+impl ToolProbe {
+    /// Converts `self` into `Some(version)` when `Available`, or `None` for `Broken` / `Missing`.
+    #[must_use]
+    pub fn into_available(self) -> Option<String> {
+        match self {
+            Self::Available(ver) => Some(ver),
+            Self::Broken { .. } | Self::Missing => None,
+        }
+    }
+}
+
+static PROBE_CACHE: OnceLock<Mutex<HashMap<ProbeCacheKey, ToolProbe>>> = OnceLock::new();
+
+fn probe_cache() -> &'static Mutex<HashMap<ProbeCacheKey, ToolProbe>> {
     PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -283,6 +322,12 @@ pub fn binary_exists_on_path(program: &str) -> bool {
 /// Checks whether an external binary is discoverable on `PATH` in `cwd` (cached in-process per `PATH`).
 #[must_use]
 pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String> {
+    probe_tool_status(program, version_arg, cwd).into_available()
+}
+
+/// Probes an external binary in `cwd` and distinguishes `Missing` from `Broken` installs.
+#[must_use]
+pub fn probe_tool_status(program: &str, version_arg: &str, cwd: &Path) -> ToolProbe {
     probe_tool_cached(program, version_arg, cwd, ProbeScope::Workspace)
 }
 
@@ -291,15 +336,16 @@ pub fn probe_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String
 /// overrides so `unsloppy doctor` inspects system-installed tools instead of an isolated pinned toolchain.
 #[must_use]
 pub fn probe_system_tool(program: &str, version_arg: &str, cwd: &Path) -> Option<String> {
+    probe_system_tool_status(program, version_arg, cwd).into_available()
+}
+
+/// Probes an external binary against the system toolchain and distinguishes `Missing` from `Broken`.
+#[must_use]
+pub fn probe_system_tool_status(program: &str, version_arg: &str, cwd: &Path) -> ToolProbe {
     probe_tool_cached(program, version_arg, cwd, ProbeScope::System)
 }
 
-fn probe_tool_cached(
-    program: &str,
-    version_arg: &str,
-    cwd: &Path,
-    scope: ProbeScope,
-) -> Option<String> {
+fn probe_tool_cached(program: &str, version_arg: &str, cwd: &Path, scope: ProbeScope) -> ToolProbe {
     let key = ProbeCacheKey {
         program: program.to_string(),
         version_arg: version_arg.to_string(),
@@ -320,9 +366,19 @@ fn probe_tool_cached(
             } else {
                 cwd
             };
-            probe_tool_inner(program, version_arg, dir, SYSTEM_TOOLCHAIN_REMOVE_ENVS).or_else(
-                || probe_tool_inner(program, version_arg, cwd, SYSTEM_TOOLCHAIN_REMOVE_ENVS),
-            )
+            let first = probe_tool_inner(program, version_arg, dir, SYSTEM_TOOLCHAIN_REMOVE_ENVS);
+            match first {
+                ToolProbe::Available(_) => first,
+                ToolProbe::Broken { .. } | ToolProbe::Missing => {
+                    let second =
+                        probe_tool_inner(program, version_arg, cwd, SYSTEM_TOOLCHAIN_REMOVE_ENVS);
+                    if matches!(second, ToolProbe::Available(_)) {
+                        second
+                    } else {
+                        first
+                    }
+                }
+            }
         }
         ProbeScope::Workspace => probe_tool_inner(program, version_arg, cwd, &[]),
     };
@@ -332,20 +388,45 @@ fn probe_tool_cached(
     result
 }
 
+fn extract_probe_failure(output: &CommandOutput) -> (Option<i32>, String) {
+    if output.timed_out {
+        return (
+            output.exit_code,
+            "timed out while probing tool version".to_string(),
+        );
+    }
+    let diag = output
+        .stderr
+        .lines()
+        .chain(output.stdout.lines())
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map_or_else(
+            || "failed to execute with no diagnostic output".to_string(),
+            sanitize_terminal_text,
+        );
+    (output.exit_code, diag)
+}
+
 fn probe_tool_inner(
     program: &str,
     version_arg: &str,
     cwd: &Path,
     remove_envs: &[&str],
-) -> Option<String> {
-    if !binary_exists_on_path(program) {
-        return None;
-    }
-    if let Ok(output) = run_command_inner(program, &[version_arg], &[], remove_envs, cwd, 4_000)
-        && let Some(line) = extract_probe_line(&output)
-    {
-        return Some(line);
-    }
+) -> ToolProbe {
+    let Some(bin_path) = resolve_binary_on_path(program) else {
+        return ToolProbe::Missing;
+    };
+    let (exit_code, reason) =
+        match run_command_inner(program, &[version_arg], &[], remove_envs, cwd, 4_000) {
+            Ok(output) => {
+                if let Some(line) = extract_probe_line(&output) {
+                    return ToolProbe::Available(line);
+                }
+                extract_probe_failure(&output)
+            }
+            Err(err) => (None, sanitize_terminal_text(&err)),
+        };
     if let Some(subcmd) = program.strip_prefix("cargo-") {
         for (bin, args) in [
             (program, [subcmd, version_arg].as_slice()),
@@ -355,18 +436,22 @@ fn probe_tool_inner(
             if let Ok(output) = run_command_inner(bin, args, &[], remove_envs, cwd, 4_000)
                 && let Some(line) = extract_probe_line(&output)
             {
-                return Some(line);
+                return ToolProbe::Available(line);
             }
         }
     }
-    None
+    ToolProbe::Broken {
+        path: bin_path,
+        exit_code,
+        reason,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{binary_exists_on_path, probe_tool};
+    use super::{ToolProbe, binary_exists_on_path, probe_tool, probe_tool_status};
 
     #[test]
     fn nonexistent_binary_short_circuits_without_false_positive() {
@@ -381,5 +466,55 @@ mod tests {
             )
             .is_none()
         );
+        assert_eq!(
+            probe_tool_status(
+                "unsloppy_definitely_missing_binary_9f8e7d",
+                "--version",
+                Path::new("."),
+            ),
+            ToolProbe::Missing
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_tool_status_distinguishes_available_and_broken_binaries() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ok_bin = tmp.path().join("fake-ok-tool");
+        std::fs::write(&ok_bin, "#!/bin/sh\necho 'fake-ok-tool 1.2.3'\n").expect("write ok bin");
+        let mut perms = std::fs::metadata(&ok_bin).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&ok_bin, perms).expect("chmod ok");
+        assert_eq!(
+            probe_tool_status(&ok_bin.to_string_lossy(), "--version", tmp.path()),
+            ToolProbe::Available("fake-ok-tool 1.2.3".to_string())
+        );
+
+        let broken_bin = tmp.path().join("fake-broken-tool");
+        std::fs::write(
+            &broken_bin,
+            "#!/bin/sh\necho 'dyld: Library not loaded: libmissing.1.dylib' >&2\nexit 134\n",
+        )
+        .expect("write broken bin");
+        let mut perms = std::fs::metadata(&broken_bin).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&broken_bin, perms).expect("chmod broken");
+        let probe = probe_tool_status(&broken_bin.to_string_lossy(), "--version", tmp.path());
+        assert!(
+            matches!(probe, ToolProbe::Broken { .. }),
+            "expected ToolProbe::Broken, got {probe:?}"
+        );
+        if let ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } = probe
+        {
+            assert_eq!(path, broken_bin);
+            assert_eq!(exit_code, Some(134));
+            assert!(reason.contains("libmissing.1.dylib"), "reason={reason}");
+        }
     }
 }

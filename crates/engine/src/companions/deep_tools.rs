@@ -8,9 +8,13 @@ use std::path::Path;
 use serde_json::Value;
 use unsloppy_schema::config::{env_flag, resolve_state_file};
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
-use unsloppy_sys::{probe_tool, run_command_bounded};
+use unsloppy_sys::probe_tool;
 
-use crate::companion_util::{normalize_path, normalize_rule_id};
+use crate::companion_util::{
+    JsonCompanionSpec, companion_fix, companion_why, extract_items_array, extract_line_number,
+    first_str, infer_lang_from_path, normalize_path, normalize_rule_id, parse_json_value,
+    parse_severity, run_json_companion, run_nonzero_command,
+};
 
 const TOOL_TIMEOUT_MS: u64 = 20_000;
 
@@ -43,24 +47,26 @@ fn collect_llvm_cov_findings(root: &Path, min_cov_lines: Option<u8>) -> Vec<Find
     if probe_tool("cargo-llvm-cov", "--version", root).is_none() {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
-        "cargo",
-        &["llvm-cov", "--workspace", "--json", "--summary-only"],
+    let Some(stdout) = run_json_companion(
         root,
-        TOOL_TIMEOUT_MS,
+        &JsonCompanionSpec {
+            probe_program: "cargo-llvm-cov",
+            help_args: &["llvm-cov", "--help"],
+            json_flag: "--json",
+            run_program: "cargo",
+            run_args: &["llvm-cov", "--workspace", "--json", "--summary-only"],
+            timeout_ms: TOOL_TIMEOUT_MS,
+        },
     ) else {
         return Vec::new();
     };
-    if out.timed_out || out.stdout.trim().is_empty() {
-        return Vec::new();
-    }
-    parse_llvm_cov_json(root, &out.stdout, threshold)
+    parse_llvm_cov_json(root, &stdout, threshold)
 }
 
 /// Parses `cargo llvm-cov --json --summary-only` into `CARGO_LLVM_COV_LOW_COVERAGE` findings.
 #[must_use]
 pub(crate) fn parse_llvm_cov_json(root: &Path, stdout: &str, min_lines_pct: f64) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -224,7 +230,7 @@ fn collect_rust_anything_findings(root: &Path) -> Vec<Finding> {
     {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
+    let Some(out) = run_nonzero_command(
         "rust-anything",
         &["obligations", ".", "--check"],
         root,
@@ -232,9 +238,6 @@ fn collect_rust_anything_findings(root: &Path) -> Vec<Finding> {
     ) else {
         return Vec::new();
     };
-    if out.timed_out || out.exit_code == Some(0) {
-        return Vec::new();
-    }
     let combined = format!("{}\n{}", out.stdout, out.stderr);
     parse_rust_anything_output(root, &combined)
 }
@@ -243,41 +246,52 @@ fn collect_rust_anything_findings(root: &Path) -> Vec<Finding> {
 #[must_use]
 pub(crate) fn parse_rust_anything_output(root: &Path, raw: &str) -> Vec<Finding> {
     let mut out = Vec::new();
-    if let Ok(val) = serde_json::from_str::<Value>(raw)
-        && let Some(items) = val
-            .get("gaps")
-            .or_else(|| val.get("obligations"))
-            .or_else(|| val.get("diffs"))
-            .and_then(Value::as_array)
+    if let Some(val) = parse_json_value(raw)
+        && let Some(items) = extract_items_array(
+            &val,
+            &[
+                "gaps",
+                "obligations",
+                "diffs",
+                "findings",
+                "diagnostics",
+                "issues",
+            ],
+        )
     {
         for item in items {
-            let kind = item
-                .get("kind")
-                .or_else(|| item.get("status"))
-                .and_then(Value::as_str)
+            let Some(obj) = item.as_object() else {
+                continue;
+            };
+            let kind = first_str(obj, &["rule_id", "rule", "code", "kind", "status"])
                 .unwrap_or("OBLIGATION_GAP");
-            let file = item
-                .get("file")
-                .or_else(|| item.get("crate"))
-                .and_then(Value::as_str)
+            let file = first_str(obj, &["file", "path", "crate"])
                 .map_or_else(|| ".".to_string(), |p| normalize_path(root, p));
-            let msg = item
-                .get("message")
-                .or_else(|| item.get("summary"))
-                .and_then(Value::as_str)
+            let line = extract_line_number(obj);
+            let severity =
+                first_str(obj, &["severity", "level"]).map_or(Severity::Error, parse_severity);
+            let msg = first_str(obj, &["message", "summary", "what"])
                 .unwrap_or("Rust port differs from recorded original behavior");
+            let why = companion_why(obj).unwrap_or_else(|| {
+                "Incremental Rust port does not yet match all recorded original behavior or obligations."
+                    .to_string()
+            });
+            let fix = companion_fix(obj).unwrap_or_else(|| {
+                "Run `rust-anything diff` to inspect behavioral mismatches and re-run `rust-anything obligations . --check`."
+                    .to_string()
+            });
             out.push(Finding {
-                    rule_id: normalize_rule_id("RUST_ANYTHING_", kind),
-                    lang: Lang::Rust,
-                    layer: Layer::RuntimeD2,
-                    severity: Severity::Error,
-                    file,
-                    line: 1,
-                    what: format!("rust-anything: {msg}"),
-                    why: "Incremental Rust port does not yet match all recorded original behavior or obligations.".to_string(),
-                    fix: "Run `rust-anything diff` to inspect behavioral mismatches and re-run `rust-anything obligations . --check`.".to_string(),
-                    snippet: msg.to_string(),
-                });
+                rule_id: normalize_rule_id("RUST_ANYTHING_", kind),
+                lang: Lang::Rust,
+                layer: Layer::RuntimeD2,
+                severity,
+                file,
+                line,
+                what: format!("rust-anything: {msg}"),
+                why,
+                fix,
+                snippet: msg.to_string(),
+            });
         }
         return out;
     }
@@ -317,73 +331,79 @@ fn collect_fast_anything_findings(root: &Path) -> Vec<Finding> {
     {
         return Vec::new();
     }
-    let Ok(out) = run_command_bounded(
-        "fast-anything",
-        &["context", "--json"],
+    let Some(stdout) = run_json_companion(
         root,
-        TOOL_TIMEOUT_MS,
+        &JsonCompanionSpec {
+            probe_program: "fast-anything",
+            help_args: &["context", "--help"],
+            json_flag: "--json",
+            run_program: "fast-anything",
+            run_args: &["context", "--json"],
+            timeout_ms: TOOL_TIMEOUT_MS,
+        },
     ) else {
         return Vec::new();
     };
-    if out.timed_out || out.stdout.trim().is_empty() {
-        return Vec::new();
-    }
-    parse_fast_anything_json(root, &out.stdout)
+    parse_fast_anything_json(root, &stdout)
 }
 
 /// Parses `fast-anything context --json` / `check --json` hotspots and regressions into `FAST_ANYTHING_*` findings.
 #[must_use]
 pub(crate) fn parse_fast_anything_json(root: &Path, stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
-    let Some(items) = val
-        .get("hotspots")
-        .or_else(|| val.get("findings"))
-        .or_else(|| val.get("regressions"))
-        .and_then(Value::as_array)
-    else {
+    let Some(items) = extract_items_array(
+        &val,
+        &[
+            "hotspots",
+            "findings",
+            "regressions",
+            "diagnostics",
+            "issues",
+        ],
+    ) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for item in items {
-        let kind = item
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("HOTSPOT");
-        let file = item
-            .get("file")
-            .and_then(Value::as_str)
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let kind = first_str(obj, &["rule_id", "rule", "code", "kind"]).unwrap_or("HOTSPOT");
+        let file = first_str(obj, &["file", "path"])
             .map_or_else(|| ".".to_string(), |p| normalize_path(root, p));
-        let line = item
-            .get("line")
-            .and_then(Value::as_u64)
-            .and_then(|n| usize::try_from(n).ok())
-            .unwrap_or(1)
-            .max(1);
-        let msg = item
-            .get("summary")
-            .or_else(|| item.get("function"))
-            .and_then(Value::as_str)
+        let line = extract_line_number(obj);
+        let msg = first_str(obj, &["summary", "message", "function", "what"])
             .unwrap_or("Performance hotspot or regression detected");
         let is_regression = kind.eq_ignore_ascii_case("regression");
-        out.push(Finding {
-            rule_id: normalize_rule_id("FAST_ANYTHING_", kind),
-            lang: Lang::Agnostic,
-            layer: Layer::RuntimeD2,
-            severity: if is_regression {
+        let severity = first_str(obj, &["severity", "level"]).map_or(
+            if is_regression {
                 Severity::Error
             } else {
                 Severity::Warning
             },
+            parse_severity,
+        );
+        let why = companion_why(obj).unwrap_or_else(|| {
+            "Measured runtime or memory bottleneck identified by fast-anything profiling."
+                .to_string()
+        });
+        let fix = companion_fix(obj).unwrap_or_else(|| {
+            "Run `fast-anything plan --auto` or test a verified optimization in a private copy."
+                .to_string()
+        });
+        let lang = infer_lang_from_path(&file);
+        out.push(Finding {
+            rule_id: normalize_rule_id("FAST_ANYTHING_", kind),
+            lang,
+            layer: Layer::RuntimeD2,
+            severity,
             file,
             line,
             what: format!("fast-anything ({kind}): {msg}"),
-            why: "Measured runtime or memory bottleneck identified by fast-anything profiling."
-                .to_string(),
-            fix:
-                "Run `fast-anything plan --auto` or test a verified optimization in a private copy."
-                    .to_string(),
+            why,
+            fix,
             snippet: msg.to_string(),
         });
     }
@@ -423,5 +443,48 @@ mod tests {
         assert_eq!(faf.len(), 1);
         assert_eq!(faf[0].rule_id, "FAST_ANYTHING_HOTSPOT");
         assert_eq!(faf[0].line, 88);
+    }
+
+    #[test]
+    fn preserves_future_fields_and_companion_guidance_in_deep_tools() {
+        let ra = r#"banner line
+        {
+            "schema": 2,
+            "diagnostics": [{
+                "rule": "future_parity_drift",
+                "file": "crates/port/src/codec.rs",
+                "line": 55,
+                "severity": "warning",
+                "message": "Rounding differs on NaN",
+                "why": "IEEE-754 tie-breaking diverges from baseline.",
+                "fix": "Match upstream round_ties_even."
+            }]
+        }"#;
+        let raf = parse_rust_anything_output(Path::new("/repo"), ra);
+        assert_eq!(raf.len(), 1);
+        assert_eq!(raf[0].rule_id, "RUST_ANYTHING_FUTURE_PARITY_DRIFT");
+        assert_eq!(raf[0].severity, Severity::Warning);
+        assert_eq!(raf[0].line, 55);
+        assert_eq!(raf[0].why, "IEEE-754 tie-breaking diverges from baseline.");
+        assert_eq!(raf[0].fix, "Match upstream round_ties_even.");
+
+        let fa = r#"{
+            "diagnostics": [{
+                "code": "future_alloc_spike",
+                "file": "src/engine.ts",
+                "line": 41,
+                "severity": "error",
+                "summary": "Per-iteration buffer allocation",
+                "rationale": "Allocates 12 MiB/s on hot path.",
+                "suggestion": "Hoist reusable buffer outside loop."
+            }]
+        }"#;
+        let faf = parse_fast_anything_json(Path::new("/repo"), fa);
+        assert_eq!(faf.len(), 1);
+        assert_eq!(faf[0].rule_id, "FAST_ANYTHING_FUTURE_ALLOC_SPIKE");
+        assert_eq!(faf[0].lang, Lang::TypeScript);
+        assert_eq!(faf[0].severity, Severity::Error);
+        assert_eq!(faf[0].why, "Allocates 12 MiB/s on hot path.");
+        assert_eq!(faf[0].fix, "Hoist reusable buffer outside loop.");
     }
 }

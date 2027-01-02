@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use unsloppy_schema::glob::waiver_path_matches;
-use unsloppy_schema::time::{ExpiryCheck, check_expiry, now_utc_iso8601};
+use unsloppy_schema::time::{is_valid_ymd_date, is_waiver_expired, now_utc_iso8601};
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity, Waiver};
 use unsloppy_sys::atomic_write;
 
@@ -68,7 +68,7 @@ pub fn record_project_waiver(
 ) -> Result<Waiver, String> {
     validate_reason(reason)?;
     if let Some(exp) = expires_on
-        && check_expiry(exp, exp) == ExpiryCheck::InvalidDate
+        && !is_valid_ymd_date(exp)
     {
         return Err(format!(
             "Invalid expiration date '{exp}'. Expected strict YYYY-MM-DD format (for example, 2026-12-31)."
@@ -128,10 +128,7 @@ pub fn apply_waivers(
     let mut active_project_waiver_labels = Vec::new();
 
     for (idx, w) in project_waivers.iter().enumerate() {
-        let expired = w
-            .expires_on
-            .as_deref()
-            .is_some_and(|exp| check_expiry(exp, today_ymd) == ExpiryCheck::Expired);
+        let expired = is_waiver_expired(w, today_ymd);
         if expired {
             expired_waivers += 1;
             let exp_date = w.expires_on.as_deref().unwrap_or("unknown");

@@ -11,7 +11,9 @@ use unsloppy_engine::step_exec::{
 use unsloppy_schema::types::{Layer, RepoConfig, Status, StepResult};
 use unsloppy_sys::{probe_tool, run_command_bounded};
 
-use super::helpers::parse_cargo_test_counts;
+use super::helpers::{
+    latest_semver_baseline_tag, parse_cargo_test_counts, probe_deslopfy_subcommand_version,
+};
 
 pub(crate) fn find_deny_config(root: &Path) -> Option<PathBuf> {
     let mut cur = Some(root);
@@ -30,7 +32,7 @@ pub(crate) fn is_binary_only_single_crate(root: &Path) -> bool {
     if root.join("src/lib.rs").is_file() {
         return false;
     }
-    let Ok(toml) = std::fs::read_to_string(root.join("Cargo.toml")) else {
+    let Some(toml) = unsloppy_sys::read_cargo_manifest(root) else {
         return false;
     };
     !toml.contains("[workspace]") && !toml.contains("[lib]")
@@ -78,7 +80,7 @@ pub(crate) fn run_machete_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
             &["shear"],
             root,
             "No unused Cargo dependencies found (cargo-shear)",
-            "Unused dependencies found by cargo-shear — remove them to speed up builds.",
+            "Unused dependencies found by cargo-shear; remove them to speed up builds.",
         );
     }
     if probe_tool("cargo-machete", "--version", root).is_none() {
@@ -104,13 +106,9 @@ pub(crate) fn run_deslop_please_step(root: &Path, cfg: &RepoConfig) -> StepResul
 pub(crate) fn run_deslopfy_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
     const MIN_DESLOPFY_VERSION: (u64, u64, u64) = (0, 5, 0);
     let direct_ver = probe_tool("cargo-deslopfy", "--version", root);
-    let detected_ver = direct_ver.clone().or_else(|| {
-        run_command_bounded("cargo", &["deslopfy", "--version"], root, 3_000)
-            .ok()
-            .filter(|out| out.exit_code == Some(0))
-            .map(|out| out.stdout.trim().to_string())
-            .filter(|s| !s.is_empty())
-    });
+    let detected_ver = direct_ver
+        .clone()
+        .or_else(|| probe_deslopfy_subcommand_version(root));
     let available = detected_ver.is_some()
         || run_command_bounded("cargo", &["deslopfy", "--help"], root, 3_000)
             .is_ok_and(|out| out.exit_code == Some(0));
@@ -144,10 +142,7 @@ pub(crate) fn run_deslopfy_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
         .ok()
         .filter(|o| !o.timed_out)
         .map_or_default(|o| {
-            o.stdout
-                .lines()
-                .chain(o.stderr.lines())
-                .map(str::trim)
+            o.trimmed_output_lines()
                 .filter(|l| l.starts_with("deslopfy: warning:"))
                 .take(8)
                 .map(ToString::to_string)
@@ -159,9 +154,9 @@ pub(crate) fn run_deslopfy_step(root: &Path, _cfg: &RepoConfig) -> StepResult {
             || o.stdout.contains("cargo deslopfy baseline")
     });
     let fail_summary = if stale_baseline {
-        "deslopfy baseline is stale (violation counts shrunk) — run `cargo deslopfy baseline` to regenerate deslopfy-baseline.toml."
+        "deslopfy baseline is stale (violation counts shrunk): run `cargo deslopfy baseline` to regenerate deslopfy-baseline.toml."
     } else {
-        "deslopfy reported AI-slop or bug-prone Rust patterns — fix the findings or configure deslopfy.toml."
+        "deslopfy reported AI-slop or bug-prone Rust patterns: fix the findings or configure deslopfy.toml."
     };
     let mut step = step_from_command_output(
         "rust_deslopfy",
@@ -196,4 +191,65 @@ pub(crate) fn run_test_cmd_step(
         step_from_command_output(name, program, timeout_ms, outcome, ok_summary, fail_summary);
     step.test_counts = counts;
     step
+}
+
+pub(super) fn build_semver_checks_args(root: &Path, baseline_tag: Option<&str>) -> Vec<String> {
+    let mut args = vec!["semver-checks".to_string(), "check-release".to_string()];
+    let manifest = unsloppy_sys::read_cargo_manifest(root).unwrap_or_default();
+    if manifest.contains("[workspace]") {
+        args.push("--workspace".to_string());
+    }
+    if let Some(tag) = baseline_tag
+        && !tag.trim().is_empty()
+    {
+        args.push("--baseline-rev".to_string());
+        args.push(tag.trim().to_string());
+    }
+    args
+}
+
+pub(super) fn run_semver_checks_step(root: &Path) -> StepResult {
+    if probe_tool("cargo-semver-checks", "--version", root).is_none() {
+        return missing_tool_step(
+            "rust_semver_checks",
+            "cargo install cargo-semver-checks --locked",
+        );
+    }
+    let baseline = latest_semver_baseline_tag(root);
+    let owned = build_semver_checks_args(root, baseline.as_deref());
+    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+    run_bounded_step(
+        "rust_semver_checks",
+        "cargo",
+        &refs,
+        root,
+        "Public library API passed semver compatibility checks",
+        "cargo-semver-checks detected a semver-breaking public API change.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_checks_args_include_workspace_and_baseline_rev() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/a\"]\n",
+        )
+        .expect("write Cargo.toml");
+        let args = build_semver_checks_args(tmp.path(), Some("v0.10.2"));
+        assert_eq!(
+            args,
+            vec![
+                "semver-checks",
+                "check-release",
+                "--workspace",
+                "--baseline-rev",
+                "v0.10.2",
+            ]
+        );
+    }
 }

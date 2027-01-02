@@ -11,7 +11,7 @@ use unsloppy_sys::{Style, Tone, run_command_bounded};
 
 use crate::args::{CliOutput, InstallMethodArg, McpProvider, McpScope};
 use crate::cmd_mcp::{McpOp, handle_mcp_mutate_quiet};
-use crate::io_out::{write_eyre_suggestion, write_out};
+use crate::io_out::{write_diag_suggestion, write_out};
 
 const REPO_SLUG: &str = "MustCodeAl/unsloppy";
 const REPO_GIT_URL: &str = "https://github.com/MustCodeAl/unsloppy.git";
@@ -317,7 +317,7 @@ pub(crate) fn handle_upgrade(req: UpgradeRequest<'_>) -> i32 {
                         json!({ "error": err.to_string(), "current": current })
                     ));
                 } else {
-                    write_eyre_suggestion(
+                    write_diag_suggestion(
                         format!("Upgrade check failed: {err}"),
                         "Verify network access or pass an explicit release tag with `--version`.",
                     );
@@ -464,7 +464,7 @@ pub(crate) fn handle_config(cwd: &Path, output: CliOutput) -> i32 {
     let (cfg, sources) = match load_repo_config_with_sources(cwd) {
         Ok(res) => res,
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Config error: {err}"),
                 "Fix syntax or unknown keys in `unsloppy.toml`, or run `unsloppy init --dry-run` to inspect defaults.",
             );

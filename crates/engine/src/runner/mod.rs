@@ -8,15 +8,23 @@ use unsloppy_schema::types::Lang;
 use unsloppy_sys::atomic_write;
 
 mod check;
+mod check_tracks;
 mod gate;
 mod helpers;
 
-pub use self::check::{ApplyMode, CheckOptions, CheckReport, GateOptions, GateReport, run_check};
+pub use self::check::{
+    ApplyMode, CheckOptions, CheckReport, GateOptions, GateReport, recompute_summary_counts,
+    run_check,
+};
 use self::check::{load_engine_config, run_check_internal, select_packs};
 pub use self::gate::run_gate;
 pub use crate::native_cache::{CachePolicy, CacheStats};
 pub use crate::pack::{CompanionMode, HunkFilter, ScanScope};
 use crate::pack::{DoctorCheck, InitAction, InitExecutable, LanguagePack};
+pub use crate::scheduler::{
+    FileGlobFilter, ResourceGroup, ScheduledStep, SchedulerTelemetry, StepAccess, StepOutcome,
+    StepRecord, StepScheduler, merge_and_dedup_findings, partition_file_batches, resolve_max_jobs,
+};
 
 /// Runs environment and toolchain diagnostic probes concurrently via `std::thread::scope`.
 #[must_use]

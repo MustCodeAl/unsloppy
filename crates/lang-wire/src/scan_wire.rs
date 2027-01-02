@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use rayon::prelude::*;
 use unsloppy_scan::walker::{ScannedFile, read_file_text};
-use unsloppy_schema::types::{FileScope, Finding, Lang, Layer, RepoConfig, Severity};
+use unsloppy_schema::types::{Finding, Lang, Layer, RepoConfig, Severity};
 
 use crate::rules_catalog::WIRE_RULES;
 
@@ -142,11 +142,7 @@ pub fn scan_wire_contracts(files: &[ScannedFile], config: &RepoConfig) -> Vec<Fi
 
     let targets: Vec<&ScannedFile> = files
         .iter()
-        .filter(|f| {
-            !f.is_manifest
-                && f.scope == FileScope::Production
-                && matches!(f.lang, Lang::Rust | Lang::Go | Lang::TypeScript)
-        })
+        .filter(|f| f.is_prod_source() && unsloppy_scan::is_compiled_app_lang(f.lang))
         .collect();
 
     let per_file: Vec<FileWireScan<'_>> = if targets.len() >= 8 {

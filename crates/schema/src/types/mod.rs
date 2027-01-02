@@ -286,6 +286,28 @@ pub struct RepoConfig {
     pub ts_tla_specs: Vec<String>,
     /// Optional project-specific declarative rules from `[[custom_rules]]`.
     pub custom_rules: Vec<CustomRule>,
+    /// Optional `auditmysite` live-URL SARIF gate settings (`[auditmysite]`).
+    pub auditmysite: Option<AuditmysiteConfig>,
+}
+
+/// Optional configuration for `auditmysite` live-URL SARIF gate auditing (`[auditmysite]` in `unsloppy.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuditmysiteConfig {
+    /// Target URLs to audit during `unsloppy gate`.
+    pub urls: Vec<String>,
+    /// Optional relative path to a cached SARIF 2.1.0 report (default `.unsloppy/auditmysite.sarif`).
+    pub report: Option<String>,
+    /// Optional WCAG conformance level (`A`, `AA`, `AAA`).
+    pub level: Option<String>,
+    /// Optional modules passed via `--modules`.
+    pub modules: Vec<String>,
+    /// Optional interactive audit mode (`off`, `basic`, `full`).
+    pub interactive: Option<String>,
+    /// Optional sitemap URL passed via `--sitemap`.
+    pub sitemap: Option<String>,
+    /// Optional browser executable path passed via `--browser-path`.
+    pub browser_path: Option<String>,
 }
 
 impl RepoConfig {
@@ -331,6 +353,31 @@ impl Default for RepoConfig {
             ts_layer_order: Vec::new(),
             ts_tla_specs: Vec::new(),
             custom_rules: Vec::new(),
+            auditmysite: None,
         }
     }
+}
+
+/// Execution outcome for a single external companion during `check` or `gate`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CompanionState {
+    /// Companion executed live during this run.
+    Ran,
+    /// Companion findings were reused from the metadata-keyed cache.
+    Cached,
+    /// Companion was skipped with an explicit, human-readable reason.
+    Skipped {
+        /// Short skip reason such as `no matching files`, `phase`, or `not installed`.
+        reason: String,
+    },
+}
+
+/// Summary record for one external companion tool executed or evaluated during a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompanionStatus {
+    /// Companion identifier (`deslopfy`, `deslop-please`, `oxlint`/`biome`, `zizmor`, etc.).
+    pub name: String,
+    /// Recorded disposition (`Ran`, `Cached`, or `Skipped { reason }`).
+    pub state: CompanionState,
 }

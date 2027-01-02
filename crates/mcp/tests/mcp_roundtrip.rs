@@ -42,10 +42,11 @@ fn rmcp_server_info_tools_and_prompts_metadata_are_complete() {
     assert_eq!(info.server_info.name, "unsloppy");
     assert_eq!(info.server_info.version, env!("CARGO_PKG_VERSION"));
     assert!(info.capabilities.tools.is_some());
+    assert!(info.capabilities.resources.is_some());
     assert!(info.capabilities.prompts.is_some());
 
     let tools = server.list_tool_defs();
-    assert_eq!(tools.len(), 16);
+    assert_eq!(tools.len(), 21);
     for expected in [
         "unsloppy_doctor",
         "unsloppy_check",
@@ -63,6 +64,11 @@ fn rmcp_server_info_tools_and_prompts_metadata_are_complete() {
         "unsloppy_hooks_install",
         "unsloppy_batch_script",
         "unsloppy_history",
+        "unsloppy_live_check_buffer",
+        "unsloppy_live_diagnostics",
+        "unsloppy_live_suggest_fix",
+        "unsloppy_live_hover_rule",
+        "unsloppy_live_watch",
     ] {
         assert!(
             tools.iter().any(|t| t.name.as_ref() == expected),
@@ -130,10 +136,31 @@ async fn rmcp_duplex_protocol_roundtrip_handles_initialize_tools_and_prompts() {
     let tools = tools_resp["result"]["tools"]
         .as_array()
         .expect("JSON value should be an array");
-    assert_eq!(tools.len(), 16);
+    assert_eq!(tools.len(), 21);
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_check"));
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_batch_script"));
     assert!(tools.iter().any(|t| t["name"] == "unsloppy_history"));
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["name"] == "unsloppy_live_check_buffer")
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["name"] == "unsloppy_live_diagnostics")
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["name"] == "unsloppy_live_suggest_fix")
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["name"] == "unsloppy_live_hover_rule")
+    );
+    assert!(tools.iter().any(|t| t["name"] == "unsloppy_live_watch"));
 
     // 3. prompts/list + prompts/get
     let prompts_resp = send_and_recv(

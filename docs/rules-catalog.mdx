@@ -1,6 +1,6 @@
 ---
-title: "Rules Catalog (122 Native Rules)"
-description: "Complete reference for all 122 native deterministic D0 rules (18 CORE_*, 16 UI_*, 53 RUST_* including BeautifulRust, ANSSI Secure Rust, and Clippy delegation, 18 GO_*, 11 TS_*, 4 WIRE_*), Twelve-Factor checks, companion rules, custom rules, scoped exceptions, and human-only waivers."
+title: "Rules Catalog (124 Native Rules)"
+description: "Complete reference for all 124 native deterministic D0 rules (20 CORE_*, 18 UI_*, 53 RUST_* including BeautifulRust, ANSSI Secure Rust, and Clippy delegation, 18 GO_*, 11 TS_*, 4 WIRE_*), Twelve-Factor checks, companion rules, custom rules, scoped exceptions, and human-only waivers."
 keywords:
   - rules catalog
   - RUST_PROD_UNWRAP
@@ -9,9 +9,9 @@ keywords:
   - UI_WCAG_LOW_CONTRAST
 ---
 
-<Badge color="blue">v0.10.0</Badge>{" "}
-<Badge color="green">122 Native D0 Rules</Badge>{" "}
-<Badge color="purple">18 CORE · 16 UI / WCAG</Badge>{" "}
+<Badge color="blue">v0.11.0</Badge>{" "}
+<Badge color="green">124 Native D0 Rules</Badge>{" "}
+<Badge color="purple">20 CORE · 18 UI / WCAG</Badge>{" "}
 <Badge color="teal">53 RUST · 18 GO · 11 TS · 4 WIRE</Badge>
 
 <Columns cols={2}>
@@ -26,12 +26,12 @@ keywords:
 
 </Columns>
 
-`unsloppy check` executes **122 deterministic `D0` static rules** across `CORE_*` (18), `UI_*` (16), `RUST_*` (53), `GO_*` (18), `TS_*` (11), and `WIRE_*` (4) in under 500 ms without invoking a compiler or an LLM. When installed in your workspace, it also ingests Turso-cached findings from `deslop-please` (`v0.3.0+`), `cargo-deslopfy` (`v0.5.0+`), `anti-slop` (`v4.1+`), `tokensave`, and Rust ecosystem tools (`cargo-audit`, `cargo-outdated`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, `cargo-anneal`, `cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`).
+`unsloppy check` executes **124 deterministic `D0` static rules** across `CORE_*` (20), `UI_*` (18), `RUST_*` (53), `GO_*` (18), `TS_*` (11), and `WIRE_*` (4) in under 500 ms without invoking a compiler or an LLM. When installed in your workspace, it also ingests Turso-cached findings from `deslop-please` (`v0.3.0+`), `cargo-deslopfy` (`v0.5.0+`), `anti-slop` (`v4.1+`), `tokensave`, and Rust ecosystem tools (`cargo-audit`, `cargo-outdated`, `cargo-vet`, `cargo-hakari`, `cargo-geiger`, `cargo-anneal`, `cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`).
 
 Every finding reports **What failed**, **Why it matters**, and **Exact Fix instructions**, and can be inspected from the CLI or MCP:
 
 ```bash
-unsloppy rules                         # list all 122 native D0 rules
+unsloppy rules                         # list all 124 native D0 rules
 unsloppy rules --lang rust             # filter by rust, go, typescript (ts), wire, or agnostic
 unsloppy rules --query timeout         # search IDs, summaries, rationales, and fixes
 unsloppy rules show RUST_PROD_UNWRAP   # print full summary, why, and fix for one rule
@@ -225,9 +225,9 @@ Enforced across all scannable source files, manifests, waivers, workspace crate 
 - **Why it matters:** Decorative `// ========` banners, `} // end if` markers, and vague `// TODO: improve this` comments add reading noise without explaining intent.
 - **How to fix:** Delete decorative separators and obvious narration; keep only concise comments that explain non-obvious invariants, trade-offs, or constraints.
 
-#### Native UI, Accessibility & Copy Rules (`UI_*`, 16 Rules)
+#### Native UI, Accessibility & Copy Rules (`UI_*`, 18 Rules)
 
-Backed natively by `cssparser`, `csscolorparser`, and `scraper` with zero browser or JS runtime dependency. `UI_WCAG_LOW_CONTRAST` evaluates WCAG 2.x relative luminance contrast directly in Rust:
+Backed natively by `a11y-static`, `html-conform`, `cssparser`, `csscolorparser`, and `scraper` with zero browser or JS runtime dependency. `UI_WCAG_LOW_CONTRAST` evaluates WCAG 2.x relative luminance contrast directly in Rust:
 
 $$
 \text{Contrast Ratio} = \frac{L_1 + 0.05}{L_2 + 0.05} \ge 4.5 \quad (\text{or } 3.0 \text{ for } 18\text{px+ large text})
@@ -249,6 +249,8 @@ $$
 - **`UI_SKIPPED_HEADING_LEVEL`** (`warning`): Document heading skips one or more heading levels (for example `<h1>` directly to `<h3>`, WCAG 1.3.1).
 - **`UI_POSITIVE_TABINDEX`** (`warning`): Element sets a positive `tabindex` (`> 0`), overriding natural DOM keyboard focus order (WCAG 2.4.3).
 - **`UI_TRANSITION_ALL`** (`warning`): Stylesheet or component uses `transition: all` / `transition-all` instead of explicit composited properties.
+- **`UI_A11Y_STATIC`** (`warning`): Static WCAG 2.2 HTML and local CSS cascade accessibility engine (`UI_A11Y_*`, backed by `a11y-static`).
+- **`UI_HTML_CONFORM`** (`error`): HTML5 parser, RELAX NG schema, Schematron, importmap, table-grid, and CSP audit (`UI_HTML_*`, backed by `html-conform`).
 
 #### Examples (`CORE_*`)
 
@@ -1464,9 +1466,9 @@ source.addEventListener("turn_completed", onTurn);
 
 During `unsloppy check` (and `unsloppy gate`), `unsloppy` runs installed companion collectors in parallel (`crates/engine/src/companion_findings.rs`) and merges their diagnostics into the unified `Finding` stream (respecting `disabled_rules`, `exclude_dirs`, `--lang`, `--changed`, and `(rule_id, file, line)` deduplication). Set `UNSLOPPY_SKIP_EXTERNAL_FINDINGS=1` to run pure native `D0` only.
 
-### 3.1 `DESLOP_PLEASE_*` (`deslop-please` v0.3.0+)
+### 3.1 `DESLOP_PLEASE_*` (`deslop-please` v0.3.0+, v0.4.0+ recommended)
 
-Executed when a supported manifest exists (`Cargo.toml`, `go.mod`/`go.work`, `package.json`/`tsconfig.json`/`jsconfig.json`, `pyproject.toml`, `Package.swift`, `pom.xml`, `build.gradle*`, `CMakeLists.txt`, `meson.build`, etc.). All 7 structural lints plus stale-allowlist tracking map directly from `crates/engine/src/companion_deslop_please.rs`:
+Executed when a supported manifest exists (`Cargo.toml`, `go.mod`/`go.work`, `package.json`/`tsconfig.json`/`jsconfig.json`, `pyproject.toml`, `Package.swift`, `pom.xml`, `build.gradle*`, `CMakeLists.txt`, `meson.build`, etc.). All 9 structural lints (7 in v0.3.x plus `repeated-work` and `repeated-logic` in v0.4.0+) plus stale-allowlist tracking map directly from `crates/engine/src/companion_deslop_please.rs`:
 
 | Normalized Rule ID | Underlying Lint | Layer | Severity | What it detects & How to fix |
 |---|---|---|---|---|
@@ -1477,10 +1479,12 @@ Executed when a supported manifest exists (`Cargo.toml`, `go.mod`/`go.work`, `pa
 | `DESLOP_PLEASE_WIDE_DIRECTORY` | `wide-directory` | `BuildD1` | `warning` | Too many sibling files in one flat directory diluting boundaries. Group related files into focused submodules with narrow re-exports. |
 | `DESLOP_PLEASE_LONG_FILE` | `long-file` | `BuildD1` | `warning` | Oversized source file mixing unrelated responsibilities. Split unrelated responsibilities into cohesive submodules. |
 | `DESLOP_PLEASE_TIME_IN_TEST` | `time-in-test` | `BuildD1` | `warning` | Sleeping or reading wall-clock time in tests. Wait on an explicit condition/channel or inject a deterministic mock clock. |
+| `DESLOP_PLEASE_REPEATED_WORK` | `repeated-work` | `BuildD1` | `warning` | Repeating the same computation or helper call on identical input (v0.4.0+). Compute the value once, store it in a local binding, and reuse the result. |
+| `DESLOP_PLEASE_REPEATED_LOGIC` | `repeated-logic` | `BuildD1` | `warning` | Multiple functions duplicating the same control flow and logic (v0.4.0+). Extract the shared logic into one cohesive helper and delegate callers to it. |
 | `DESLOP_PLEASE_FIXED_ALLOWED` | `fixed_allowed` | `BuildD1` | `warning` | Stale entry in `.deslop-please.allow` that is now fixed. Run `deslop-please --update-allow .deslop-please.allow` to prune resolved entries. |
 
 **Configuration & Allowlist Workflow**:
-- **`disabled_rules` mapping**: Any `DESLOP_PLEASE_<LINT>` entry in `disabled_rules` (`unsloppy.toml`) is automatically forwarded as `--ignore <lint>` to `deslop-please` in both `check` and `gate` (note: `DESLOP_PLEASE_FIXED_ALLOWED` is a synthetic check on `fixed_allowed`, not a CLI `--ignore` lint).
+- **`disabled_rules` mapping**: Any syntactically valid `DESLOP_PLEASE_<LINT>` entry in `disabled_rules` (`unsloppy.toml`) translates dynamically to `--ignore <lint>` (including future lints advertised by the installed `deslop-please --help`), while older `deslop-please` binaries skip unrecognized `--ignore` flags gracefully and still honor `disabled_rules` during finding filtering (note: `DESLOP_PLEASE_FIXED_ALLOWED` is a synthetic check on `fixed_allowed`, not a CLI `--ignore` lint).
 - **Rust cfg flags**: `rust_feature_selection` (`--all-features`, `--no-default-features`, `--features ...`) and `rust_target` (`--target ...`) from `unsloppy.toml` are automatically forwarded to `deslop-please`.
 - **`.deslop-please.allow` workflow**: If `.deslop-please.allow` exists at the repository root, `unsloppy` passes `--allow .deslop-please.allow`. Record accepted legacy structural items with `deslop-please --update-allow .deslop-please.allow`; once those items are refactored, `DESLOP_PLEASE_FIXED_ALLOWED` reminds you to re-run `--update-allow` so resolved debt cannot silently return.
 

@@ -4,7 +4,7 @@ members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
-version = "0.10.2"
+version = "0.11.0"
 license = "MIT OR Apache-2.0"
 rust-version = "1.101"
 authors = ["MustCodeAl"]
@@ -63,28 +63,31 @@ missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 
 [workspace.dependencies]
-unsloppy-schema = { path = "crates/schema", version = "0.10.2" }
-unsloppy-sys = { path = "crates/sys", version = "0.10.2" }
-unsloppy-policy = { path = "crates/policy", version = "0.10.2" }
-unsloppy-report = { path = "crates/report", version = "0.10.2" }
-unsloppy-store = { path = "crates/store", version = "0.10.2" }
-unsloppy-scan = { path = "crates/scan", version = "0.10.2" }
-unsloppy-engine = { path = "crates/engine", version = "0.10.2" }
-unsloppy-lang-rust = { path = "crates/lang-rust", version = "0.10.2" }
-unsloppy-lang-go = { path = "crates/lang-go", version = "0.10.2" }
-unsloppy-lang-ts = { path = "crates/lang-ts", version = "0.10.2" }
-unsloppy-lang-wire = { path = "crates/lang-wire", version = "0.10.2" }
-unsloppy-harnesses = { path = "crates/harnesses", version = "0.10.2" }
-unsloppy-mcp = { path = "crates/mcp", version = "0.10.2" }
+unsloppy-schema = { path = "crates/schema", version = "0.11.0" }
+unsloppy-sys = { path = "crates/sys", version = "0.11.0" }
+unsloppy-policy = { path = "crates/policy", version = "0.11.0" }
+unsloppy-report = { path = "crates/report", version = "0.11.0" }
+unsloppy-store = { path = "crates/store", version = "0.11.0" }
+unsloppy-scan = { path = "crates/scan", version = "0.11.0" }
+unsloppy-engine = { path = "crates/engine", version = "0.11.0" }
+unsloppy-lang-rust = { path = "crates/lang-rust", version = "0.11.0" }
+unsloppy-lang-go = { path = "crates/lang-go", version = "0.11.0" }
+unsloppy-lang-ts = { path = "crates/lang-ts", version = "0.11.0" }
+unsloppy-lang-wire = { path = "crates/lang-wire", version = "0.11.0" }
+unsloppy-harnesses = { path = "crates/harnesses", version = "0.11.0" }
+unsloppy-mcp = { path = "crates/mcp", version = "0.11.0" }
+a11y-report = "0.33"
+a11y-static = "0.8"
 aho-corasick = "1"
 anstream = "1.0"
 anstyle = "1.0"
 bumpalo = { version = "3.19", features = ["collections"] }
-color-eyre = "0.6"
+jdx-err = "0.1"
 csscolorparser = "0.9"
 cssparser = "0.38"
 dirs = "7"
 globset = "0.4"
+html-conform = "0.11"
 ignore = "0.4"
 jiff = "1"
 mcp-dock-lib-rs = "0.5"
@@ -111,8 +114,8 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 tree-sitter = "0.26"
 tree-sitter-go = "0.25"
 turso = { version = "0.8", default-features = false }
-usage-ide-completions = "0.1"
-usage-mcp-bridge = "0.1"
-usage-rs = { version = "7.8", features = ["completions", "config"] }
+usage-ide-completions = "0.3"
+usage-mcp-bridge = "0.2.1"
+usage-rs = { version = "8", features = ["completions", "config"] }
 wait-timeout = "0.2"
 which = "8"

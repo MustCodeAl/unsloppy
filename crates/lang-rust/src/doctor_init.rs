@@ -3,8 +3,13 @@
 use std::path::Path;
 
 use unsloppy_engine::companion_deslop_please::{parse_semver_triple, probe_deslop_please};
-use unsloppy_engine::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel};
-use unsloppy_sys::{binary_exists_on_path, probe_system_tool, run_command_bounded};
+use unsloppy_engine::pack::{
+    DoctorCheck, InitAction, InitExecutable, ProbeLevel, broken_doctor_check,
+};
+use unsloppy_sys::{
+    ToolProbe, binary_exists_on_path, probe_system_tool, probe_system_tool_status,
+    run_command_bounded,
+};
 
 use crate::doctor_cache::{
     check_mbx_integration_from_probe, check_rustc_wrapper_conflict,
@@ -227,13 +232,8 @@ fn probe_workspace_lints(root: &Path) -> DoctorCheck {
 
 fn probe_deslopfy(root: &Path) -> DoctorCheck {
     const MIN_DESLOPFY_VERSION: (u64, u64, u64) = (0, 5, 0);
-    let ver = probe_system_tool("cargo-deslopfy", "--version", root).or_else(|| {
-        run_command_bounded("cargo", &["deslopfy", "--version"], root, 3_000)
-            .ok()
-            .filter(|o| o.exit_code == Some(0))
-            .map(|o| o.stdout.trim().to_string())
-            .filter(|s| !s.is_empty())
-    });
+    let ver = probe_system_tool("cargo-deslopfy", "--version", root)
+        .or_else(|| crate::build_gate::probe_deslopfy_subcommand_version(root));
     if let Some(ver) = ver {
         if parse_semver_triple(&ver).is_some_and(|v| v < MIN_DESLOPFY_VERSION) {
             return DoctorCheck {
@@ -342,14 +342,19 @@ fn probe_required(cmd: &str, arg: &str, root: &Path, fix: &str) -> DoctorCheck {
 }
 
 fn probe_optional(cmd: &str, arg: &str, root: &Path, install: &str) -> DoctorCheck {
-    match probe_system_tool(cmd, arg, root) {
-        Some(ver) => DoctorCheck {
+    match probe_system_tool_status(cmd, arg, root) {
+        ToolProbe::Available(ver) => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Healthy,
             observation: ver,
             action: String::new(),
         },
-        None => DoctorCheck {
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check(cmd, &path, exit_code, &reason, install),
+        ToolProbe::Missing => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Degraded,
             observation: "not installed".to_string(),

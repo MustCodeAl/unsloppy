@@ -108,3 +108,99 @@ fn groups_and_filters_across_dimensions() {
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].rule_id, "TOKENSAVE_Q_FILE_FAN_IN");
 }
+
+#[test]
+fn classifies_deslop_please_v04_repeated_lints() {
+    let mut repeated_work = mk(
+        "DESLOP_PLEASE_REPEATED_WORK",
+        Severity::Warning,
+        "crates/engine/src/eval.rs",
+        "`eval::run` has `eval::load` done twice on `cfg`",
+    );
+    repeated_work.layer = Layer::BuildD1;
+    let work_meta = classify_finding(&repeated_work);
+    assert_eq!(work_meta.finding_type, "performance");
+    assert_eq!(work_meta.tool, "deslop-please");
+    assert_eq!(work_meta.complexity, "moderate");
+    assert_eq!(work_meta.stage, "post-build");
+    assert_eq!(finding_priority(&repeated_work).0, "P2");
+
+    let mut repeated_logic = mk(
+        "DESLOP_PLEASE_REPEATED_LOGIC",
+        Severity::Warning,
+        "crates/engine/src/eval.rs",
+        "`eval::alpha` and 1 function more share identical logic",
+    );
+    repeated_logic.layer = Layer::BuildD1;
+    let logic_meta = classify_finding(&repeated_logic);
+    assert_eq!(logic_meta.finding_type, "dead-code");
+    assert_eq!(logic_meta.tool, "deslop-please");
+    assert_eq!(logic_meta.complexity, "moderate");
+    assert_eq!(logic_meta.stage, "post-build");
+    assert_eq!(finding_priority(&repeated_logic).0, "P2");
+}
+
+#[test]
+fn classifies_future_unknown_companion_rule_ids_consistently() {
+    let cases = [
+        (
+            "DESLOP_PLEASE_FUTURE_LINT",
+            Layer::BuildD1,
+            "deslop-please",
+            "architecture",
+            "post-build",
+            "P2",
+        ),
+        (
+            "DESLOPFY_FUTURE_CHECK",
+            Layer::BuildD1,
+            "deslopfy",
+            "reliability",
+            "post-build",
+            "P2",
+        ),
+        (
+            "ANTISLOP_R99_FUTURE",
+            Layer::AiAuditA1,
+            "antislop",
+            "ui-a11y",
+            "review",
+            "P3",
+        ),
+        (
+            "TOKENSAVE_FUTURE_SIGNAL",
+            Layer::StaticD0,
+            "tokensave",
+            "architecture",
+            "pre-commit",
+            "P2",
+        ),
+        (
+            "CLIPPY_FUTURE_LINT",
+            Layer::BuildD1,
+            "clippy",
+            "reliability",
+            "post-build",
+            "P2",
+        ),
+    ];
+
+    for (rule_id, layer, want_tool, want_type, want_stage, want_prio) in cases {
+        let mut finding = mk(
+            rule_id,
+            Severity::Warning,
+            "crates/core/src/future.rs",
+            "future companion diagnostic",
+        );
+        finding.layer = layer;
+        let meta = classify_finding(&finding);
+        assert_eq!(meta.tool, want_tool, "tool for {rule_id}");
+        assert_eq!(meta.finding_type, want_type, "type for {rule_id}");
+        assert_eq!(meta.stage, want_stage, "stage for {rule_id}");
+        assert_eq!(
+            finding_priority(&finding).0,
+            want_prio,
+            "prio for {rule_id}"
+        );
+    }
+}

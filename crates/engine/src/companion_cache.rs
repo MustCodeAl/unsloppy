@@ -82,6 +82,8 @@ impl InputBuckets {
     const PLEASE: u8 = 1 << 1;
     const RUST_ECO: u8 = 1 << 2;
     const ANTISLOP: u8 = 1 << 3;
+    const TS_LINT: u8 = 1 << 4;
+    const ZIZMOR: u8 = 1 << 5;
 
     const fn is_empty(self) -> bool {
         self.0 == 0
@@ -144,6 +146,25 @@ pub(crate) fn is_antislop_input_path(rel_path: &str) -> bool {
 }
 
 /// Precomputed per-tool input fingerprints for the current workspace scan.
+fn is_ts_lint_input_path(rel_path: &str) -> bool {
+    let name = rel_path.rsplit_once('/').map_or(rel_path, |(_, n)| n);
+    if matches!(
+        name,
+        "oxlintrc.json" | ".oxlintrc.json" | "biome.json" | "biome.jsonc" | "package.json"
+    ) {
+        return true;
+    }
+    crate::companion_ts_zizmor::is_ts_js_lint_path(rel_path)
+}
+
+fn is_zizmor_input_path(rel_path: &str) -> bool {
+    crate::companion_ts_zizmor::is_gha_workflow_path(rel_path)
+        || matches!(
+            rel_path,
+            ".zizmor.yml" | ".zizmor.yaml" | ".github/zizmor.yml" | ".github/zizmor.yaml"
+        )
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CompanionFingerprints {
     mode: CacheMode,
@@ -152,6 +173,8 @@ pub(crate) struct CompanionFingerprints {
     pub(crate) deslop_please: String,
     pub(crate) tokensave: String,
     pub(crate) antislop: String,
+    pub(crate) ts_lint: String,
+    pub(crate) zizmor: String,
 }
 
 impl CompanionFingerprints {
@@ -184,13 +207,13 @@ impl CompanionFingerprints {
         };
         let cfg_hash = hash_companion_config(config, scope, lang_filter, disabled);
         let mut buffers = CompanionBuffers::new(&cfg_hash, config, deep_mode);
-        let need_rust = selection.contains(CompanionMask::DESLOPFY)
-            || (deep_mode == DeepFindingsMode::Enabled
-                && selection.contains(CompanionMask::RUST_ECO));
+        let need_rust = includes_rust_deep_companions(selection, deep_mode);
         let need_rust_eco = selection.contains(CompanionMask::RUST_ECO);
         let need_please = selection.contains(CompanionMask::DESLOP_PLEASE);
         let need_antislop = selection.contains(CompanionMask::ANTISLOP);
         let need_tokensave = selection.contains(CompanionMask::TOKENSAVE);
+        let need_ts_lint = selection.contains(CompanionMask::TS_LINT);
+        let need_zizmor = selection.contains(CompanionMask::ZIZMOR);
 
         let stamped = stamp_workspace_inputs(all_files, selection, deep_mode);
         buffers.append_stamped(stamped);
@@ -247,6 +270,16 @@ impl CompanionFingerprints {
             } else {
                 String::new()
             },
+            ts_lint: if need_ts_lint {
+                fnv1a_64_hex(buffers.ts_lint.as_bytes())
+            } else {
+                String::new()
+            },
+            zizmor: if need_zizmor {
+                fnv1a_64_hex(buffers.zizmor.as_bytes())
+            } else {
+                String::new()
+            },
         }
     }
 }
@@ -256,6 +289,8 @@ struct CompanionBuffers {
     rust_eco: String,
     please: String,
     antislop: String,
+    ts_lint: String,
+    zizmor: String,
 }
 
 impl CompanionBuffers {
@@ -269,6 +304,8 @@ impl CompanionBuffers {
             ),
             please: format!("deslop_please|{cfg_hash}\n"),
             antislop: format!("antislop|{cfg_hash}\n"),
+            ts_lint: format!("ts_lint|{cfg_hash}\n"),
+            zizmor: format!("zizmor|{cfg_hash}\n"),
         }
     }
 
@@ -286,6 +323,12 @@ impl CompanionBuffers {
             if item.buckets.contains(InputBuckets::ANTISLOP) {
                 let _ = writeln!(self.antislop, "{}", item.entry);
             }
+            if item.buckets.contains(InputBuckets::TS_LINT) {
+                let _ = writeln!(self.ts_lint, "{}", item.entry);
+            }
+            if item.buckets.contains(InputBuckets::ZIZMOR) {
+                let _ = writeln!(self.zizmor, "{}", item.entry);
+            }
         }
     }
 
@@ -295,10 +338,7 @@ impl CompanionBuffers {
         selection: CompanionMask,
         deep_mode: DeepFindingsMode,
     ) {
-        let need_rust = selection.contains(CompanionMask::DESLOPFY)
-            || (deep_mode == DeepFindingsMode::Enabled
-                && selection.contains(CompanionMask::RUST_ECO));
-        if need_rust {
+        if includes_rust_deep_companions(selection, deep_mode) {
             stamp_existing_files(
                 root,
                 "extra",
@@ -419,6 +459,11 @@ enum DeepFindingsMode {
     Disabled,
 }
 
+fn includes_rust_deep_companions(selection: CompanionMask, deep_mode: DeepFindingsMode) -> bool {
+    selection.contains(CompanionMask::DESLOPFY)
+        || (deep_mode == DeepFindingsMode::Enabled && selection.contains(CompanionMask::RUST_ECO))
+}
+
 fn stamp_workspace_inputs(
     all_files: &[ScannedFile],
     selection: CompanionMask,
@@ -427,11 +472,12 @@ fn stamp_workspace_inputs(
     if !selection.needs_file_stamps() {
         return Vec::new();
     }
-    let need_rust = selection.contains(CompanionMask::DESLOPFY)
-        || (deep_mode == DeepFindingsMode::Enabled && selection.contains(CompanionMask::RUST_ECO));
+    let need_rust = includes_rust_deep_companions(selection, deep_mode);
     let need_rust_eco = selection.contains(CompanionMask::RUST_ECO);
     let need_please = selection.contains(CompanionMask::DESLOP_PLEASE);
     let need_antislop = selection.contains(CompanionMask::ANTISLOP);
+    let need_ts_lint = selection.contains(CompanionMask::TS_LINT);
+    let need_zizmor = selection.contains(CompanionMask::ZIZMOR);
     all_files
         .par_iter()
         .filter_map(|sf| {
@@ -446,7 +492,7 @@ fn stamp_workspace_inputs(
                 buckets.set(InputBuckets::RUST);
             }
             if need_please
-                && (matches!(sf.lang, Lang::Rust | Lang::Go | Lang::TypeScript)
+                && (unsloppy_scan::is_compiled_app_lang(sf.lang)
                     || sf.rel_path == ".deslop-please.allow"
                     || sf.rel_path.ends_with("/.deslop-please.allow"))
             {
@@ -457,6 +503,12 @@ fn stamp_workspace_inputs(
             }
             if need_antislop && is_antislop_input_path(&sf.rel_path) {
                 buckets.set(InputBuckets::ANTISLOP);
+            }
+            if need_ts_lint && is_ts_lint_input_path(&sf.rel_path) {
+                buckets.set(InputBuckets::TS_LINT);
+            }
+            if need_zizmor && is_zizmor_input_path(&sf.rel_path) {
+                buckets.set(InputBuckets::ZIZMOR);
             }
             if buckets.is_empty() {
                 return None;

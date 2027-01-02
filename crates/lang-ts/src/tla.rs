@@ -133,11 +133,15 @@ pub fn partition_configured_tla_specs(
 /// Returns `true` when `root` has any configured `ts_tla_specs` or auto-discovered specs (honoring `exclude_dirs`).
 #[must_use]
 pub fn repo_has_tla_specs(root: &Path) -> bool {
+    let discovered = WorkspaceRoots::discover_on_disk(root);
+    repo_has_tla_specs_in_roots(root, &discovered)
+}
+
+pub(crate) fn repo_has_tla_specs_in_roots(root: &Path, discovered: &WorkspaceRoots) -> bool {
     let cfg = load_repo_config(root).unwrap_or_default();
     if cfg.ts_tla_specs.iter().any(|s| !s.trim().is_empty()) {
         return true;
     }
-    let discovered = WorkspaceRoots::discover_on_disk(root);
     let ts_roots = discovered.ts_roots();
     if ts_roots.is_empty() {
         return !discover_tla_specs(root, root, "", &cfg, TargetLayout::MultiTarget).is_empty();
@@ -150,6 +154,16 @@ pub fn repo_has_tla_specs(root: &Path) -> bool {
         };
         !discover_tla_specs(root, &target_root, sub, &cfg, TargetLayout::MultiTarget).is_empty()
     })
+}
+
+fn probe_tla_candidates(mut candidates: Vec<String>, cwd: &Path) -> Option<(String, String)> {
+    candidates.push("tla".to_string());
+    for bin in candidates {
+        if let Some(obs) = probe_tla_bin(&bin, cwd) {
+            return Some((bin, obs));
+        }
+    }
+    None
 }
 
 /// Resolves a local or global `tla` executable for `target_root` without ever downloading from the network.
@@ -166,18 +180,20 @@ pub(crate) fn resolve_tla_binary(
     if ws_bin != local_bin && ws_bin.is_file() {
         candidates.push(ws_bin.to_string_lossy().into_owned());
     }
-    candidates.push("tla".to_string());
-
-    for bin in candidates {
-        if let Some(obs) = probe_tla_bin(&bin, target_root) {
-            return Some((bin, obs));
-        }
-    }
-    None
+    probe_tla_candidates(candidates, target_root)
 }
 
 /// Resolves `tla` across the workspace root, any discovered TS sub-package `node_modules/.bin/tla`, or `PATH`.
 pub(crate) fn resolve_tla_binary_in_workspace(workspace_root: &Path) -> Option<(String, String)> {
+    let discovered = WorkspaceRoots::discover_on_disk(workspace_root);
+    resolve_tla_binary_in_roots(workspace_root, &discovered)
+}
+
+/// Resolves `tla` across the workspace root and pre-discovered TS sub-packages.
+pub(crate) fn resolve_tla_binary_in_roots(
+    workspace_root: &Path,
+    discovered: &WorkspaceRoots,
+) -> Option<(String, String)> {
     let mut seen = BTreeSet::new();
     let mut candidates = Vec::new();
     let push_local = |path: PathBuf, seen: &mut BTreeSet<String>, out: &mut Vec<String>| {
@@ -193,7 +209,7 @@ pub(crate) fn resolve_tla_binary_in_workspace(workspace_root: &Path) -> Option<(
         &mut seen,
         &mut candidates,
     );
-    for sub in WorkspaceRoots::discover_on_disk(workspace_root).ts_roots() {
+    for sub in discovered.ts_roots() {
         if !sub.is_empty() {
             push_local(
                 workspace_root.join(sub).join("node_modules/.bin/tla"),
@@ -202,14 +218,7 @@ pub(crate) fn resolve_tla_binary_in_workspace(workspace_root: &Path) -> Option<(
             );
         }
     }
-    candidates.push("tla".to_string());
-
-    for bin in candidates {
-        if let Some(obs) = probe_tla_bin(&bin, workspace_root) {
-            return Some((bin, obs));
-        }
-    }
-    None
+    probe_tla_candidates(candidates, workspace_root)
 }
 
 fn probe_tla_bin(bin: &str, cwd: &Path) -> Option<String> {

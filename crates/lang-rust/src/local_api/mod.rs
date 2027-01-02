@@ -50,7 +50,7 @@ impl LocalCrateApi {
             pub_item_count: usize,
             pub_items: &'a [String],
         }
-        serde_json::to_value(LocalCrateApiPayload {
+        unsloppy_sys::serialize_json_or_null(&LocalCrateApiPayload {
             name: &self.name,
             version: self.version.as_deref(),
             source_root: &self.source_root,
@@ -60,7 +60,6 @@ impl LocalCrateApi {
             pub_item_count: self.pub_items.len(),
             pub_items: &self.pub_items,
         })
-        .unwrap_or(Value::Null)
     }
 
     /// Renders this inspected crate API as concise Markdown for agent or terminal consumption.

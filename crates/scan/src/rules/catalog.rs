@@ -328,4 +328,22 @@ pub const CORE_RULES: &[RuleSpec] = &[
         why: "Transitioning `all` triggers unnecessary layout/paint animations on unintended properties and degrades frame rate.",
         fix: "List only the intended composited properties (for example `transition: transform 150ms ease, opacity 150ms ease`).",
     },
+    RuleSpec {
+        id: "UI_A11Y_STATIC",
+        lang: Lang::Agnostic,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Warning,
+        summary: "Static WCAG 2.2 HTML+CSS cascade accessibility engine (`UI_A11Y_*`, backed by `a11y-static`).",
+        why: "Real HTML5 DOM, accessible name computation, and local stylesheet cascade checks catch contrast and label failures accurately.",
+        fix: "Fix the specific `UI_A11Y_*` finding reported with line, selector, and WCAG level remediation.",
+    },
+    RuleSpec {
+        id: "UI_HTML_CONFORM",
+        lang: Lang::Agnostic,
+        layer: Layer::StaticD0,
+        default_severity: Severity::Error,
+        summary: "HTML5 parser, RELAX NG schema, Schematron, importmap, table-grid, and CSP audit (`UI_HTML_*`, backed by `html-conform`).",
+        why: "Invalid HTML5 nesting, duplicate IDs, malformed importmaps, and inline CSP violations cause browser and security bugs.",
+        fix: "Fix the specific `UI_HTML_*` finding reported on the flagged line or run `unsloppy rules show <UI_HTML_RULE>`.",
+    },
 ];

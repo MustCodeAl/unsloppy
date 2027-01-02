@@ -219,11 +219,7 @@ fn collapse_by_rule<'a>(items: &[&'a Finding]) -> Vec<Vec<&'a Finding>> {
 }
 
 fn collapsed_locs_plain(group: &[&Finding]) -> String {
-    let mut by_file: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for f in group {
-        by_file.entry(f.file.as_str()).or_default().push(f.line);
-    }
-    by_file
+    super::group_lines_by_file(group)
         .into_iter()
         .map(|(file, mut lines)| {
             lines.sort_unstable();
@@ -236,8 +232,7 @@ fn collapsed_locs_plain(group: &[&Finding]) -> String {
 }
 
 fn plain_counts(errs: usize, warns: usize) -> String {
-    let err_label = if errs == 1 { "error" } else { "errors" };
-    let warn_label = if warns == 1 { "warning" } else { "warnings" };
+    let (err_label, warn_label) = super::error_warning_labels(errs, warns);
     match (errs, warns) {
         (0, 0) => "0 issues".to_string(),
         (e, 0) => format!("{e} {err_label}"),

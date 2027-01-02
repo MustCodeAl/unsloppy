@@ -132,7 +132,7 @@ impl LanguagePack for RustPack {
             let rust_files: Vec<&ScannedFile> = ctx
                 .files
                 .iter()
-                .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
+                .filter(|f| scan::source::is_rust_non_manifest(f))
                 .collect();
             scan::test_mods::collect_cfg_test_module_paths_cached(ctx.root, &rust_files)
         });

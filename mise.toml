@@ -49,6 +49,35 @@ run = "cargo clippy --workspace --all-targets -- -D warnings"
 description = "Verify dependency licenses, advisories, and bans via cargo-deny"
 run = "cargo deny check"
 
+[tasks.semver]
+description = "Check public library crate APIs against a release git tag via cargo-semver-checks"
+env = { CARGO_PROFILE_DEV_DEBUG = "0" }
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "$#" -gt 0 ] && [[ "$1" != -* ]]; then
+  baseline=$1
+  shift
+else
+  baseline=$(git describe --tags --abbrev=0)
+fi
+crates=(
+  unsloppy-schema
+  unsloppy-sys
+  unsloppy-policy
+  unsloppy-report
+  unsloppy-store
+  unsloppy-scan
+  unsloppy-engine
+  unsloppy-harnesses
+  unsloppy-mcp
+  unsloppy
+)
+for pkg in "${crates[@]}"; do
+  cargo semver-checks check-release -p "$pkg" --baseline-rev "$baseline" "$@"
+done
+'''
+
 [tasks.audit]
 description = "Check Cargo.lock for RustSec security advisories via cargo-audit"
 run = "cargo audit"

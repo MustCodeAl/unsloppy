@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use unsloppy_schema::types::{Finding, Lang, Severity};
 
 pub use crate::organize::finding_priority;
+pub(crate) use crate::organize::is_debug_log_rule_id;
 
 /// Compact per-file summary for fast parallel agent triage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,14 +126,7 @@ fn classify_patch_kind(rule_id: &str) -> &'static str {
 }
 
 pub(crate) fn is_structural_rule_id(rule_id: &str) -> bool {
-    rule_id.contains("TOO_LONG")
-        || rule_id.contains("LONG_FILE")
-        || rule_id.contains("WIDE_DIRECTORY")
-        || rule_id.contains("FIELD_LEAK")
-        || rule_id.contains("TANGLE")
-        || rule_id.contains("CYCLE")
-        || rule_id.contains("SHALLOW")
-        || rule_id.contains("LAYER")
+    crate::organize::is_structural_architecture_rule(rule_id)
         || matches!(
             rule_id,
             "RUST_PUB_STD_INTO_IMPL"
@@ -144,8 +138,7 @@ pub(crate) fn is_structural_rule_id(rule_id: &str) -> bool {
 }
 
 fn is_mechanical_rule_id(rule_id: &str) -> bool {
-    rule_id.contains("DBG")
-        || rule_id.contains("CONSOLE")
+    is_debug_log_rule_id(rule_id)
         || rule_id.contains("FMT_PRINT_PROD")
         || rule_id.contains("ALLOW_ATTR")
         || rule_id.contains("ALLOW_WITHOUT_REASON")

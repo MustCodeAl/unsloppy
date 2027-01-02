@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use unsloppy_sys::normalize_rel_path;
+use unsloppy_sys::{normalize_rel_path, read_cargo_manifest};
 
 /// Metadata for a single workspace crate extracted from its `Cargo.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +134,7 @@ impl DsmReport {
                 .collect(),
             metrics: &self.metrics,
         };
-        serde_json::to_value(payload).unwrap_or(Value::Null)
+        unsloppy_sys::serialize_json_or_null(&payload)
     }
 }
 
@@ -142,8 +142,7 @@ impl DsmReport {
 /// falling back to `crates/*` when no root workspace table is declared).
 #[must_use]
 pub fn workspace_member_dirs(root: &Path) -> Vec<PathBuf> {
-    let root_manifest = root.join("Cargo.toml");
-    if let Ok(raw) = fs::read_to_string(&root_manifest)
+    if let Some(raw) = read_cargo_manifest(root)
         && let Ok(parsed) = toml::from_str::<RootWorkspaceDoc>(&raw)
         && let Some(ws) = parsed.workspace
         && !ws.members.is_empty()
@@ -250,7 +249,7 @@ pub fn load_workspace_graph(root: &Path) -> WorkspaceGraph {
 
 fn load_workspace_dep_aliases(root: &Path) -> BTreeMap<String, String> {
     let mut aliases = BTreeMap::new();
-    let Ok(raw) = fs::read_to_string(root.join("Cargo.toml")) else {
+    let Some(raw) = read_cargo_manifest(root) else {
         return aliases;
     };
     let Ok(parsed) = toml::from_str::<RootWorkspaceDoc>(&raw) else {

@@ -287,16 +287,15 @@ pub fn has_macro_call(code: &str, macro_name: &str) -> bool {
 }
 
 fn is_ident_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    unsloppy_sys::is_ascii_ident_byte(b)
 }
 
 fn count_byte(text: &str, target: u8) -> isize {
-    isize::try_from(text.bytes().filter(|&b| b == target).count()).unwrap_or(0)
+    unsloppy_scan::rules::count_byte(text, target)
 }
 
 fn is_test_attribute(trimmed: &str) -> bool {
-    trimmed.starts_with("#[cfg(test)]")
-        || trimmed.starts_with("#[cfg(all(test")
+    unsloppy_scan::rules::is_rust_test_attr(trimmed)
         || trimmed.starts_with("#[cfg(any(test")
         || trimmed.starts_with("#[test]")
         || trimmed.starts_with("#[tokio::test")

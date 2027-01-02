@@ -266,11 +266,7 @@ async fn find_latest_timing_html_async(root: &Path) -> Option<PathBuf> {
         };
         while let Ok(Some(entry)) = entries.next_entry().await {
             let p = entry.path();
-            let is_timing = p
-                .file_name()
-                .and_then(|s| s.to_str())
-                .is_some_and(|n| n.starts_with("cargo-timing") && n.ends_with(".html"));
-            if !is_timing {
+            if !unsloppy_lang_rust::timings::is_cargo_timing_html(&p) {
                 continue;
             }
             let modified = entry

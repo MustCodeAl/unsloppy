@@ -1,6 +1,7 @@
 //! Native D0 UI, accessibility, WCAG 2.x contrast, responsive layout, copywriting,
 //! and code-comment hygiene checks backed by `cssparser`, `csscolorparser`, and `scraper`.
 
+pub(crate) mod barrierlab;
 mod comments;
 mod css;
 mod html;
@@ -48,7 +49,22 @@ pub(crate) fn scan_ui_and_copy_file(
             }
         }
         "html" | "htm" => {
-            scan_html_document(file, content, disabled, findings);
+            let coverage = barrierlab::scan_html_with_barrierlab(file, content, disabled, findings);
+            let mut merged_disabled = disabled.clone();
+            for legacy_rule in [
+                "UI_MISSING_IMG_ALT",
+                "UI_HTML_NO_LANG",
+                "UI_UNLABELED_FORM_CONTROL",
+                "UI_UNLABELED_ICON_BUTTON",
+                "UI_SKIPPED_HEADING_LEVEL",
+                "UI_POSITIVE_TABINDEX",
+                "UI_WCAG_LOW_CONTRAST",
+            ] {
+                if coverage.suppresses_legacy_rule(legacy_rule) {
+                    merged_disabled.insert(legacy_rule);
+                }
+            }
+            scan_html_document(file, content, &merged_disabled, findings);
         }
         "jsx" | "tsx" | "vue" | "svelte" | "astro" => {
             scan_jsx_markup(file, content, disabled, findings);

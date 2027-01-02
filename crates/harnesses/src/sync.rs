@@ -38,7 +38,7 @@ impl SyncReport {
     /// Serializes this harness sync report into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
+        unsloppy_sys::serialize_json_or_null(self)
     }
 }
 
@@ -298,41 +298,33 @@ fn render_antigravity_discovery_manifest(rel_target: &str) -> String {
     format!("{root:#}\n")
 }
 
-fn render_claude_manifest() -> String {
+fn render_ide_manifest(schema_url: Option<&str>, hooks_path: &str) -> String {
     let mut m = common_manifest_fields();
-    m.insert(
-        "$schema".to_string(),
-        json!("https://json.schemastore.org/claude-code-plugin-manifest.json"),
-    );
+    if let Some(url) = schema_url {
+        m.insert("$schema".to_string(), json!(url));
+    }
     m.insert("displayName".to_string(), json!("unsloppy"));
     m.insert("skills".to_string(), json!("./skills/"));
     m.insert("agents".to_string(), json!("./agents/"));
     m.insert("mcpServers".to_string(), json!("./.mcp.json"));
-    m.insert("hooks".to_string(), json!("./.claude/settings.json"));
+    m.insert("hooks".to_string(), json!(hooks_path));
     let root = Value::Object(m);
     format!("{root:#}\n")
+}
+
+fn render_claude_manifest() -> String {
+    render_ide_manifest(
+        Some("https://json.schemastore.org/claude-code-plugin-manifest.json"),
+        "./.claude/settings.json",
+    )
 }
 
 fn render_codex_manifest() -> String {
-    let mut m = common_manifest_fields();
-    m.insert("displayName".to_string(), json!("unsloppy"));
-    m.insert("skills".to_string(), json!("./skills/"));
-    m.insert("agents".to_string(), json!("./agents/"));
-    m.insert("mcpServers".to_string(), json!("./.mcp.json"));
-    m.insert("hooks".to_string(), json!("./.codex/hooks.json"));
-    let root = Value::Object(m);
-    format!("{root:#}\n")
+    render_ide_manifest(None, "./.codex/hooks.json")
 }
 
 fn render_cursor_manifest() -> String {
-    let mut m = common_manifest_fields();
-    m.insert("displayName".to_string(), json!("unsloppy"));
-    m.insert("skills".to_string(), json!("./skills/"));
-    m.insert("agents".to_string(), json!("./agents/"));
-    m.insert("mcpServers".to_string(), json!("./.mcp.json"));
-    m.insert("hooks".to_string(), json!("./.cursor/hooks.json"));
-    let root = Value::Object(m);
-    format!("{root:#}\n")
+    render_ide_manifest(None, "./.cursor/hooks.json")
 }
 
 fn render_mcp_manifest() -> String {

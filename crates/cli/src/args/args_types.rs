@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use unsloppy_engine::pack::FailFastMode;
 use unsloppy_engine::runner::{ApplyMode, ScanScope};
 use unsloppy_engine::selftest::SelftestKeepMode;
-use unsloppy_harnesses::hooks::{HookMode, HookProvider};
+use unsloppy_harnesses::hooks::{HookMode, HookProvider, HooksBackend};
 use unsloppy_harnesses::sync::SyncMode;
 use unsloppy_report::batch_script::{
     BatchScriptFalsePositives, BatchScriptFormat, BatchScriptScope,
@@ -89,6 +89,7 @@ pub(crate) enum Command {
         lang: Option<Lang>,
         format: OutputFormat,
         out_file: Option<PathBuf>,
+        jobs: Option<usize>,
         filter: Box<FindingFilter>,
         render: RenderOptions,
     },
@@ -134,6 +135,7 @@ pub(crate) enum Command {
         timeout_secs: Option<u64>,
         with: Vec<String>,
         receipt: Option<String>,
+        jobs: Option<usize>,
         output: CliOutput,
     },
     /// Read a receipt or diff base vs. head receipts for regressions (`unsloppy inspect`).
@@ -177,10 +179,11 @@ pub(crate) enum Command {
         mode: CrateContextMode,
         output: CliOutput,
     },
-    /// Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravity, or Git (`unsloppy ai hooks`).
+    /// Install, drift-check, or preview verification hooks for AI clients, Git, and `hk` (`unsloppy hooks install` / `unsloppy ai hooks`).
     AiHooks {
         root: PathBuf,
         provider: HookProvider,
+        backend: HooksBackend,
         mode: HookMode,
         output: CliOutput,
     },

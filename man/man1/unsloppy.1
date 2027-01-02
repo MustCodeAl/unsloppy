@@ -27,6 +27,12 @@ Diagnose local toolchains, companions (`deslop\-please`, `deslopfy`, `anti\-slop
 \fBinit\fR
 Preview or create starter `clippy.toml`, `deny.toml`, `unsloppy.toml`, and hooks.
 .TP
+\fBhooks\fR
+Install, preview, or drift\-check verification hooks (`git`, `hk`, `both`, and AI clients).
+.TP
+\fBhooks install\fR
+Install, preview, or drift\-check repository (`git` / `hk`) and AI client hooks.
+.TP
 \fBinstall\fR
 Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.
 .TP
@@ -190,6 +196,93 @@ Write starter guardrails and hooks atomically
 .PP
 .RS 4
 unsloppy init \-\-apply
+.RE
+.SH "UNSLOPPY HOOKS"
+Install, preview, or drift\-check verification hooks (`git`, `hk`, `both`, and AI clients).
+.PP
+\fBUsage:\fR unsloppy hooks [OPTIONS] [COMMAND]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR
+Target client provider.
+.RS
+\fIDefault: \fRall
+.RE
+.TP
+\fB\-\-backend\fR \fI<BACKEND>\fR
+Repository git hook backend (`git`, `hk`, or `both`).
+.RS
+\fIDefault: \fRgit
+.RE
+.TP
+\fB\-\-dry\-run\fR
+Preview hook changes without writing to disk.
+.TP
+\fB\-\-check\fR
+Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.SH "UNSLOPPY HOOKS INSTALL"
+Install, preview, or drift\-check repository (`git` / `hk`) and AI client hooks.
+.PP
+\fBUsage:\fR unsloppy hooks install [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-cwd\fR \fI<CWD>\fR
+Target repository directory (default: current directory `.`).
+.RS
+\fIDefault: \fR.
+.RE
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR
+Target client provider.
+.RS
+\fIDefault: \fRall
+.RE
+.TP
+\fB\-\-backend\fR \fI<BACKEND>\fR
+Repository git hook backend (`git`, `hk`, or `both`).
+.RS
+\fIDefault: \fRgit
+.RE
+.TP
+\fB\-\-dry\-run\fR
+Preview hook changes without writing to disk.
+.TP
+\fB\-\-check\fR
+Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
+.TP
+\fB\-\-json\fR
+Emit JSON report.
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Preview hk.pkl pre\-commit and pre\-push hook generation
+.PP
+.RS 4
+unsloppy hooks install \-\-backend hk \-\-dry\-run
+.RE
+.PP
+Verify both git pre\-commit and hk.pkl hooks are in sync
+.PP
+.RS 4
+unsloppy hooks install \-\-backend both \-\-check
 .RE
 .SH "UNSLOPPY INSTALL"
 Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.
@@ -395,6 +488,12 @@ Shorthand for `\-\-format github`.
 \fB\-o, \-\-out\fR \fI<OUT>\fR
 Write rendered output atomically to a file (auto\-infers format from extension when `\-\-format` is omitted).
 .TP
+\fB\-j, \-\-jobs\fR \fI<JOBS>\fR
+Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_JOBS\fR
+.RE
+.TP
 \fB\-\-group\-by\fR \fI<GROUP_BY>\fR
 Organize findings by dimension.
 .TP
@@ -489,6 +588,12 @@ Rendered report encoding (`human`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sar
 \fB\-\-json\fR
 Shorthand for `\-\-format json`.
 .TP
+\fB\-j, \-\-jobs\fR \fI<JOBS>\fR
+Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_JOBS\fR
+.RE
+.TP
 \fB\-q, \-\-quiet\fR
 Short/quiet 1\-line output.
 .TP
@@ -539,6 +644,12 @@ Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `ca
 \fB\-\-receipt\fR \fI<RECEIPT>\fR
 Receipt output path (defaults to `.unsloppy/receipt.json` on `pre\-pr`).
 .TP
+\fB\-j, \-\-jobs\fR \fI<JOBS>\fR
+Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_JOBS\fR
+.RE
+.TP
 \fB\-\-json\fR
 Emit structured JSON receipt.
 .TP
@@ -578,6 +689,12 @@ Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `ca
 .TP
 \fB\-\-receipt\fR \fI<RECEIPT>\fR
 Receipt output path (defaults to `.unsloppy/receipt.json` on `pre\-pr`).
+.TP
+\fB\-j, \-\-jobs\fR \fI<JOBS>\fR
+Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_JOBS\fR
+.RE
 .TP
 \fB\-\-json\fR
 Emit structured JSON receipt.
@@ -633,6 +750,12 @@ Comma\-separated deep Rust tools to include (`audit`, `geiger`, `llvm\-cov`, `ca
 .TP
 \fB\-\-receipt\fR \fI<RECEIPT>\fR
 Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `\-\-receipt` is given).
+.TP
+\fB\-j, \-\-jobs\fR \fI<JOBS>\fR
+Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+.RS
+\fIEnvironment: \fR\fBUNSLOPPY_JOBS\fR
+.RE
 .TP
 \fB\-\-json\fR
 Emit structured JSON output.
@@ -1122,14 +1245,36 @@ Target client provider.
 \fIDefault: \fRall
 .RE
 .TP
+\fB\-\-backend\fR \fI<BACKEND>\fR
+Repository git hook backend (`git`, `hk`, or `both`).
+.RS
+\fIDefault: \fRgit
+.RE
+.TP
 \fB\-\-dry\-run\fR
 Preview hook changes without writing to disk.
+.TP
+\fB\-\-check\fR
+Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
 .TP
 \fB\-\-json\fR
 Emit JSON report.
 .TP
 \fB\-h, \-\-help\fR
 Print help
+\fBExamples:\fR
+.PP
+Preview hk.pkl pre\-commit and pre\-push hook generation
+.PP
+.RS 4
+unsloppy hooks install \-\-backend hk \-\-dry\-run
+.RE
+.PP
+Verify both git pre\-commit and hk.pkl hooks are in sync
+.PP
+.RS 4
+unsloppy hooks install \-\-backend both \-\-check
+.RE
 .SH "UNSLOPPY MCP"
 Run the `rmcp 3.17` stdio MCP server or print/check/install client registrations.
 .PP
@@ -1290,6 +1435,13 @@ type: option<list<string>>; optional: true
 Per\-step gate timeout in seconds.
 .PP
 type: uint; default: 600; set with: UNSLOPPY_GATE_TIMEOUT_SECS
+.RE
+.PP
+\fBjobs\fR
+.RS 4
+Maximum parallel worker slots for `check` and `gate` (`\-\-jobs`).
+.PP
+type: option<uint>; optional: true; set with: UNSLOPPY_JOBS
 .RE
 .PP
 \fBlanguages\fR

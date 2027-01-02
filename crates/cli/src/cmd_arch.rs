@@ -6,13 +6,13 @@ use unsloppy_scan::dsm::{build_dsm, load_workspace_graph};
 use unsloppy_schema::config::load_repo_config;
 
 use crate::args::CliOutput;
-use crate::io_out::{write_eyre_suggestion, write_out};
+use crate::io_out::{write_diag_suggestion, write_out};
 
 pub(crate) fn handle_dsm(root: &Path, output: CliOutput) -> i32 {
     let cfg = match load_repo_config(root) {
         Ok(c) => c,
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("DSM check failed: {err}"),
                 "Run `unsloppy config` to validate `unsloppy.toml` and `crate_order` / `layer_order`.",
             );

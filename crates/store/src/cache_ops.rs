@@ -7,7 +7,6 @@ use turso::transaction::TransactionBehavior;
 use unsloppy_schema::types::Finding;
 
 use crate::schema::{col_text, now_utc_iso8601, usize_to_i64};
-use crate::store::decode_finding_row;
 use crate::{StoreError, UnsloppyStore};
 
 impl UnsloppyStore {
@@ -24,18 +23,14 @@ impl UnsloppyStore {
             return Ok(Vec::new());
         }
         let conn = self.connect()?;
-        let mut rows = conn
+        let rows = conn
             .query(
                 "SELECT rule_id, lang, layer, severity, file, line, what, why, fix, snippet \
                  FROM findings WHERE run_id = ?1 ORDER BY id ASC LIMIT ?2",
                 vec![Value::Integer(run_id), Value::Integer(usize_to_i64(limit))],
             )
             .await?;
-        let mut findings = Vec::new();
-        while let Some(row) = rows.next().await? {
-            findings.push(decode_finding_row(&row)?);
-        }
-        Ok(findings)
+        crate::store::collect_finding_rows(rows).await
     }
 
     /// Loads all cached per-file scan entries for `bucket` as `rel_path -> (fingerprint, payload_json)`.
@@ -47,21 +42,14 @@ impl UnsloppyStore {
         bucket: &str,
     ) -> Result<BTreeMap<String, (String, String)>, StoreError> {
         let conn = self.connect()?;
-        let mut rows = conn
+        let rows = conn
             .query(
                 "SELECT rel_path, fingerprint, payload_json \
                  FROM file_scan_cache WHERE bucket = ?1",
                 [bucket],
             )
             .await?;
-        let mut out = BTreeMap::new();
-        while let Some(row) = rows.next().await? {
-            let rel_path = col_text(&row, 0)?;
-            let fingerprint = col_text(&row, 1)?;
-            let payload_json = col_text(&row, 2)?;
-            out.insert(rel_path, (fingerprint, payload_json));
-        }
-        Ok(out)
+        collect_triple_map(rows).await
     }
 
     /// Atomically upserts a batch of `(rel_path, fingerprint, payload_json)` rows for `bucket`
@@ -153,20 +141,13 @@ impl UnsloppyStore {
         &self,
     ) -> Result<BTreeMap<String, (String, String)>, StoreError> {
         let conn = self.connect()?;
-        let mut rows = conn
+        let rows = conn
             .query(
                 "SELECT tool, binary_fingerprint, version_text FROM tool_probe_cache",
                 (),
             )
             .await?;
-        let mut out = BTreeMap::new();
-        while let Some(row) = rows.next().await? {
-            let tool = col_text(&row, 0)?;
-            let fingerprint = col_text(&row, 1)?;
-            let version_text = col_text(&row, 2)?;
-            out.insert(tool, (fingerprint, version_text));
-        }
-        Ok(out)
+        collect_triple_map(rows).await
     }
 
     /// Atomically upserts a batch of `(tool, binary_fingerprint, version_text)` entries inside
@@ -247,4 +228,17 @@ impl UnsloppyStore {
         tx.commit().await?;
         Ok(())
     }
+}
+
+async fn collect_triple_map(
+    mut rows: turso::Rows,
+) -> Result<BTreeMap<String, (String, String)>, StoreError> {
+    let mut out = BTreeMap::new();
+    while let Some(row) = rows.next().await? {
+        let key = col_text(&row, 0)?;
+        let first = col_text(&row, 1)?;
+        let second = col_text(&row, 2)?;
+        out.insert(key, (first, second));
+    }
+    Ok(out)
 }

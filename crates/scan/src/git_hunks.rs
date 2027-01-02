@@ -5,6 +5,35 @@ use std::path::Path;
 
 use unsloppy_sys::run_command_bounded;
 
+use crate::walker::{git_head_sha, git_porcelain_z_status};
+
+const DIFF_ARGS_HEAD: &[&str] = &[
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--unified=0",
+    "--no-color",
+    "--no-ext-diff",
+    "HEAD",
+];
+const DIFF_ARGS_WORKTREE: &[&str] = &[
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--unified=0",
+    "--no-color",
+    "--no-ext-diff",
+];
+const DIFF_ARGS_CACHED: &[&str] = &[
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--cached",
+    "--unified=0",
+    "--no-color",
+    "--no-ext-diff",
+];
+
 /// Changed line coverage for one modified or untracked file in the working tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileChangedLines {
@@ -27,71 +56,47 @@ impl FileChangedLines {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiffAnchor {
+    Head,
+    WorkingTreeAndCached,
+}
+
+pub(crate) fn collect_diff_hunks_into(
+    root: &Path,
+    anchor: DiffAnchor,
+    out: &mut BTreeMap<String, FileChangedLines>,
+) -> usize {
+    let batches: &[&[&str]] = match anchor {
+        DiffAnchor::Head => &[DIFF_ARGS_HEAD],
+        DiffAnchor::WorkingTreeAndCached => &[DIFF_ARGS_WORKTREE, DIFF_ARGS_CACHED],
+    };
+    let mut commands = 0usize;
+    for args in batches {
+        commands += 1;
+        if let Ok(diff) = run_command_bounded("git", args, root, 5_000)
+            && diff.exit_code == Some(0)
+        {
+            parse_unified_zero_diff(&diff.stdout, out);
+        }
+    }
+    commands
+}
+
 /// Computes changed/added line ranges per workspace-relative file from uncommitted git state.
 ///
 /// Returns `None` outside a git worktree or when `git` is unavailable.
 #[must_use]
 pub fn git_changed_hunks(root: &Path) -> Option<BTreeMap<String, FileChangedLines>> {
-    let status =
-        run_command_bounded("git", &["status", "--porcelain=v1", "-z"], root, 3_000).ok()?;
-    if status.exit_code != Some(0) {
-        return None;
-    }
-
+    let status_stdout = git_porcelain_z_status(root)?;
     let mut map: BTreeMap<String, FileChangedLines> = BTreeMap::new();
-    collect_untracked_from_porcelain_z(&status.stdout, &mut map);
-
-    let has_head = run_command_bounded("git", &["rev-parse", "--verify", "HEAD"], root, 3_000)
-        .is_ok_and(|out| out.exit_code == Some(0));
-
-    if has_head {
-        if let Ok(diff) = run_command_bounded(
-            "git",
-            &[
-                "-c",
-                "core.quotePath=false",
-                "diff",
-                "--unified=0",
-                "--no-color",
-                "--no-ext-diff",
-                "HEAD",
-            ],
-            root,
-            5_000,
-        ) && diff.exit_code == Some(0)
-        {
-            parse_unified_zero_diff(&diff.stdout, &mut map);
-        }
+    collect_untracked_from_porcelain_z(&status_stdout, &mut map);
+    let anchor = if git_head_sha(root).is_some() {
+        DiffAnchor::Head
     } else {
-        for args in [
-            [
-                "-c",
-                "core.quotePath=false",
-                "diff",
-                "--unified=0",
-                "--no-color",
-                "--no-ext-diff",
-            ]
-            .as_slice(),
-            [
-                "-c",
-                "core.quotePath=false",
-                "diff",
-                "--cached",
-                "--unified=0",
-                "--no-color",
-                "--no-ext-diff",
-            ]
-            .as_slice(),
-        ] {
-            if let Ok(diff) = run_command_bounded("git", args, root, 5_000)
-                && diff.exit_code == Some(0)
-            {
-                parse_unified_zero_diff(&diff.stdout, &mut map);
-            }
-        }
-    }
-
+        DiffAnchor::WorkingTreeAndCached
+    };
+    let _ = collect_diff_hunks_into(root, anchor, &mut map);
     Some(map)
 }
 
@@ -218,8 +223,15 @@ diff --git a/src/removed.rs b/src/removed.rs
     #[test]
     fn collects_untracked_files_as_all_lines() {
         let mut map = BTreeMap::new();
-        collect_untracked_from_porcelain_z("?? src/new_mod.rs\0 M src/old.rs\0", &mut map);
+        collect_untracked_from_porcelain_z(
+            "?? src/new_mod.rs\0?? src/new_dir/nested.rs\0 M src/old.rs\0",
+            &mut map,
+        );
         assert_eq!(map.get("src/new_mod.rs"), Some(&FileChangedLines::AllLines));
+        assert_eq!(
+            map.get("src/new_dir/nested.rs"),
+            Some(&FileChangedLines::AllLines)
+        );
         assert!(!map.contains_key("src/old.rs"));
     }
 }

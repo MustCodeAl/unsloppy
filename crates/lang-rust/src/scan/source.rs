@@ -32,6 +32,10 @@ use crate::rules_catalog::make_finding;
 
 /// Scans all discovered `.rs` files in `files` in a single pass, returning both
 /// D0 rule findings and production escape-hatch metrics (`PackScan`).
+pub(crate) const fn is_rust_non_manifest(file: &ScannedFile) -> bool {
+    matches!(file.lang, Lang::Rust) && !file.is_manifest
+}
+
 #[must_use]
 pub fn scan_rust_sources(root: &Path, files: &[ScannedFile]) -> PackScan {
     let path_index: BTreeSet<&str> = files
@@ -39,10 +43,7 @@ pub fn scan_rust_sources(root: &Path, files: &[ScannedFile]) -> PackScan {
         .filter(|f| f.lang == Lang::Rust)
         .map(|f| f.rel_path.as_str())
         .collect();
-    let rust_files: Vec<&ScannedFile> = files
-        .iter()
-        .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
-        .collect();
+    let rust_files: Vec<&ScannedFile> = files.iter().filter(|f| is_rust_non_manifest(f)).collect();
     let library_crate_dirs = collect_library_crate_dirs(root, &path_index);
     let cfg_test_paths = collect_cfg_test_module_paths(&rust_files);
 
@@ -78,7 +79,7 @@ pub(crate) fn scan_rust_sources_subset_with_cfg_test_paths(
     let targets: Vec<&ScannedFile> = target_indices
         .iter()
         .filter_map(|&idx| all_files.get(idx))
-        .filter(|f| f.lang == Lang::Rust && !f.is_manifest)
+        .filter(|f| is_rust_non_manifest(f))
         .collect();
     targets
         .par_iter()

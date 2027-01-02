@@ -68,13 +68,10 @@ pub(super) fn parse_inline_waiver_with_scope(
     Some((rule.to_string(), reason, scope))
 }
 
-/// Extracts `reason = "..."` from attribute or comment text.
+/// Parses a double-quoted string literal starting at the opening `"` in `text`.
 #[must_use]
-pub fn extract_reason_attr(text: &str) -> Option<String> {
-    let idx = text.find("reason")?;
-    let after_kw = text[idx + "reason".len()..].trim_start();
-    let after_eq = after_kw.strip_prefix('=')?.trim_start();
-    let after_quote = after_eq.strip_prefix('"')?;
+pub fn extract_quoted_string(text: &str) -> Option<String> {
+    let after_quote = text.strip_prefix('"')?;
     let mut out = String::new();
     let mut escaped = false;
     for ch in after_quote.chars() {
@@ -90,6 +87,15 @@ pub fn extract_reason_attr(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Extracts `reason = "..."` from attribute or comment text.
+#[must_use]
+pub fn extract_reason_attr(text: &str) -> Option<String> {
+    let idx = text.find("reason")?;
+    let after_kw = text[idx + "reason".len()..].trim_start();
+    let after_eq = after_kw.strip_prefix('=')?.trim_start();
+    extract_quoted_string(after_eq)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,10 +436,6 @@ pub(super) fn core_finding(
         fix: spec.fix.to_string(),
         snippet: snippet.to_string(),
     }
-}
-
-pub(super) fn count_byte(line: &str, needle: u8) -> isize {
-    isize::try_from(line.bytes().filter(|&b| b == needle).count()).unwrap_or(0)
 }
 
 /// Returns `true` for machine-generated files (completion specs or explicit generator headers)

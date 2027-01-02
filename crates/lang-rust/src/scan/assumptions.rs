@@ -55,15 +55,6 @@ fn bump_cap(map: &mut BTreeMap<String, usize>, key: &str, count: usize) {
 
 /// Sums production assumption and capability counters across parallel file scans.
 pub(crate) fn merge_assumptions(mut a: CodeAssumptions, b: CodeAssumptions) -> CodeAssumptions {
-    a.allow_attributes = a.allow_attributes.saturating_add(b.allow_attributes);
-    a.unsafe_blocks = a.unsafe_blocks.saturating_add(b.unsafe_blocks);
-    a.ffi_externs = a.ffi_externs.saturating_add(b.ffi_externs);
-    a.inline_asm = a.inline_asm.saturating_add(b.inline_asm);
-    for (cap, count) in b.capabilities {
-        if count > 0 {
-            let entry = a.capabilities.entry(cap).or_insert(0);
-            *entry = entry.saturating_add(count);
-        }
-    }
+    unsloppy_engine::pack::merge_code_assumptions(&mut a, b);
     a
 }

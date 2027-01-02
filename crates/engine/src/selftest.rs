@@ -51,7 +51,7 @@ impl SelftestReport {
     /// Serializes this `selftest` report into a typed JSON object.
     #[must_use]
     pub fn to_json_value(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
+        unsloppy_sys::serialize_json_or_null(self)
     }
 
     /// Renders this `selftest` report as human-readable terminal text.
@@ -215,6 +215,32 @@ fn run_pack_probe(
     )
 }
 
+fn rule_matches_expected(actual: &str, expected: &str) -> bool {
+    if actual == expected {
+        return true;
+    }
+    match expected {
+        "UI_A11Y_STATIC" => actual.starts_with("UI_A11Y_"),
+        "UI_HTML_CONFORM" => actual.starts_with("UI_HTML_") && actual != "UI_HTML_NO_LANG",
+        "UI_HTML_NO_LANG" => actual == "UI_A11Y_DOCUMENT_LANG_MISSING",
+        "UI_UNLABELED_ICON_BUTTON" => actual == "UI_A11Y_BUTTONS_NAME_MISSING",
+        "UI_MISSING_IMG_ALT" => {
+            actual == "UI_A11Y_IMAGES_ALT_MISSING"
+                || actual == "UI_HTML_ASSERTION_ELEMENTS_IMG_MISSING_ALT"
+        }
+        "UI_UNLABELED_FORM_CONTROL" => {
+            actual == "UI_A11Y_FORMS_PLACEHOLDER_AS_LABEL"
+                || actual == "UI_A11Y_FORMS_LABEL_MISSING"
+        }
+        "UI_SKIPPED_HEADING_LEVEL" => {
+            actual == "UI_A11Y_HEADINGS_SKIP_LEVEL"
+                || actual == "UI_HTML_ASSERTION_HEADINGS_SKIP_LEVEL_H1_TO_H3"
+        }
+        "UI_POSITIVE_TABINDEX" => actual == "UI_A11Y_KEYBOARD_POSITIVE_TABINDEX",
+        _ => false,
+    }
+}
+
 fn evaluate_probe_pair(
     id: &'static str,
     lang: &'static str,
@@ -225,7 +251,10 @@ fn evaluate_probe_pair(
     packs: &[&dyn LanguagePack],
 ) -> SelftestRow {
     let bad_caught = match run_check(bad_dir, opts, packs) {
-        Ok(rep) => rep.findings.iter().any(|f| f.rule_id == expected_rule),
+        Ok(rep) => rep
+            .findings
+            .iter()
+            .any(|f| rule_matches_expected(&f.rule_id, expected_rule)),
         Err(err) => {
             return SelftestRow {
                 id,
@@ -246,7 +275,10 @@ fn evaluate_probe_pair(
         };
     }
     let good_false_fired = match run_check(good_dir, opts, packs) {
-        Ok(rep) => rep.findings.iter().any(|f| f.rule_id == expected_rule),
+        Ok(rep) => rep
+            .findings
+            .iter()
+            .any(|f| rule_matches_expected(&f.rule_id, expected_rule)),
         Err(err) => {
             return SelftestRow {
                 id,

@@ -6,11 +6,13 @@ use std::path::Path;
 use unsloppy_policy::reason::validate_reason;
 use unsloppy_policy::waiver::{InlineWaiver, apply_waivers, load_project_waivers};
 use unsloppy_scan::git_hunks::{FileChangedLines, git_changed_hunks};
-use unsloppy_scan::walker::{ScannedFile, git_changed_files};
+use unsloppy_scan::git_snapshot::GitSnapshot;
+use unsloppy_scan::walker::{ScannedFile, git_changed_files_detailed};
 use unsloppy_schema::types::{
     AuditSummary, CodeAssumptions, Finding, Lang, Layer, RepoConfig, Severity, Waiver,
 };
 
+use crate::companion_findings::UntrackedScope;
 use crate::pack::{HunkFilter, ScanScope};
 use crate::step_exec::{compute_audit_score, evaluate_optional_baseline};
 
@@ -32,6 +34,8 @@ pub(crate) struct CheckSelection {
     pub(crate) changed_hunks: Option<BTreeMap<String, FileChangedLines>>,
     /// True scoped changed/explicit paths without auto-injected unmodified manifests (`None` = full repo).
     pub(crate) companion_changed_files: Option<BTreeSet<String>>,
+    /// Whether the scoped file set includes newly created untracked source files.
+    pub(crate) untracked_scope: UntrackedScope,
 }
 
 /// Selects indices into `all` to scan according to `scope`, explicit `explicit_files`, and `hunk_filter`.
@@ -46,9 +50,12 @@ pub(crate) fn select_check_indices(
     explicit_files: &[String],
     hunk_filter: HunkFilter,
     all: &[ScannedFile],
+    git_snapshot: Option<&GitSnapshot>,
 ) -> CheckSelection {
     let hunks = if hunk_filter == HunkFilter::ChangedHunksOnly {
-        git_changed_hunks(root)
+        git_snapshot
+            .and_then(|snap| snap.changed_hunks.clone())
+            .or_else(|| git_changed_hunks(root))
     } else {
         None
     };
@@ -70,17 +77,28 @@ pub(crate) fn select_check_indices(
             indices,
             changed_hunks: hunks,
             companion_changed_files,
+            untracked_scope: UntrackedScope::IncludesUntracked,
         };
     }
 
     if scope == ScanScope::ChangedOnly {
-        let Some(changed) = git_changed_files(root) else {
+        let Some(changed_info) = git_snapshot
+            .map(|snap| snap.changed_files.clone())
+            .or_else(|| git_changed_files_detailed(root))
+        else {
             return CheckSelection {
                 indices: (0..all.len()).collect(),
                 changed_hunks: hunks,
                 companion_changed_files: None,
+                untracked_scope: UntrackedScope::TrackedOnly,
             };
         };
+        let untracked_scope = if changed_info.untracked.iter().any(|p| p.ends_with(".rs")) {
+            UntrackedScope::IncludesUntracked
+        } else {
+            UntrackedScope::TrackedOnly
+        };
+        let changed = changed_info.all;
         let indices = all
             .iter()
             .enumerate()
@@ -90,10 +108,19 @@ pub(crate) fn select_check_indices(
             indices,
             changed_hunks: hunks,
             companion_changed_files: Some(changed),
+            untracked_scope,
         };
     }
 
     if let Some(ref hunk_map) = hunks {
+        let untracked_scope = if hunk_map
+            .iter()
+            .any(|(path, lines)| path.ends_with(".rs") && *lines == FileChangedLines::AllLines)
+        {
+            UntrackedScope::IncludesUntracked
+        } else {
+            UntrackedScope::TrackedOnly
+        };
         let indices = all
             .iter()
             .enumerate()
@@ -104,6 +131,7 @@ pub(crate) fn select_check_indices(
             indices,
             changed_hunks: hunks,
             companion_changed_files,
+            untracked_scope,
         };
     }
 
@@ -111,6 +139,7 @@ pub(crate) fn select_check_indices(
         indices: (0..all.len()).collect(),
         changed_hunks: hunks,
         companion_changed_files: None,
+        untracked_scope: UntrackedScope::TrackedOnly,
     }
 }
 
@@ -211,14 +240,7 @@ pub(crate) fn finalize_check_findings(
             .then_with(|| a.rule_id.cmp(&b.rule_id))
     });
 
-    let errors = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Error)
-        .count();
-    let warnings = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Warning)
-        .count();
+    let (errors, warnings) = unsloppy_report::render::count_finding_severities(&findings);
     let score = compute_audit_score(errors, warnings, input.files_scanned);
 
     assumptions.waived_count = waiver_outcome.waived_count;

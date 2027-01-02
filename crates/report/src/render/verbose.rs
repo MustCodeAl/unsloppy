@@ -5,7 +5,6 @@
 //! false-positive note, and syntax-colored code snippet, giving humans and agents full context
 //! without repeating identical boilerplate hundreds of times.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use unsloppy_schema::types::{Finding, Severity};
@@ -234,12 +233,7 @@ fn render_verbose_overflow(
     rule_id: &str,
     hidden_items: &[&Finding],
 ) {
-    let hidden_files: BTreeSet<&str> = hidden_items.iter().map(|f| f.file.as_str()).collect();
-    let file_label = if hidden_files.len() == 1 {
-        "file"
-    } else {
-        "files"
-    };
+    let (hidden_count, file_label) = super::unique_file_count_and_label(hidden_items);
     let _ = writeln!(
         out,
         "{}{} {}",
@@ -248,9 +242,8 @@ fn render_verbose_overflow(
         ctx.style.paint(
             Tone::Dim,
             &format!(
-                "… +{} more in {} {file_label} (run: unsloppy check --rule {} --verbose)",
+                "… +{} more in {hidden_count} {file_label} (run: unsloppy check --rule {} --verbose)",
                 hidden_items.len(),
-                hidden_files.len(),
                 sanitize_terminal_text(rule_id),
             )
         )

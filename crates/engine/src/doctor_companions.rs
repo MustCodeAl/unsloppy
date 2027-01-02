@@ -4,11 +4,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use unsloppy_schema::types::{Layer, Phase, RepoConfig, Status, StepResult};
+use unsloppy_sys::{ToolProbe, probe_tool_status};
 
 use crate::companion_antislop::detect_antislop_install;
-use crate::pack::{DoctorCheck, FailFastMode, ProbeLevel, missing_tool_step};
-use crate::step_exec::{run_bounded_step, should_skip_step};
+use crate::pack::{DoctorCheck, ProbeLevel, broken_doctor_check};
 
 /// Deduplicates doctor checks by tool `name`, preserving first-seen order across polyglot packs.
 pub(crate) fn dedup_doctor_checks(checks: &mut Vec<DoctorCheck>) {
@@ -16,35 +15,33 @@ pub(crate) fn dedup_doctor_checks(checks: &mut Vec<DoctorCheck>) {
     checks.retain(|c| seen.insert(c.name.clone()));
 }
 
-/// Probes optional workspace companions (`mise`, `tokensave`, and `anti-slop`) concurrently.
+/// Probes optional workspace companions (`mise`, `hk`, `pkl`, `tokensave`, `anti-slop`, etc.) concurrently.
 #[must_use]
 pub(crate) fn probe_companions(root: &Path) -> Vec<DoctorCheck> {
     let has_gha = crate::step_exec::repo_has_gha_workflows(root);
     std::thread::scope(|scope| {
         let h_mise = scope.spawn(|| probe_mise(root));
+        let h_hk = scope.spawn(|| probe_hk(root));
+        let h_pkl = scope.spawn(|| probe_pkl(root));
         let h_ts = scope.spawn(|| probe_tokensave(root));
         let h_anti = scope.spawn(|| probe_antislop(root));
         let h_ra = scope.spawn(|| probe_rust_anything(root));
         let h_fa = scope.spawn(|| probe_fast_anything(root));
         let h_zizmor = has_gha.then(|| {
-            scope.spawn(|| match unsloppy_sys::probe_tool("zizmor", "--version", root) {
-                Some(ver) => DoctorCheck {
-                    name: "zizmor".to_string(),
-                    level: ProbeLevel::Healthy,
-                    observation: ver,
-                    action: String::new(),
-                },
-                None => DoctorCheck {
-                    name: "zizmor".to_string(),
-                    level: ProbeLevel::Degraded,
-                    observation: "not installed".to_string(),
-                    action: "Install `zizmor` (`brew install zizmor` or `cargo install zizmor --locked`) for PrePr workflow security audits.".to_string(),
-                },
+            scope.spawn(|| {
+                probe_simple_optional(
+                    "zizmor",
+                    "--version",
+                    root,
+                    "not installed",
+                    "Install `zizmor` (`brew install zizmor` or `cargo install zizmor --locked`) for PrePr workflow security audits.",
+                    "brew install zizmor or cargo install zizmor --locked",
+                )
             })
         });
 
-        let mut out = Vec::with_capacity(6);
-        for handle in [h_mise, h_ts, h_anti, h_ra, h_fa] {
+        let mut out = Vec::with_capacity(8);
+        for handle in [h_mise, h_hk, h_pkl, h_ts, h_anti, h_ra, h_fa] {
             if let Ok(check) = handle.join() {
                 out.push(check);
             }
@@ -58,9 +55,110 @@ pub(crate) fn probe_companions(root: &Path) -> Vec<DoctorCheck> {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HkConfigState {
+    Present,
+    Missing,
+}
+
+fn probe_simple_optional(
+    cmd: &str,
+    arg: &str,
+    root: &Path,
+    missing_obs: &str,
+    missing_action: &str,
+    reinstall_hint: &str,
+) -> DoctorCheck {
+    match probe_tool_status(cmd, arg, root) {
+        ToolProbe::Available(ver) => DoctorCheck {
+            name: cmd.to_string(),
+            level: ProbeLevel::Healthy,
+            observation: ver,
+            action: String::new(),
+        },
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check(cmd, &path, exit_code, &reason, reinstall_hint),
+        ToolProbe::Missing => DoctorCheck {
+            name: cmd.to_string(),
+            level: ProbeLevel::Degraded,
+            observation: missing_obs.to_string(),
+            action: missing_action.to_string(),
+        },
+    }
+}
+
+fn probe_hk(root: &Path) -> DoctorCheck {
+    let config_state = if root.join("hk.pkl").is_file() || root.join(".hk.pkl").is_file() {
+        HkConfigState::Present
+    } else {
+        HkConfigState::Missing
+    };
+    evaluate_hk_probe_status(probe_tool_status("hk", "--version", root), config_state)
+}
+
+fn evaluate_hk_probe_status(probe: ToolProbe, config_state: HkConfigState) -> DoctorCheck {
+    let has_hk_pkl = config_state == HkConfigState::Present;
+    match probe {
+        ToolProbe::Available(ver) => DoctorCheck {
+            name: "hk".to_string(),
+            level: ProbeLevel::Healthy,
+            observation: if has_hk_pkl {
+                format!("{ver}; hk.pkl present")
+            } else {
+                format!("{ver}; no hk.pkl yet (optional)")
+            },
+            action: String::new(),
+        },
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check("hk", &path, exit_code, &reason, "brew install hk"),
+        ToolProbe::Missing => DoctorCheck {
+            name: "hk".to_string(),
+            level: ProbeLevel::Degraded,
+            observation: if has_hk_pkl {
+                "not installed (hk.pkl found in repo)".to_string()
+            } else {
+                "not installed (optional)".to_string()
+            },
+            action: "Install `hk` (https://hk.jdx.dev, e.g. `mise use -g hk pkl` or `brew install hk`) and run `unsloppy hooks install --backend hk` for fast parallel git hooks.".to_string(),
+        },
+    }
+}
+
+fn probe_pkl(root: &Path) -> DoctorCheck {
+    evaluate_pkl_probe_status(probe_tool_status("pkl", "--version", root))
+}
+
+fn evaluate_pkl_probe_status(probe: ToolProbe) -> DoctorCheck {
+    match probe {
+        ToolProbe::Available(ver) => DoctorCheck {
+            name: "pkl".to_string(),
+            level: ProbeLevel::Healthy,
+            observation: ver,
+            action: String::new(),
+        },
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check("pkl", &path, exit_code, &reason, "brew install pkl"),
+        ToolProbe::Missing => DoctorCheck {
+            name: "pkl".to_string(),
+            level: ProbeLevel::Degraded,
+            observation: "not installed (optional; used by hk.pkl)".to_string(),
+            action: "Install `pkl` (https://pkl-lang.org, e.g. `mise use -g pkl` or `brew install pkl`) to evaluate `hk.pkl` hook configurations.".to_string(),
+        },
+    }
+}
+
 fn probe_mise(root: &Path) -> DoctorCheck {
-    match unsloppy_sys::probe_tool("mise", "--version", root) {
-        Some(ver) => {
+    match probe_tool_status("mise", "--version", root) {
+        ToolProbe::Available(ver) => {
             let project_cfg = ["mise.toml", ".mise.toml"]
                 .iter()
                 .find(|rel| root.join(rel).is_file())
@@ -79,7 +177,12 @@ fn probe_mise(root: &Path) -> DoctorCheck {
                 action: String::new(),
             }
         }
-        None => DoctorCheck {
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check("mise", &path, exit_code, &reason, "brew install mise"),
+        ToolProbe::Missing => DoctorCheck {
             name: "mise".to_string(),
             level: ProbeLevel::Degraded,
             observation: "not installed".to_string(),
@@ -104,20 +207,31 @@ fn mise_has_mr_boxington(root: &Path) -> bool {
 }
 
 fn probe_tokensave(root: &Path) -> DoctorCheck {
-    match unsloppy_sys::probe_tool("tokensave", "--version", root) {
-        Some(ver) if root.join(".tokensave").is_dir() => DoctorCheck {
+    match probe_tool_status("tokensave", "--version", root) {
+        ToolProbe::Available(ver) if root.join(".tokensave").is_dir() => DoctorCheck {
             name: "tokensave".to_string(),
             level: ProbeLevel::Healthy,
             observation: format!("{ver}; project graph initialized (.tokensave/)"),
             action: String::new(),
         },
-        Some(ver) => DoctorCheck {
+        ToolProbe::Available(ver) => DoctorCheck {
             name: "tokensave".to_string(),
             level: ProbeLevel::Degraded,
             observation: format!("{ver}; project not indexed yet"),
             action: "Run `tokensave init` to build the local semantic code graph (.tokensave/) and `tokensave install` to wire coding agents.".to_string(),
         },
-        None => DoctorCheck {
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check(
+            "tokensave",
+            &path,
+            exit_code,
+            &reason,
+            "cargo install tokensave",
+        ),
+        ToolProbe::Missing => DoctorCheck {
             name: "tokensave".to_string(),
             level: ProbeLevel::Degraded,
             observation: "not installed".to_string(),
@@ -171,37 +285,25 @@ fn home_dir() -> Option<PathBuf> {
 }
 
 fn probe_rust_anything(root: &Path) -> DoctorCheck {
-    match unsloppy_sys::probe_tool("rust-anything", "--version", root) {
-        Some(ver) => DoctorCheck {
-            name: "rust-anything".to_string(),
-            level: ProbeLevel::Healthy,
-            observation: ver,
-            action: String::new(),
-        },
-        None => DoctorCheck {
-            name: "rust-anything".to_string(),
-            level: ProbeLevel::Degraded,
-            observation: "not installed".to_string(),
-            action: "Install `rust-anything` (`cargo install rust-anything` or `npm install -g rust-anything`, then `rust-anything setup`) to record, replay, and gate incremental Rust ports (https://github.com/erkamyaman/rust-anything).".to_string(),
-        },
-    }
+    probe_simple_optional(
+        "rust-anything",
+        "--version",
+        root,
+        "not installed",
+        "Install `rust-anything` (`cargo install rust-anything` or `npm install -g rust-anything`, then `rust-anything setup`) to record, replay, and gate incremental Rust ports (https://github.com/erkamyaman/rust-anything).",
+        "cargo install rust-anything",
+    )
 }
 
 fn probe_fast_anything(root: &Path) -> DoctorCheck {
-    match unsloppy_sys::probe_tool("fast-anything", "--version", root) {
-        Some(ver) => DoctorCheck {
-            name: "fast-anything".to_string(),
-            level: ProbeLevel::Healthy,
-            observation: ver,
-            action: String::new(),
-        },
-        None => DoctorCheck {
-            name: "fast-anything".to_string(),
-            level: ProbeLevel::Degraded,
-            observation: "not installed".to_string(),
-            action: "Install `fast-anything` (`npm i -g @el4cteo/fast-anything`, then `fast-anything doctor`) to profile hotspots and verify speedup/memory patches (https://github.com/EL4CTEO/fast-anything).".to_string(),
-        },
-    }
+    probe_simple_optional(
+        "fast-anything",
+        "--version",
+        root,
+        "not installed",
+        "Install `fast-anything` (`npm i -g @el4cteo/fast-anything`, then `fast-anything doctor`) to profile hotspots and verify speedup/memory patches (https://github.com/EL4CTEO/fast-anything).",
+        "npm i -g @el4cteo/fast-anything",
+    )
 }
 
 pub(crate) fn merge_with_steps(target: &mut Vec<String>, extra: &[String]) -> Result<(), String> {
@@ -230,81 +332,4 @@ pub(crate) fn merge_with_steps(target: &mut Vec<String>, extra: &[String]) -> Re
         }
     }
     Ok(())
-}
-
-pub(crate) fn run_companion_gate_steps(
-    root: &Path,
-    phase: Phase,
-    skip_steps: &[String],
-    fail_fast: FailFastMode,
-    config: &RepoConfig,
-    steps: &mut Vec<StepResult>,
-) -> bool {
-    let wanted = |key: &str| config.rust_deep_checks.iter().any(|item| item == key);
-    let has_rust_anything =
-        root.join(".rust-anything").exists() || root.join("rust-anything.toml").is_file();
-    if (wanted("rust-anything") || (phase == Phase::PrePr && has_rust_anything))
-        && !should_skip_step(skip_steps, "rust_anything", "rust_anything")
-    {
-        let res = run_rust_anything_step(root);
-        let failed = res.status == Status::Fail;
-        steps.push(res);
-        if failed && fail_fast == FailFastMode::StopOnFailure {
-            return true;
-        }
-    }
-
-    let has_fast_anything =
-        root.join(".fast-anything").exists() || root.join("fast-anything.json").is_file();
-    if (wanted("fast-anything") || (phase == Phase::PrePr && has_fast_anything))
-        && !should_skip_step(skip_steps, "fast_anything", "fast_anything")
-    {
-        let res = run_fast_anything_step(root);
-        let failed = res.status == Status::Fail;
-        steps.push(res);
-        if failed && fail_fast == FailFastMode::StopOnFailure {
-            return true;
-        }
-    }
-
-    false
-}
-
-fn run_rust_anything_step(root: &Path) -> StepResult {
-    if unsloppy_sys::probe_tool("rust-anything", "--version", root).is_none() {
-        let mut step = missing_tool_step(
-            "rust_anything",
-            "cargo install rust-anything (or npm install -g rust-anything)",
-        );
-        step.layer = Layer::RuntimeD2;
-        return step;
-    }
-    let mut res = run_bounded_step(
-        "rust_anything",
-        "rust-anything",
-        &["obligations", ".", "--check"],
-        root,
-        "rust-anything verified all Rust port obligations and replay contracts cleanly",
-        "rust-anything detected unverified port obligations or replay parity regressions.",
-    );
-    res.layer = Layer::RuntimeD2;
-    res
-}
-
-fn run_fast_anything_step(root: &Path) -> StepResult {
-    if unsloppy_sys::probe_tool("fast-anything", "--version", root).is_none() {
-        let mut step = missing_tool_step("fast_anything", "npm i -g @el4cteo/fast-anything");
-        step.layer = Layer::RuntimeD2;
-        return step;
-    }
-    let mut res = run_bounded_step(
-        "fast_anything",
-        "fast-anything",
-        &["check"],
-        root,
-        "fast-anything verified enabled optimizations and replay benchmarks cleanly",
-        "fast-anything detected an output mismatch or performance regression.",
-    );
-    res.layer = Layer::RuntimeD2;
-    res
 }

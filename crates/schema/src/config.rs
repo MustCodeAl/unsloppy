@@ -13,7 +13,7 @@ use crate::config_validate::{
     validate_positive_limit, validate_rust_target,
 };
 use crate::custom_rule::{RawCustomRule, parse_custom_rules};
-use crate::types::RepoConfig;
+use crate::types::{CodeAssumptions, DefaultFeaturesMode, RepoConfig, RustFeatureSelection};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -40,6 +40,7 @@ struct RawRepoConfig {
     rust_deep_checks: Option<Vec<String>>,
     rust_min_coverage_lines: Option<u8>,
     custom_rules: Vec<RawCustomRule>,
+    auditmysite: Option<crate::types::AuditmysiteConfig>,
 }
 
 /// Primary configuration filename (`unsloppy.toml`).
@@ -84,6 +85,43 @@ pub fn env_var(suffix: &str) -> Option<String> {
 #[must_use]
 pub fn env_flag(suffix: &str) -> bool {
     std::env::var_os(format!("UNSLOPPY_{suffix}")).is_some()
+}
+
+/// Adds escape-hatch and capability counts from `next` into `dst`.
+pub fn merge_code_assumptions(dst: &mut CodeAssumptions, next: CodeAssumptions) {
+    dst.allow_attributes = dst.allow_attributes.saturating_add(next.allow_attributes);
+    dst.unsafe_blocks = dst.unsafe_blocks.saturating_add(next.unsafe_blocks);
+    dst.ffi_externs = dst.ffi_externs.saturating_add(next.ffi_externs);
+    dst.inline_asm = dst.inline_asm.saturating_add(next.inline_asm);
+    for (cap, count) in next.capabilities {
+        if count > 0 {
+            let entry = dst.capabilities.entry(cap).or_insert(0);
+            *entry = entry.saturating_add(count);
+        }
+    }
+}
+
+/// Converts a [`RustFeatureSelection`] into Cargo / `deslop-please` CLI flags.
+#[must_use]
+pub fn rust_feature_cli_args(selection: &RustFeatureSelection) -> Vec<String> {
+    let mut out = Vec::new();
+    match selection {
+        RustFeatureSelection::Default => {}
+        RustFeatureSelection::AllFeatures => out.push("--all-features".to_string()),
+        RustFeatureSelection::Selected {
+            default_features,
+            features,
+        } => {
+            if *default_features == DefaultFeaturesMode::DisableDefault {
+                out.push("--no-default-features".to_string());
+            }
+            if !features.is_empty() {
+                out.push("--features".to_string());
+                out.push(features.join(","));
+            }
+        }
+    }
+    out
 }
 
 /// Loads layered configuration for `root` across global config, `mise` files, project files,
@@ -287,6 +325,9 @@ fn apply_raw_config(
     if !parsed.custom_rules.is_empty() {
         let extra = parse_custom_rules(std::mem::take(&mut parsed.custom_rules))?;
         cfg.custom_rules.extend(extra);
+    }
+    if let Some(am) = parsed.auditmysite.take() {
+        cfg.auditmysite = Some(am);
     }
     Ok(())
 }

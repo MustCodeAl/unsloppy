@@ -19,7 +19,7 @@ description: Install, configure, and verify unsloppy static analysis, workspace 
    Resolve any `[BLOCKING]` toolchain issues. Optional third-party external CLIs that `unsloppy` invokes automatically over subprocess when installed on `PATH`:
    - `mr-boxington` (`mbx`) for shared Cargo build caching across worktrees.
    - `tokensave` for local semantic code-graph MCP queries.
-   - `deslop-please` (`>= 0.3.0`) for multi-language structural checks (`module-cycle`, `tangle`, `field-leak`, `time-in-test`).
+   - `deslop-please` (`>= 0.3.0`, `0.4.0+` recommended) for multi-language structural checks (`module-cycle`, `tangle`, `field-leak`, `shallow-module`, `wide-directory`, `long-file`, `time-in-test`, plus `repeated-work` and `repeated-logic` in `0.4.0+`).
    - `deslopfy` (`>= 0.5.0`) for additional Rust static checks.
    - `anti-slop` for UI/copy review alongside `DESIGN.md`.
 

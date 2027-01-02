@@ -76,6 +76,9 @@ pub(crate) struct GateArgs {
     /// Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `--receipt` is given).
     #[usage(long, default_missing = ".unsloppy/receipt.json", value_hint = ValueHint::FilePath)]
     pub(crate) receipt: Option<String>,
+    /// Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+    #[usage(short = 'j', long, env = "UNSLOPPY_JOBS", value_hint = ValueHint::Other)]
+    pub(crate) jobs: Option<usize>,
     /// Output encoding flag (`--json`).
     #[usage(flatten)]
     pub(crate) out: GateOutputArgs,
@@ -114,6 +117,7 @@ pub(crate) fn convert_gate(a: GateArgs) -> Command {
         timeout_secs: a.timeout,
         with: trim_list(a.with),
         receipt: a.receipt,
+        jobs: a.jobs,
         output: if a.out.json {
             CliOutput::Json
         } else {

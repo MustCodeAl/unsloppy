@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use unsloppy_schema::config::resolve_state_file;
-use unsloppy_schema::time::{ExpiryCheck, check_expiry};
+use unsloppy_schema::time::is_valid_ymd_date;
 use unsloppy_schema::types::{Finding, Lang, Layer, Severity, Waiver};
 
 use crate::reason::validate_reason;
@@ -150,7 +150,7 @@ pub fn parse_waivers_json(raw: &str, rel_path: &str) -> (Vec<Waiver>, Vec<Findin
             continue;
         }
         if let Some(ref exp) = expires_on
-            && check_expiry(exp, exp) == ExpiryCheck::InvalidDate
+            && !is_valid_ymd_date(exp)
         {
             findings.push(waiver_error_finding(
                 "CORE_INVALID_WAIVER_FILE",
@@ -176,7 +176,7 @@ pub fn parse_waivers_json(raw: &str, rel_path: &str) -> (Vec<Waiver>, Vec<Findin
 /// Converts a single `Waiver` entry into a typed JSON object.
 #[must_use]
 pub fn waiver_to_json_value(w: &Waiver) -> Value {
-    serde_json::to_value(w).unwrap_or(Value::Null)
+    unsloppy_sys::serialize_json_or_null(w)
 }
 
 pub(crate) fn serialize_waivers(waivers: &[Waiver]) -> String {

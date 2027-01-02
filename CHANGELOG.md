@@ -2,6 +2,19 @@
 
 All notable changes to `unsloppy` are documented in this file.
 
+## [0.11.0] - 2027-01-02
+
+### Added
+
+- **BarrierLab WCAG 2.2 and HTML5 conformance scanning (`UI_A11Y_STATIC`, `UI_HTML_CONFORM`, `crates/scan/src/ui_rules/barrierlab.rs`)**: Added in-process `a11y-static` (with path-traversal-safe local stylesheet cascade resolution) and `html-conform` checks for `.html` and `.htm` files, expanding native D0 rules from 122 to 124 (18 `UI_*` rules) while suppressing overlapping legacy HTML rules.
+- **Optional `auditmysite` SARIF 2.1.0 gate ingestion (`crates/engine/src/companions/auditmysite.rs`, `crates/schema/src/types/mod.rs`)**: Added `[auditmysite]` settings to `RepoConfig` to ingest `.unsloppy/auditmysite.sarif` (or configured `report`) in `check` and `gate` and optionally run `auditmysite` against configured URLs during `gate`.
+- **`ToolProbe::Broken` diagnostics in `doctor` (`crates/sys/src/exec.rs`, `crates/engine/src/doctor_companions.rs`, `crates/engine/src/pack.rs`)**: Separated missing tools from installed binaries that fail at launch (such as missing dynamic libraries) and surfaced `--force` reinstall hints.
+- **`hk`/`pkl` hook backend, parallel companion scheduler, and live MCP controls (`crates/harnesses/src/hooks_hk.rs`, `crates/engine/src/scheduler/`, `crates/mcp/src/live/`)**: Added `hk` git-hook generation (`unsloppy hooks install --backend hk`), adaptive `StepScheduler` concurrency (`--jobs`), `repo_has_semver_target` gating, and live MCP control tools.
+
+### Changed
+
+- **CLI `usage-rs 8.0`, `oxlint --deny-warnings`, and modular splits (`Cargo.toml`, `crates/cli/`, `crates/lang-ts/src/build_gate.rs`, `crates/engine/`)**: Upgraded to `usage-rs 8.0`, `usage-ide-completions 0.3`, and `usage-mcp-bridge 0.2.1`; passed `--deny-warnings` to `oxlint` in D1 TypeScript linting so lint warnings fail the gate; broke module cycles across `unsloppy-engine`; and aligned `selftest` probes with BarrierLab rule delegation.
+
 ## [0.10.2] - 2026-12-31
 
 ### Changed

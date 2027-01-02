@@ -616,6 +616,44 @@ pub(crate) const PLANTED_FIXTURES: &[PlantedFixture] = &[
             ".btn { transition: transform 150ms ease, opacity 150ms ease; }\n",
         )],
     },
+    PlantedFixture {
+        id: "ui-a11y-static",
+        lang: Lang::Agnostic,
+        expected_rule: "UI_A11Y_STATIC",
+        bad_files: &[
+            (
+                "theme.css",
+                ".low { color: #999999; background-color: #ffffff; }\n",
+            ),
+            (
+                "index.html",
+                "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Demo</title>\n  <link rel=\"stylesheet\" href=\"theme.css\">\n</head>\n<body>\n  <header><nav aria-label=\"Main\"><a href=\"#content\" aria-current=\"page\">Home</a></nav></header>\n  <main id=\"content\">\n    <h1>Demo</h1>\n    <p class=\"low\">Hard to read</p>\n  </main>\n  <footer><p>Footer</p></footer>\n</body>\n</html>\n",
+            ),
+        ],
+        good_files: &[
+            (
+                "theme.css",
+                ".good { color: #111111; background-color: #ffffff; }\n",
+            ),
+            (
+                "index.html",
+                "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Demo</title>\n  <link rel=\"stylesheet\" href=\"theme.css\">\n</head>\n<body>\n  <header><nav aria-label=\"Main\"><a href=\"#content\" aria-current=\"page\">Home</a></nav></header>\n  <main id=\"content\">\n    <h1>Demo</h1>\n    <p class=\"good\">Readable text</p>\n  </main>\n  <footer><p>Footer</p></footer>\n</body>\n</html>\n",
+            ),
+        ],
+    },
+    PlantedFixture {
+        id: "ui-html-conform",
+        lang: Lang::Agnostic,
+        expected_rule: "UI_HTML_CONFORM",
+        bad_files: &[(
+            "index.html",
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>CSP Test</title>\n  <meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'self'\">\n</head>\n<body>\n  <main>\n    <h1>Demo</h1>\n    <script>alert(1)</script>\n  </main>\n</body>\n</html>\n",
+        )],
+        good_files: &[(
+            "index.html",
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Demo</title>\n</head>\n<body>\n  <main>\n    <h1>Demo</h1>\n    <p>Valid document.</p>\n  </main>\n</body>\n</html>\n",
+        )],
+    },
 ];
 
 pub(crate) fn run_receipt_regression_probe() -> SelftestRow {

@@ -37,7 +37,7 @@ impl TimingsReport {
     /// Serializes this timing report into a typed JSON object.
     #[must_use]
     pub fn into_json_value(self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
+        unsloppy_sys::serialize_json_or_null(&self)
     }
 
     /// Formats a human-readable summary of the slowest build units.
@@ -218,11 +218,7 @@ fn newest_timing_html_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
         };
         for entry in entries.flatten() {
             let p = entry.path();
-            let is_timing = p
-                .file_name()
-                .and_then(|s| s.to_str())
-                .is_some_and(|n| n.starts_with("cargo-timing") && n.ends_with(".html"));
-            if !is_timing {
+            if !is_cargo_timing_html(&p) {
                 continue;
             }
             let modified = entry
@@ -235,6 +231,14 @@ fn newest_timing_html_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
         }
     }
     newest.map(|(_, path)| path)
+}
+
+/// Returns `true` when `path` is a `cargo-timing*.html` report file.
+#[must_use]
+pub fn is_cargo_timing_html(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|n| n.starts_with("cargo-timing") && n.ends_with(".html"))
 }
 
 fn cargo_target_directory(root: &Path) -> Option<PathBuf> {

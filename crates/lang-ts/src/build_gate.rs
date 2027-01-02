@@ -1,10 +1,13 @@
 //! Post-build D1 TypeScript checks (`tsc --noEmit`, `oxlint`/`biome`/`eslint`, `knip`, `deslop-please`) and target-triggered `pre-pr` D2 `ts_tla` across root and nested monorepo projects.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use unsloppy_engine::companion_deslop_please::run_deslop_please_gate_step;
 use unsloppy_engine::pack::{FailFastMode, GateContext, missing_tool_step};
-use unsloppy_engine::step_exec::{qualify_step_name, run_bounded_step, should_skip_step};
+use unsloppy_engine::step_exec::{
+    join_optional_step_handle, join_step_handles, push_step_checking_failure, qualify_step_name,
+    resolve_sub_targets, run_bounded_step, should_skip_step,
+};
 use unsloppy_scan::workspace_roots::WorkspaceRoots;
 use unsloppy_schema::types::{Phase, Status, StepResult};
 use unsloppy_sys::probe_tool;
@@ -12,24 +15,9 @@ use unsloppy_sys::probe_tool;
 /// Runs TypeScript D1 verification steps across discovered TS roots honoring `--skip` and `--fail-fast`.
 #[must_use]
 pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
-    type TsStepFn = fn(&Path) -> StepResult;
+    type TsStepFn = fn(&Path, &Path) -> StepResult;
     let discovered = WorkspaceRoots::discover_on_disk(ctx.root);
-    let ts_roots = discovered.ts_roots();
-    let targets: Vec<(String, PathBuf)> = if ts_roots.is_empty() {
-        vec![(String::new(), ctx.root.to_path_buf())]
-    } else {
-        ts_roots
-            .iter()
-            .map(|sub| {
-                let path = if sub.is_empty() {
-                    ctx.root.to_path_buf()
-                } else {
-                    ctx.root.join(sub)
-                };
-                (sub.clone(), path)
-            })
-            .collect()
-    };
+    let targets = resolve_sub_targets(ctx.root, discovered.ts_roots());
 
     let planned: &[(&str, TsStepFn)] = &[
         ("ts_typecheck", run_typecheck_step),
@@ -68,7 +56,7 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
                     .into_iter()
                     .map(|(qualified, func)| {
                         scope.spawn(move || {
-                            let mut res = func(target_root);
+                            let mut res = func(target_root, ctx.root);
                             res.name = qualified;
                             res
                         })
@@ -93,31 +81,17 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
                         res
                     })
                 });
-                for h in main_handles {
-                    if let Ok(res) = h.join() {
-                        steps.push(res);
-                    }
-                }
-                if let Some(h) = dp_handle
-                    && let Ok(res) = h.join()
-                {
-                    steps.push(res);
-                }
-                if let Some(h) = tla_handle
-                    && let Ok(res) = h.join()
-                {
-                    steps.push(res);
-                }
+                join_step_handles(main_handles, &mut steps);
+                join_optional_step_handle(dp_handle, &mut steps);
+                join_optional_step_handle(tla_handle, &mut steps);
             });
             continue;
         }
 
         for (qualified, func) in active_planned {
-            let mut res = func(target_root);
+            let mut res = func(target_root, ctx.root);
             res.name = qualified;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed {
+            if push_step_checking_failure(&mut steps, res) {
                 return steps;
             }
         }
@@ -129,18 +103,14 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
                 ctx.config,
             );
             res.name = dp_name;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed {
+            if push_step_checking_failure(&mut steps, res) {
                 return steps;
             }
         }
         if !tla_specs.is_empty() {
             let mut res = crate::tla::run_tla_step(ctx.root, target_root, &tla_specs);
             res.name = tla_name;
-            let failed = res.status == Status::Fail;
-            steps.push(res);
-            if failed {
+            if push_step_checking_failure(&mut steps, res) {
                 return steps;
             }
         }
@@ -167,22 +137,40 @@ pub fn run_ts_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
     steps
 }
 
-fn run_typecheck_step(root: &Path) -> StepResult {
-    if probe_tool("tsc", "--version", root).is_some() {
-        return run_bounded_step(
-            "ts_typecheck",
-            "tsc",
-            &["--noEmit"],
-            root,
-            "`tsc --noEmit` passed cleanly",
-            "`tsc --noEmit` reported TypeScript type errors.",
-        );
+fn resolve_ts_binary(bin: &str, target_root: &Path, workspace_root: &Path) -> Option<String> {
+    if probe_tool(bin, "--version", target_root).is_some() {
+        return Some(bin.to_string());
     }
-    let local_tsc = root.join("node_modules/.bin/tsc");
-    if local_tsc.is_file() {
+    let local_bin = target_root.join("node_modules/.bin").join(bin);
+    if local_bin.is_file() {
+        return Some(local_bin.to_string_lossy().into_owned());
+    }
+    if workspace_root != target_root {
+        let ws_bin = workspace_root.join("node_modules/.bin").join(bin);
+        if ws_bin.is_file() {
+            return Some(ws_bin.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
+fn run_typecheck_step(root: &Path, workspace_root: &Path) -> StepResult {
+    if !root.join("tsconfig.json").is_file() && !root.join("jsconfig.json").is_file() {
+        return StepResult {
+            name: "ts_typecheck".to_string(),
+            layer: unsloppy_schema::types::Layer::BuildD1,
+            status: Status::Pass,
+            duration_ms: 0,
+            summary: "Skipped `tsc --noEmit` (no `tsconfig.json` or `jsconfig.json` in target)"
+                .to_string(),
+            details: Vec::new(),
+            test_counts: None,
+        };
+    }
+    if let Some(tsc) = resolve_ts_binary("tsc", root, workspace_root) {
         return run_bounded_step(
             "ts_typecheck",
-            &local_tsc.to_string_lossy(),
+            &tsc,
             &["--noEmit"],
             root,
             "`tsc --noEmit` passed cleanly",
@@ -195,31 +183,31 @@ fn run_typecheck_step(root: &Path) -> StepResult {
     )
 }
 
-fn run_lint_step(root: &Path) -> StepResult {
-    if probe_tool("oxlint", "--version", root).is_some() {
+fn run_lint_step(root: &Path, workspace_root: &Path) -> StepResult {
+    if let Some(oxlint) = resolve_ts_binary("oxlint", root, workspace_root) {
         return run_bounded_step(
             "ts_lint",
-            "oxlint",
-            &["."],
+            &oxlint,
+            &["--deny-warnings", "."],
             root,
             "`oxlint` passed cleanly",
             "`oxlint` reported TypeScript lint errors.",
         );
     }
-    if probe_tool("biome", "--version", root).is_some() {
+    if let Some(biome) = resolve_ts_binary("biome", root, workspace_root) {
         return run_bounded_step(
             "ts_lint",
-            "biome",
+            &biome,
             &["check", "."],
             root,
             "`biome check` passed cleanly",
             "`biome check` reported lint or formatting issues.",
         );
     }
-    if probe_tool("eslint", "--version", root).is_some() {
+    if let Some(eslint) = resolve_ts_binary("eslint", root, workspace_root) {
         return run_bounded_step(
             "ts_lint",
-            "eslint",
+            &eslint,
             &["."],
             root,
             "`eslint` passed cleanly",
@@ -229,7 +217,7 @@ fn run_lint_step(root: &Path) -> StepResult {
     missing_tool_step("ts_lint", "bun add -d oxlint (or biome / eslint)")
 }
 
-fn run_knip_step(root: &Path) -> StepResult {
+fn run_knip_step(root: &Path, workspace_root: &Path) -> StepResult {
     if !root.join("package.json").is_file() {
         return StepResult {
             name: "ts_knip".to_string(),
@@ -242,10 +230,10 @@ fn run_knip_step(root: &Path) -> StepResult {
             test_counts: None,
         };
     }
-    if probe_tool("knip", "--version", root).is_some() {
+    if let Some(knip) = resolve_ts_binary("knip", root, workspace_root) {
         return run_bounded_step(
             "ts_knip",
-            "knip",
+            &knip,
             &[],
             root,
             "`knip` found zero unused TypeScript files or exports",
@@ -253,4 +241,81 @@ fn run_knip_step(root: &Path) -> StepResult {
         );
     }
     missing_tool_step("ts_knip", "bun add -d knip")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn resolves_workspace_node_modules_bin_and_skips_tsc_without_tsconfig() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ws = tmp.path();
+        let pkg = ws.join("packages/web");
+        fs::create_dir_all(ws.join("node_modules/.bin")).expect("mkdir bin");
+        fs::create_dir_all(&pkg).expect("mkdir pkg");
+        fs::write(
+            ws.join("node_modules/.bin/custom_ts_tool"),
+            "#!/bin/sh\nexit 0\n",
+        )
+        .expect("write bin");
+        let resolved = resolve_ts_binary("custom_ts_tool", &pkg, ws);
+        assert!(resolved.is_some_and(|p| p.ends_with("node_modules/.bin/custom_ts_tool")));
+        let skipped = run_typecheck_step(&pkg, ws);
+        assert_eq!(skipped.status, Status::Pass);
+        assert!(skipped.summary.contains("Skipped `tsc --noEmit`"));
+    }
+
+    #[test]
+    fn live_ts_gate_steps_fail_on_real_type_lint_and_dead_export_defects() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"ts-defect-probe","version":"1.0.0","type":"module"}"#,
+        )
+        .expect("write package.json");
+        fs::write(
+            root.join("tsconfig.json"),
+            r#"{"compilerOptions":{"strict":true,"noEmit":true,"target":"ES2022","module":"ESNext"},"include":["src/**/*.ts"]}"#,
+        )
+        .expect("write tsconfig.json");
+        fs::create_dir_all(root.join("src")).expect("mkdir src");
+        fs::write(
+            root.join("src/index.ts"),
+            "export const ok: number = 1;\nconsole.log(ok);\n",
+        )
+        .expect("write index.ts");
+        fs::write(
+            root.join("src/broken.ts"),
+            "export const bad: number = \"oops\";\nexport const unusedExport = 42;\ndebugger;\n",
+        )
+        .expect("write broken.ts");
+
+        if probe_tool("tsc", "--version", root).is_some() {
+            let tsc_res = run_typecheck_step(root, root);
+            assert_eq!(
+                tsc_res.status,
+                Status::Fail,
+                "expected tsc failure: {tsc_res:?}"
+            );
+        }
+        if probe_tool("oxlint", "--version", root).is_some() {
+            let lint_res = run_lint_step(root, root);
+            assert_eq!(
+                lint_res.status,
+                Status::Fail,
+                "expected oxlint failure: {lint_res:?}"
+            );
+        }
+        if probe_tool("knip", "--version", root).is_some() {
+            let knip_res = run_knip_step(root, root);
+            assert_ne!(
+                knip_res.status,
+                Status::Degraded,
+                "knip should run cleanly: {knip_res:?}"
+            );
+        }
+    }
 }

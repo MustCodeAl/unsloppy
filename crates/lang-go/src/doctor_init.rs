@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use unsloppy_engine::companion_deslop_please::probe_deslop_please;
-use unsloppy_engine::pack::{DoctorCheck, InitAction, InitExecutable, ProbeLevel};
-use unsloppy_sys::probe_tool;
+use unsloppy_engine::pack::{
+    DoctorCheck, InitAction, InitExecutable, ProbeLevel, broken_doctor_check,
+};
+use unsloppy_sys::{ToolProbe, probe_tool, probe_tool_status};
 
 /// Probes installed Go toolchain binaries concurrently.
 #[must_use]
@@ -117,14 +119,27 @@ pub fn plan_go_init(root: &Path) -> Vec<InitAction> {
 }
 
 fn probe_opt(cmd: &str, arg: &str, root: &Path, install: &str) -> DoctorCheck {
-    match probe_tool(cmd, arg, root) {
-        Some(v) => DoctorCheck {
+    let probed = if matches!(arg, "-h" | "-help") {
+        match crate::build_gate::probe_go_flag_tool(cmd, arg, root) {
+            Some(v) => ToolProbe::Available(v),
+            None => probe_tool_status(cmd, arg, root),
+        }
+    } else {
+        probe_tool_status(cmd, arg, root)
+    };
+    match probed {
+        ToolProbe::Available(v) => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Healthy,
             observation: v,
             action: String::new(),
         },
-        None => DoctorCheck {
+        ToolProbe::Broken {
+            path,
+            exit_code,
+            reason,
+        } => broken_doctor_check(cmd, &path, exit_code, &reason, install),
+        ToolProbe::Missing => DoctorCheck {
             name: cmd.to_string(),
             level: ProbeLevel::Degraded,
             observation: "not installed".to_string(),

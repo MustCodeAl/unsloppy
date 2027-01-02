@@ -16,7 +16,7 @@ use crate::args::{
     CliOutput, McpAction, McpClientFilter, McpDryRun, McpProvider, McpScope, McpTokensaveMode,
     all_help_pages,
 };
-use crate::io_out::{write_eyre_suggestion, write_out};
+use crate::io_out::{write_diag_suggestion, write_json_or_text, write_out};
 
 /// Whether an MCP mutation installs or removes a registration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub(crate) fn handle_mcp_action(
         McpAction::Serve => match unsloppy_mcp::run_stdio_server(packs, all_help_pages()) {
             Ok(()) => 0,
             Err(err) => {
-                write_eyre_suggestion(
+                write_diag_suggestion(
                     format!("MCP server error: {err}"),
                     "Check stdio transport wiring and inspect client registrations via `unsloppy mcp status`.",
                 );
@@ -262,12 +262,7 @@ fn handle_mcp_status(output: CliOutput) -> i32 {
         &ts_detail,
     );
 
-    if output == CliOutput::Json {
-        let obj = json!({ "providers": rows });
-        write_out(&format!("{obj:#}\n"));
-    } else {
-        write_out(&text);
-    }
+    write_json_or_text(output, &json!({ "providers": rows }), &text);
     0
 }
 
@@ -327,7 +322,7 @@ fn handle_mcp_mutate(
     let env = match Env::detect() {
         Ok(env) => env,
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("MCP environment error: {err}"),
                 "Verify `HOME` / `XDG_CONFIG_HOME` environment variables and run `unsloppy mcp status`.",
             );
@@ -409,14 +404,13 @@ fn handle_mcp_mutate(
         reports.push(report);
     }
 
-    if output == CliOutput::Json {
-        let obj = json!({
+    write_json_or_text(
+        output,
+        &json!({
             "dry_run": dry_run == McpDryRun::DryRun,
             "results": results,
-        });
-        write_out(&format!("{obj:#}\n"));
-    } else {
-        write_out(&text);
-    }
+        }),
+        &text,
+    );
     mcp_dock_lib_rs::exit_code(&reports)
 }

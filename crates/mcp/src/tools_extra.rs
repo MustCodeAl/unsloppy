@@ -28,7 +28,7 @@ use unsloppy_report::organize::{build_facets_summary_json, build_organized_json}
 use unsloppy_report::render::{render_diff_human, render_receipt_human};
 use unsloppy_report::render_opts::{RenderOptions, finding_to_json, shape_top_level_json};
 use unsloppy_scan::dsm::{build_dsm, load_workspace_graph};
-use unsloppy_scan::rules::CORE_RULES;
+use unsloppy_scan::rules::{CORE_RULES, rule_matches_query};
 use unsloppy_schema::config::load_repo_config;
 use unsloppy_schema::types::{Finding, Lang, RuleSpec};
 
@@ -202,14 +202,7 @@ pub(crate) fn run_rules_tool(params: &RulesParams, packs: &[&dyn LanguagePack]) 
     let matched: Vec<_> = all_rules
         .into_iter()
         .filter(|r| lang_filter.is_none_or(|l| r.lang == l))
-        .filter(|r| {
-            query.as_ref().is_none_or(|q| {
-                r.id.to_ascii_lowercase().contains(q)
-                    || r.summary.to_ascii_lowercase().contains(q)
-                    || r.why.to_ascii_lowercase().contains(q)
-                    || r.fix.to_ascii_lowercase().contains(q)
-            })
-        })
+        .filter(|r| query.as_deref().is_none_or(|q| rule_matches_query(r, q)))
         .collect();
 
     let mut text = format!("Matched {} deterministic rule(s):\n", matched.len());

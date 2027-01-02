@@ -96,11 +96,8 @@ impl LanguagePack for GoPack {
         ctx: &ScanContext<'_>,
         target_indices: &[usize],
     ) -> Vec<(String, PackScan)> {
-        let targets: Vec<&ScannedFile> = target_indices
-            .iter()
-            .filter_map(|&idx| ctx.files.get(idx))
-            .filter(|f| f.lang == Lang::Go)
-            .collect();
+        let mut targets = unsloppy_engine::pack::select_pack_files(ctx.files, target_indices);
+        targets.retain(|f| f.lang == Lang::Go);
         let mut by_file: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
         for finding in arch_boundary::check_go_arch_boundaries(ctx.root, ctx.files) {
             by_file

@@ -68,7 +68,7 @@ impl CrateContextReport {
             written_path: written_path.map(|p| p.display().to_string()),
             markdown: &self.markdown,
         };
-        serde_json::to_value(payload).unwrap_or(Value::Null)
+        unsloppy_sys::serialize_json_or_null(&payload)
     }
 }
 

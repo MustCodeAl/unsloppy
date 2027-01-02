@@ -2,5 +2,7 @@
 
 pub mod catalog;
 pub mod hooks;
+pub mod hooks_hk;
+mod hooks_types;
 pub mod review_packet;
 pub mod sync;

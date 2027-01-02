@@ -3,14 +3,14 @@ title: "CLI Reference"
 description: "Auto-generated command-by-command CLI reference for unsloppy from usage-rs."
 ---
 
-<Badge color="orange">v0.10.2</Badge> <Badge color="blue">usage-rs 7.8</Badge> <Badge color="gray" stroke>Auto-Generated</Badge>
+<Badge color="orange">v0.11.0</Badge> <Badge color="blue">usage-rs 8</Badge> <Badge color="gray" stroke>Auto-Generated</Badge>
 
 <Note>
 Generated directly from `completions/unsloppy.usage.kdl`. Run `UNSLOPPY_UPDATE_COMPLETIONS=1 cargo test -p unsloppy-cli --bin unsloppy generated_artifacts_match_cli` after changing CLI flags.
 </Note>
 
 # `unsloppy`
-- **Version:** 0.10.2
+- **Version:** 0.11.0
 
 Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 135 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server.
 
@@ -63,6 +63,72 @@ Write starter guardrails and hooks atomically
 
 ```
 unsloppy init --apply
+```
+
+## `unsloppy hooks`
+
+- **Usage:** `unsloppy hooks [FLAGS] [SUBCOMMAND]`
+- **Effect:** modifies state
+
+Install, preview, or drift-check verification hooks (`git`, `hk`, `both`, and AI clients).
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--provider <PROVIDER>`** — Target client provider.
+
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `git`, `hk`, `all`, `agy`
+
+  **Default:** `all`
+- **`--backend <BACKEND>`** — Repository git hook backend (`git`, `hk`, or `both`).
+
+  **Choices:** `git`, `hk`, `both`
+
+  **Default:** `git`
+- **`--dry-run`** — Preview hook changes without writing to disk.
+- **`--check`** — Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+## `unsloppy hooks install`
+
+- **Usage:** `unsloppy hooks install [FLAGS]`
+- **Effect:** modifies state
+
+Install, preview, or drift-check repository (`git` / `hk`) and AI client hooks.
+
+### Flags
+- **`--cwd <CWD>`** — Target repository directory (default: current directory `.`).
+
+  **Default:** `.`
+- **`--provider <PROVIDER>`** — Target client provider.
+
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `git`, `hk`, `all`, `agy`
+
+  **Default:** `all`
+- **`--backend <BACKEND>`** — Repository git hook backend (`git`, `hk`, or `both`).
+
+  **Choices:** `git`, `hk`, `both`
+
+  **Default:** `git`
+- **`--dry-run`** — Preview hook changes without writing to disk.
+- **`--check`** — Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
+- **`--json`** — Emit JSON report.
+- **`-h --help`** — Print help
+
+### Examples
+
+Preview hk.pkl pre-commit and pre-push hook generation
+
+```
+unsloppy hooks install --backend hk --dry-run
+```
+
+Verify both git pre-commit and hk.pkl hooks are in sync
+
+```
+unsloppy hooks install --backend both --check
 ```
 
 ## `unsloppy install`
@@ -200,6 +266,9 @@ Run sub-second static D0 checks and companion findings without compiling or invo
 - **`--sarif`** — Shorthand for `--format sarif`.
 - **`--github`** — Shorthand for `--format github`.
 - **`-o --out <OUT>`** — Write rendered output atomically to a file (auto-infers format from extension when `--format` is omitted).
+- **`-j --jobs <JOBS>`** — Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+
+  **Environment Variable:** `UNSLOPPY_JOBS`
 - **`--group-by <GROUP_BY>`** — Organize findings by dimension.
 
   **Choices:** `type`, `file`, `directory`, `workspace`, `tool`, `severity`, `language`, `complexity`, `stage`, `certainty`, `false-positive`, `priority`, `rule`
@@ -269,6 +338,9 @@ Lifecycle shortcut: fast D0 pre-commit verification.
 
   **Choices:** `human`, `agent`, `json`, `jsonl`, `md`, `tsv`, `compact`, `sarif`, `github`, `markdown`
 - **`--json`** — Shorthand for `--format json`.
+- **`-j --jobs <JOBS>`** — Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+
+  **Environment Variable:** `UNSLOPPY_JOBS`
 - **`-q --quiet`** — Short/quiet 1-line output.
 - **`-v --verbose`** — Verbose diagnostic output.
 - **`-h --help`** — Print help
@@ -301,6 +373,9 @@ Lifecycle shortcut: D0 + D1 post-build verification gate.
 - **`--skip <SKIP>`** — Comma-separated step names to skip (marks receipt TAINTED).
 - **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
 - **`--receipt <RECEIPT>`** — Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`).
+- **`-j --jobs <JOBS>`** — Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+
+  **Environment Variable:** `UNSLOPPY_JOBS`
 - **`--json`** — Emit structured JSON receipt.
 - **`-h --help`** — Print help
 
@@ -324,6 +399,9 @@ Lifecycle shortcut: full pre-PR gate with receipt generation.
 - **`--skip <SKIP>`** — Comma-separated step names to skip (marks receipt TAINTED).
 - **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
 - **`--receipt <RECEIPT>`** — Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`).
+- **`-j --jobs <JOBS>`** — Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+
+  **Environment Variable:** `UNSLOPPY_JOBS`
 - **`--json`** — Emit structured JSON receipt.
 - **`-h --help`** — Print help
 
@@ -356,6 +434,9 @@ Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt.
   **Environment Variable:** `UNSLOPPY_GATE_TIMEOUT_SECS`
 - **`--with <WITH>`** — Comma-separated deep Rust tools to include (`audit`, `geiger`, `llvm-cov`, `careful`, `mutants`, `all`).
 - **`--receipt [RECEIPT]`** — Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `--receipt` is given).
+- **`-j --jobs <JOBS>`** — Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+
+  **Environment Variable:** `UNSLOPPY_JOBS`
 - **`--json`** — Emit structured JSON output.
 - **`-h --help`** — Print help
 
@@ -701,12 +782,32 @@ Install or preview verification hooks for Claude Code, Codex, Cursor, Antigravit
   **Default:** `.`
 - **`--provider <PROVIDER>`** — Target client provider.
 
-  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `git`, `all`, `agy`
+  **Choices:** `claude`, `codex`, `cursor`, `antigravity`, `git`, `hk`, `all`, `agy`
 
   **Default:** `all`
+- **`--backend <BACKEND>`** — Repository git hook backend (`git`, `hk`, or `both`).
+
+  **Choices:** `git`, `hk`, `both`
+
+  **Default:** `git`
 - **`--dry-run`** — Preview hook changes without writing to disk.
+- **`--check`** — Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
 - **`--json`** — Emit JSON report.
 - **`-h --help`** — Print help
+
+### Examples
+
+Preview hk.pkl pre-commit and pre-push hook generation
+
+```
+unsloppy hooks install --backend hk --dry-run
+```
+
+Verify both git pre-commit and hk.pkl hooks are in sync
+
+```
+unsloppy hooks install --backend both --check
+```
 
 ## `unsloppy mcp`
 
@@ -848,6 +949,14 @@ Directory prefixes excluded from scanning.
 - **Set with:** `UNSLOPPY_GATE_TIMEOUT_SECS`
 
 Per-step gate timeout in seconds.
+
+### `jobs`
+
+- **Type:** `option<uint>`
+- **Optional:** true
+- **Set with:** `UNSLOPPY_JOBS`
+
+Maximum parallel worker slots for `check` and `gate` (`--jobs`).
 
 ### `languages`
 

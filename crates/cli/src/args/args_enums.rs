@@ -1,6 +1,6 @@
 //! `usage-rs` `ValueEnum` definitions for all CLI flag and positional enums (zero manual string matching).
 
-use unsloppy_harnesses::hooks::HookProvider;
+use unsloppy_harnesses::hooks::{HookProvider, HooksBackend};
 use unsloppy_report::batch_script::{BatchScriptFormat, BatchScriptScope};
 use unsloppy_report::organize::{FalsePositiveFilter, GroupBy};
 use unsloppy_schema::types::{Lang, OutputFormat, Phase};
@@ -354,7 +354,7 @@ impl ToolFilterArg {
     }
 }
 
-/// Hook installer target provider (`unsloppy ai hooks --provider`).
+/// Hook installer target provider (`unsloppy hooks install --provider`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 #[usage(ignore_case)]
 pub(crate) enum HookProviderArg {
@@ -365,6 +365,7 @@ pub(crate) enum HookProviderArg {
     #[usage(visible_alias = "agy")]
     Antigravity,
     Git,
+    Hk,
     All,
 }
 
@@ -376,7 +377,30 @@ impl HookProviderArg {
             Self::Cursor => HookProvider::Cursor,
             Self::Antigravity => HookProvider::Antigravity,
             Self::Git => HookProvider::Git,
+            Self::Hk => HookProvider::Hk,
             Self::All => HookProvider::All,
+        }
+    }
+}
+
+/// Repository hook backend (`unsloppy hooks install --backend git|hk|both`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum HooksBackendArg {
+    /// Standard `.git/hooks/pre-commit` shell script.
+    Git,
+    /// First-class `hk` (`hk.jdx.dev`) `hk.pkl` configuration.
+    Hk,
+    /// Install both `.git/hooks/pre-commit` and `hk.pkl`.
+    Both,
+}
+
+impl HooksBackendArg {
+    pub(crate) const fn into_backend(self) -> HooksBackend {
+        match self {
+            Self::Git => HooksBackend::Git,
+            Self::Hk => HooksBackend::Hk,
+            Self::Both => HooksBackend::Both,
         }
     }
 }

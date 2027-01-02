@@ -20,20 +20,39 @@ pub fn finding_priority(f: &Finding) -> (&'static str, u8, &'static str) {
     if f.severity == Severity::Error {
         return ("P1", 1, "blocks check/gate and risks runtime failure");
     }
-    if id.contains("TOO_LONG")
-        || id.contains("LONG_FILE")
-        || id.contains("CYCLE")
-        || id.contains("TANGLE")
-        || id.contains("FIELD_LEAK")
-        || id.contains("WIDE_DIRECTORY")
-        || id.contains("SHALLOW")
+    if is_structural_architecture_rule(id)
         || id.contains("TIME_IN_TEST")
-        || id.contains("LAYER")
+        || id.contains("REPEATED_WORK")
+        || id.contains("REPEATED_LOGIC")
         || id.contains("CLONE")
         || id.contains("DEAD")
         || id.contains("DUP")
+        || (id.starts_with("DESLOP_PLEASE_") && !id.contains("FIXED_ALLOWED"))
+        || (id.starts_with("DESLOPFY_") && !id.contains("STALE_BASELINE"))
+        || (id.starts_with("TOKENSAVE_")
+            && !id.contains("STALE_INDEX")
+            && !id.contains("EMPTY_INDEX"))
+        || id.starts_with("CLIPPY_")
     {
         return ("P2", 2, "architectural or maintainability warning");
     }
     ("P3", 3, "hygiene or cleanup warning")
+}
+
+/// Returns `true` when `rule_id` identifies an architectural or structural complexity rule.
+#[must_use]
+pub(crate) fn is_structural_architecture_rule(rule_id: &str) -> bool {
+    rule_id.contains("TOO_LONG")
+        || rule_id.contains("LONG_FILE")
+        || rule_id.contains("WIDE_DIRECTORY")
+        || rule_id.contains("FIELD_LEAK")
+        || rule_id.contains("TANGLE")
+        || rule_id.contains("CYCLE")
+        || rule_id.contains("SHALLOW")
+        || rule_id.contains("LAYER")
+}
+
+#[must_use]
+pub(crate) fn is_debug_log_rule_id(rule_id: &str) -> bool {
+    rule_id.contains("DBG") || rule_id.contains("CONSOLE")
 }

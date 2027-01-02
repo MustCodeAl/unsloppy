@@ -5,12 +5,13 @@ use std::path::Path;
 use serde_json::{Value, json};
 use unsloppy_engine::pack::LanguagePack;
 use unsloppy_policy::load_project_waivers;
-use unsloppy_schema::time::{ExpiryCheck, check_expiry, today_ymd};
+use unsloppy_scan::rules::rule_matches_query;
+use unsloppy_schema::time::{is_waiver_expired, today_ymd};
 use unsloppy_schema::types::{Lang, OutputFormat, RuleSpec};
 use unsloppy_sys::{Style, Tone, sanitize_terminal_text};
 
 use crate::args::CliOutput;
-use crate::io_out::{write_eyre_suggestion, write_out};
+use crate::io_out::{write_diag_suggestion, write_out};
 
 /// Lists deterministic rules (`unsloppy rules list`).
 pub(crate) fn handle_rules_list(
@@ -31,12 +32,9 @@ pub(crate) fn handle_rules_list(
     }
     rules.retain(|r| {
         let lang_ok = lang.is_none_or(|l| r.lang == l);
-        let q_ok = q.as_deref().is_none_or(|needle| {
-            r.id.to_ascii_lowercase().contains(needle)
-                || r.summary.to_ascii_lowercase().contains(needle)
-                || r.why.to_ascii_lowercase().contains(needle)
-                || r.fix.to_ascii_lowercase().contains(needle)
-        });
+        let q_ok = q
+            .as_deref()
+            .is_none_or(|needle| rule_matches_query(r, needle));
         lang_ok && q_ok
     });
 
@@ -110,41 +108,81 @@ pub(crate) fn handle_rules_show(
             }
         }
     }
-    let Some(r) = found else {
-        write_eyre_suggestion(
-            format!("Unknown rule '{rule_id}'."),
-            "Run `unsloppy rules list` to inspect valid rule IDs.",
+    if let Some(r) = found {
+        render_rule_details(
+            &RuleDetailsView {
+                id: r.id,
+                lang: r.lang.as_str(),
+                layer: r.layer.as_str(),
+                severity: r.default_severity.as_str(),
+                summary: r.summary,
+                why: r.why,
+                fix: r.fix,
+            },
+            output,
         );
-        return 1;
-    };
+        return 0;
+    }
+    if let Some(b) = unsloppy_scan::rules::lookup_barrierlab_rule_info(rule_id) {
+        render_rule_details(
+            &RuleDetailsView {
+                id: &b.id,
+                lang: b.lang.as_str(),
+                layer: b.layer.as_str(),
+                severity: b.default_severity.as_str(),
+                summary: &b.summary,
+                why: &b.why,
+                fix: &b.fix,
+            },
+            output,
+        );
+        return 0;
+    }
+    write_diag_suggestion(
+        format!("Unknown rule '{rule_id}'."),
+        "Run `unsloppy rules list` to inspect valid rule IDs.",
+    );
+    1
+}
+
+struct RuleDetailsView<'a> {
+    id: &'a str,
+    lang: &'a str,
+    layer: &'a str,
+    severity: &'a str,
+    summary: &'a str,
+    why: &'a str,
+    fix: &'a str,
+}
+
+fn render_rule_details(view: &RuleDetailsView<'_>, output: CliOutput) {
     if output == CliOutput::Json {
         let val = json!({
-            "id": r.id,
-            "lang": r.lang.as_str(),
-            "layer": r.layer.as_str(),
-            "severity": r.default_severity.as_str(),
-            "summary": r.summary,
-            "why": r.why,
-            "fix": r.fix,
+            "id": view.id,
+            "lang": view.lang,
+            "layer": view.layer,
+            "severity": view.severity,
+            "summary": view.summary,
+            "why": view.why,
+            "fix": view.fix,
         });
         write_out(&format!("{val:#}\n"));
     } else {
         let style = Style::stdout();
         write_out(&format!(
             "{} [{} · {} · {}]\n  {} {}\n  {} {}\n  {} {}\n",
-            style.paint(Tone::Bold, r.id),
-            style.paint(Tone::Cyan, r.lang.as_str()),
-            style.paint(Tone::Blue, r.layer.as_str()),
-            style.paint(Tone::Yellow, r.default_severity.as_str()),
+            style.paint(Tone::Bold, view.id),
+            style.paint(Tone::Cyan, view.lang),
+            style.paint(Tone::Blue, view.layer),
+            style.paint(Tone::Yellow, view.severity),
             style.paint(Tone::Dim, "What:"),
-            r.summary,
+            view.summary,
             style.paint(Tone::Yellow, "Why :"),
-            r.why,
+            view.why,
             style.paint(Tone::GreenBold, "Fix :"),
-            style.paint(Tone::Green, r.fix),
+            style.paint(Tone::Green, view.fix),
         ));
     }
-    0
 }
 
 /// Lists or validates `.unsloppy/waivers.json` (`unsloppy waivers list|check`).
@@ -155,10 +193,7 @@ pub(crate) fn handle_waivers(root: &Path, check_mode: WaiversMode, output: CliOu
     let rows: Vec<Value> = waivers
         .iter()
         .map(|w| {
-            let is_exp = w
-                .expires_on
-                .as_deref()
-                .is_some_and(|d| check_expiry(d, &today) == ExpiryCheck::Expired);
+            let is_exp = is_waiver_expired(w, &today);
             if is_exp {
                 expired += 1;
             }
@@ -190,10 +225,7 @@ pub(crate) fn handle_waivers(root: &Path, check_mode: WaiversMode, output: CliOu
         } else {
             let mut out = style.section(&format!("Project Waivers ({})", waivers.len()));
             for w in &waivers {
-                let is_exp = w
-                    .expires_on
-                    .as_deref()
-                    .is_some_and(|d| check_expiry(d, &today) == ExpiryCheck::Expired);
+                let is_exp = is_waiver_expired(w, &today);
                 let tag = if is_exp {
                     style.paint(Tone::RedBold, "[EXPIRED]")
                 } else {

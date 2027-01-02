@@ -1,15 +1,15 @@
-//! Terminal-native ANSI styling powered by `anstyle` and `anstream`.
+//! Terminal-native ANSI styling powered by `anstyle`, `anstream`, and [`TerminalCaps`].
 //!
-//! Uses only standard 16-color ANSI palette tones (never hardcoded RGB/hex values) so colors
-//! naturally inherit the user's terminal theme (light or dark). All CLI stdout/stderr writes
-//! and global color state delegate directly to `anstream` (`ColorChoice::global`,
-//! `ColorChoice::write_global`, and `anstream::AutoStream`), which natively handles
-//! `--color auto|always|never`, `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE`, `TERM=dumb`, and TTYs.
+//! Built-in [`Tone`] variants use standard 16-color ANSI palette codes so CLI output adapts
+//! natively to light and dark terminal themes, while explicit RGB and 256-color styles
+//! degrade cleanly across `TrueColor -> Ansi256 -> Ansi16 -> Plain`.
 
 use std::fmt::Write as _;
 use std::io;
 
-use anstyle::{AnsiColor, Color as AnstyleColor, Style as AnstyleStyle};
+use anstyle::{AnsiColor, Color as AnstyleColor, RgbColor, Style as AnstyleStyle};
+
+use crate::style_caps::{ColorLevel, StreamTty, TerminalCaps, downgrade_style};
 
 /// User-selectable terminal color policy (`--color auto|always|never`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub enum ColorChoice {
     /// Emit ANSI colors only when writing to a color-capable TTY (respecting `NO_COLOR`/`CLICOLOR`).
     #[default]
     Auto,
-    /// Always emit standard ANSI color codes.
+    /// Always emit ANSI color codes.
     Always,
     /// Never emit ANSI escape codes (strip any ANSI sequences before writing).
     Never,
@@ -47,8 +47,8 @@ pub fn set_color_choice(choice: ColorChoice) {
     choice.to_anstream().write_global();
 }
 
-/// Writes `text` to the selected `anstream` stream, automatically stripping ANSI escape codes when
-/// piped, when `NO_COLOR` is set, or when `--color never` is active.
+/// Writes `text` to the selected `anstream` stream, stripping ANSI escape codes when piped,
+/// when `NO_COLOR` is set, or when `--color never` is active.
 ///
 /// Broken-pipe (`EPIPE`) errors are treated as clean termination (`Ok(())`).
 ///
@@ -151,40 +151,122 @@ impl Tone {
     }
 }
 
-/// Lightweight ANSI styling helper bound to `anstream::AutoStream`'s color detection.
+/// Adaptive ANSI styling helper bound to [`TerminalCaps`] and `anstream::AutoStream`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
-    enabled: bool,
+    caps: TerminalCaps,
 }
 
 impl Style {
-    /// Detects whether stdout should emit standard ANSI styling using `anstream::AutoStream::choice`.
+    /// Detects stdout capabilities combining `anstream::AutoStream::choice` and [`TerminalCaps`].
     #[must_use]
     pub fn stdout() -> Self {
-        let choice = anstream::AutoStream::choice(&io::stdout());
+        Self::from_choice(anstream::AutoStream::choice(&io::stdout()))
+    }
+
+    /// Detects stderr capabilities combining `anstream::AutoStream::choice` and [`TerminalCaps`].
+    #[must_use]
+    pub fn stderr() -> Self {
+        Self::from_choice(anstream::AutoStream::choice(&io::stderr()))
+    }
+
+    fn from_choice(choice: anstream::ColorChoice) -> Self {
+        let caps = match choice {
+            anstream::ColorChoice::Never => TerminalCaps::PLAIN,
+            anstream::ColorChoice::AlwaysAnsi => TerminalCaps::ANSI16,
+            anstream::ColorChoice::Always | anstream::ColorChoice::Auto => {
+                let detected = TerminalCaps::detect_with(StreamTty::Tty, |k| std::env::var_os(k));
+                if detected.supports_color() {
+                    detected
+                } else {
+                    TerminalCaps::ANSI16
+                }
+            }
+        };
+        Self { caps }
+    }
+
+    /// Constructs a [`Style`] from explicit [`TerminalCaps`].
+    #[must_use]
+    pub const fn from_caps(caps: TerminalCaps) -> Self {
+        Self { caps }
+    }
+
+    /// Plain text styling (`ColorLevel::Plain`).
+    #[must_use]
+    pub const fn plain() -> Self {
         Self {
-            enabled: matches!(
-                choice,
-                anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi
-            ),
+            caps: TerminalCaps::PLAIN,
         }
+    }
+
+    /// Standard 16-color ANSI styling (`ColorLevel::Ansi16`).
+    #[must_use]
+    pub const fn ansi16() -> Self {
+        Self {
+            caps: TerminalCaps::ANSI16,
+        }
+    }
+
+    /// Extended 256-color styling (`ColorLevel::Ansi256`).
+    #[must_use]
+    pub const fn ansi256() -> Self {
+        Self {
+            caps: TerminalCaps::ANSI256,
+        }
+    }
+
+    /// Full 24-bit TrueColor styling (`ColorLevel::TrueColor`).
+    #[must_use]
+    pub const fn truecolor() -> Self {
+        Self {
+            caps: TerminalCaps::TRUECOLOR,
+        }
+    }
+
+    /// Returns the detected [`TerminalCaps`] for this style helper.
+    #[must_use]
+    pub const fn caps(self) -> TerminalCaps {
+        self.caps
+    }
+
+    /// Returns the active [`ColorLevel`] for this style helper.
+    #[must_use]
+    pub const fn color_level(self) -> ColorLevel {
+        self.caps.level()
     }
 
     /// Wraps `text` with a standard 16-color `anstyle` tone when styling is enabled.
     #[must_use]
     pub fn paint(self, tone: Tone, text: &str) -> String {
-        if self.enabled {
-            let s = tone.anstyle();
-            format!("{s}{text}{s:#}")
-        } else {
-            text.to_string()
+        self.paint_anstyle(tone.anstyle(), text)
+    }
+
+    /// Paints `text` with an explicit `anstyle::Style`, downgrading `TrueColor -> Ansi256 -> Ansi16 -> Plain`.
+    #[must_use]
+    pub fn paint_anstyle(self, style: AnstyleStyle, text: &str) -> String {
+        match downgrade_style(style, self.caps.level()) {
+            Some(s) => format!("{s}{text}{s:#}"),
+            None => text.to_string(),
         }
+    }
+
+    /// Paints `text` with an explicit `anstyle::Color`, downgrading `TrueColor -> Ansi256 -> Ansi16 -> Plain`.
+    #[must_use]
+    pub fn paint_color(self, color: AnstyleColor, text: &str) -> String {
+        self.paint_anstyle(AnstyleStyle::new().fg_color(Some(color)), text)
+    }
+
+    /// Paints `text` with a 24-bit RGB foreground color, automatically downgrading on lower-capability terminals.
+    #[must_use]
+    pub fn paint_rgb(self, r: u8, g: u8, b: u8, text: &str) -> String {
+        self.paint_color(AnstyleColor::Rgb(RgbColor(r, g, b)), text)
     }
 
     /// Renders a padded high-contrast badge pill (` ERROR `) when colored, or compact text (`ERROR`) when plain.
     #[must_use]
     pub fn pill(self, tone: Tone, label: &str) -> String {
-        if self.enabled {
+        if self.caps.supports_color() {
             let s = tone.anstyle();
             format!("{s} {label} {s:#}")
         } else {
@@ -200,7 +282,7 @@ impl Style {
         code_tone: Tone,
         text: &str,
     ) -> String {
-        if !self.enabled || !text.contains('`') {
+        if !self.caps.supports_color() || !text.contains('`') {
             return match prose_tone {
                 Some(t) => self.paint(t, text),
                 None => text.to_string(),
@@ -224,7 +306,7 @@ impl Style {
     /// Renders a clean section heading with a colored accent rule when colored.
     #[must_use]
     pub fn section(self, title: &str) -> String {
-        if self.enabled {
+        if self.caps.supports_color() {
             let rule = section_rule(title);
             format!(
                 "{} {}\n{}\n",
@@ -271,16 +353,6 @@ mod tests {
         }
     }
 
-    impl Style {
-        const fn plain() -> Self {
-            Self { enabled: false }
-        }
-
-        const fn colored() -> Self {
-            Self { enabled: true }
-        }
-    }
-
     fn active_color_choice() -> ColorChoice {
         ColorChoice::from_anstream(anstream::ColorChoice::global())
     }
@@ -296,7 +368,7 @@ mod tests {
 
     #[test]
     fn colored_style_uses_anstyle_and_anstream_strips_under_never() {
-        let s = Style::colored();
+        let s = Style::ansi16();
         let red = s.paint(Tone::RedBold, "FAIL");
         assert!(red.contains("\x1b["));
         assert!(red.contains("FAIL"));

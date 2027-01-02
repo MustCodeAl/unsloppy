@@ -23,10 +23,11 @@ pub use error::UnsloppyError;
 pub use requests::{CheckOutcome, CheckRequest, GateRequest};
 pub use unsloppy_engine::pack::{DoctorCheck, FailFastMode, InitAction, LanguagePack, ProbeLevel};
 pub use unsloppy_engine::runner::{
-    ApplyMode, CheckOptions, CheckReport, GateOptions, GateReport, ScanScope,
+    ApplyMode, CheckOptions, CheckReport, FileGlobFilter, GateOptions, GateReport, ResourceGroup,
+    ScanScope, SchedulerTelemetry, StepAccess, StepRecord, StepScheduler,
 };
 pub use unsloppy_engine::selftest::{SelftestKeepMode, SelftestReport};
-pub use unsloppy_harnesses::hooks::{HookInstallReport, HookMode, HookProvider};
+pub use unsloppy_harnesses::hooks::{HookInstallReport, HookMode, HookProvider, HooksBackend};
 pub use unsloppy_harnesses::sync::{SyncMode, SyncReport};
 pub use unsloppy_lang_rust::crate_context::CrateContextReport;
 pub use unsloppy_lang_rust::deps::CargoDepsReport;
@@ -138,6 +139,7 @@ impl Unsloppy {
         opts.scope = request.scope;
         opts.lang_filter = request.lang;
         opts.tool_filter.clone_from(&request.filter.tool);
+        opts.jobs = request.jobs;
         let mut report = unsloppy_engine::runner::run_check(&self.root, &opts, ALL_PACKS)
             .map_err(UnsloppyError::Check)?;
         if !request.filter.is_empty() {
@@ -179,6 +181,7 @@ impl Unsloppy {
         opts.strict = request.strict;
         opts.timeout_secs = request.timeout_secs;
         opts.only_steps = request.only;
+        opts.jobs = request.jobs;
         unsloppy_engine::runner::run_gate(&self.root, opts, ALL_PACKS).map_err(UnsloppyError::Gate)
     }
 
@@ -234,6 +237,20 @@ impl Unsloppy {
         mode: HookMode,
     ) -> Result<HookInstallReport, UnsloppyError> {
         unsloppy_harnesses::hooks::install_hooks(&self.root, provider, mode)
+            .map_err(UnsloppyError::Hooks)
+    }
+
+    /// Installs, drift-checks, or previews verification hooks with an explicit [`HooksBackend`].
+    ///
+    /// # Errors
+    /// Returns [`UnsloppyError::Hooks`] if reading or writing hook config fails.
+    pub fn hooks_with_backend(
+        &self,
+        provider: HookProvider,
+        backend: HooksBackend,
+        mode: HookMode,
+    ) -> Result<HookInstallReport, UnsloppyError> {
+        unsloppy_harnesses::hooks::install_hooks_with_backend(&self.root, provider, backend, mode)
             .map_err(UnsloppyError::Hooks)
     }
 

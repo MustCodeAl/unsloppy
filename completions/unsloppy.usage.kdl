@@ -1,6 +1,6 @@
 name unsloppy
 bin unsloppy
-version "0.10.2"
+version "0.11.0"
 about "Fast multi-language static verification, architectural layering, and honest receipt engine"
 long_about "Catches soundness bugs, error-handling gaps, BeautifulRust & API regressions, concurrency hazards, dependency layer violations, hardcoded local paths, Twelve-Factor violations, UI/accessibility/WCAG contrast issues, outdated/vulnerable crates, and incomplete verification before they land in git history. Runs 135 native static D0 checks plus cached external CLI companions (deslop-please, cargo-deslopfy, cargo-audit, cargo-outdated, cargo-nextest, tokensave, anti-slop) under one CLI, Rust library, and rmcp 3.17 server."
 unknown_flags error
@@ -207,6 +207,80 @@ cmd init help_heading="Setup & diagnostics" help="Preview or create starter `cli
     complete cwd type=dir
     example "unsloppy init --apply" help="Write starter guardrails and hooks atomically"
 }
+cmd hooks help_heading="Setup & diagnostics" help="Install, preview, or drift-check verification hooks (`git`, `hk`, `both`, and AI clients)." effect=write args_override_self=#false {
+    flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+        arg <CWD>
+    }
+    flag --provider help="Target client provider." default=all {
+        arg <PROVIDER> {
+            choices ignore_case=#true {
+                choice claude {
+                    alias claude-code hide=#true
+                }
+                choice codex
+                choice cursor
+                choice antigravity {
+                    alias agy
+                }
+                choice git
+                choice hk
+                choice all
+            }
+        }
+    }
+    flag --backend help="Repository git hook backend (`git`, `hk`, or `both`)." default=git {
+        arg <BACKEND> {
+            choices ignore_case=#true {
+                choice git help="Standard `.git/hooks/pre-commit` shell script."
+                choice hk help="First-class `hk` (`hk.jdx.dev`) `hk.pkl` configuration."
+                choice both help="Install both `.git/hooks/pre-commit` and `hk.pkl`."
+            }
+        }
+    }
+    flag --dry-run help="Preview hook changes without writing to disk." conflicts=--check
+    flag --check help="Verify hooks are installed and in sync without writing to disk (exits 2 on drift)." conflicts=--dry-run
+    flag --json help="Emit JSON report."
+    flag "-h --help" help="Print help" action=help builtin=#true
+    complete cwd type=dir
+    cmd install help="Install, preview, or drift-check repository (`git` / `hk`) and AI client hooks." effect=write args_override_self=#false {
+        flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
+            arg <CWD>
+        }
+        flag --provider help="Target client provider." default=all {
+            arg <PROVIDER> {
+                choices ignore_case=#true {
+                    choice claude {
+                        alias claude-code hide=#true
+                    }
+                    choice codex
+                    choice cursor
+                    choice antigravity {
+                        alias agy
+                    }
+                    choice git
+                    choice hk
+                    choice all
+                }
+            }
+        }
+        flag --backend help="Repository git hook backend (`git`, `hk`, or `both`)." default=git {
+            arg <BACKEND> {
+                choices ignore_case=#true {
+                    choice git help="Standard `.git/hooks/pre-commit` shell script."
+                    choice hk help="First-class `hk` (`hk.jdx.dev`) `hk.pkl` configuration."
+                    choice both help="Install both `.git/hooks/pre-commit` and `hk.pkl`."
+                }
+            }
+        }
+        flag --dry-run help="Preview hook changes without writing to disk." conflicts=--check
+        flag --check help="Verify hooks are installed and in sync without writing to disk (exits 2 on drift)." conflicts=--dry-run
+        flag --json help="Emit JSON report."
+        flag "-h --help" help="Print help" action=help builtin=#true
+        complete cwd type=dir
+        example "unsloppy hooks install --backend hk --dry-run" help="Preview hk.pkl pre-commit and pre-push hook generation"
+        example "unsloppy hooks install --backend both --check" help="Verify both git pre-commit and hk.pkl hooks are in sync"
+    }
+}
 cmd install help_heading="Setup & diagnostics" help="Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup." effect=write args_override_self=#false {
     flag --cwd help="Target repository directory for optional `--hooks` (default: `.`)." default=. {
         arg <CWD>
@@ -338,10 +412,14 @@ cmd check help_heading=Verification help="Run sub-second static D0 checks and co
     flag "-o --out" help="Write rendered output atomically to a file (auto-infers format from extension when `--format` is omitted)." {
         arg <OUT>
     }
+    flag "-j --jobs" help="Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`)." env=UNSLOPPY_JOBS {
+        arg <JOBS>
+    }
     use check-triage-args
     flag "-h --help" help="Print help" action=help builtin=#true
     complete cwd type=dir
     complete out type=path
+    complete jobs type=none
     complete fields type=none
     complete sections type=none
     complete rule type=none
@@ -394,9 +472,13 @@ cmd pre-commit help_heading=Verification help="Lifecycle shortcut: fast D0 pre-c
         }
     }
     flag --json help="Shorthand for `--format json`." conflicts=--format
+    flag "-j --jobs" help="Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`)." env=UNSLOPPY_JOBS {
+        arg <JOBS>
+    }
     use verbosity-flags
     flag "-h --help" help="Print help" action=help builtin=#true
     complete cwd type=dir
+    complete jobs type=none
     example "unsloppy pre-commit --changed --strict" help="Fast D0 static check before committing"
 }
 cmd post-build help_heading=Verification help="Lifecycle shortcut: D0 + D1 post-build verification gate." effect=read args_override_self=#false {
@@ -427,12 +509,16 @@ cmd post-build help_heading=Verification help="Lifecycle shortcut: D0 + D1 post-
     flag --receipt help="Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`)." {
         arg <RECEIPT>
     }
+    flag "-j --jobs" help="Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`)." env=UNSLOPPY_JOBS {
+        arg <JOBS>
+    }
     use lifecycle-json-flag
     flag "-h --help" help="Print help" action=help builtin=#true
     complete cwd type=dir
     complete skip type=none
     complete with type=none
     complete receipt type=path
+    complete jobs type=none
 }
 cmd pre-pr help_heading=Verification help="Lifecycle shortcut: full pre-PR gate with receipt generation." effect=read args_override_self=#false {
     flag --cwd help="Target repository directory (default: `.`)." default=. {
@@ -462,12 +548,16 @@ cmd pre-pr help_heading=Verification help="Lifecycle shortcut: full pre-PR gate 
     flag --receipt help="Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`)." {
         arg <RECEIPT>
     }
+    flag "-j --jobs" help="Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`)." env=UNSLOPPY_JOBS {
+        arg <JOBS>
+    }
     use lifecycle-json-flag
     flag "-h --help" help="Print help" action=help builtin=#true
     complete cwd type=dir
     complete skip type=none
     complete with type=none
     complete receipt type=path
+    complete jobs type=none
 }
 cmd gate help_heading=Verification help="Run staged verification (`D0` + `D1` + `D2`) and record an honest receipt." effect=read args_override_self=#false {
     flag --cwd help="Target repository directory (default: current directory `.`)." default=. {
@@ -518,6 +608,9 @@ cmd gate help_heading=Verification help="Run staged verification (`D0` + `D1` + 
     flag --receipt help="Write receipt JSON atomically (defaults to `.unsloppy/receipt.json` when bare `--receipt` is given)." value_optional=#true default_missing=".unsloppy/receipt.json" {
         arg "[RECEIPT]" required=#false
     }
+    flag "-j --jobs" help="Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`)." env=UNSLOPPY_JOBS {
+        arg <JOBS>
+    }
     use gate-output-args
     flag "-h --help" help="Print help" action=help builtin=#true
     complete cwd type=dir
@@ -526,6 +619,7 @@ cmd gate help_heading=Verification help="Run staged verification (`D0` + `D1` + 
     complete timeout type=none
     complete with type=none
     complete receipt type=path
+    complete jobs type=none
     example "unsloppy gate --phase post-build --strict --receipt" help="Run build gate and write .unsloppy/receipt.json"
     example "unsloppy gate --phase pre-pr --with audit,geiger,llvm-cov,careful,mutants" help="Run full pre-PR gate with deep Rust security, unsafe, coverage, UB, and mutation checks"
     exit_code 0 "all gate steps passed cleanly"
@@ -780,14 +874,27 @@ cmd ai help_heading="Agent & CLI" help="Sync multi-agent harnesses, inspect offl
                         alias agy
                     }
                     choice git
+                    choice hk
                     choice all
                 }
             }
         }
-        flag --dry-run help="Preview hook changes without writing to disk."
+        flag --backend help="Repository git hook backend (`git`, `hk`, or `both`)." default=git {
+            arg <BACKEND> {
+                choices ignore_case=#true {
+                    choice git help="Standard `.git/hooks/pre-commit` shell script."
+                    choice hk help="First-class `hk` (`hk.jdx.dev`) `hk.pkl` configuration."
+                    choice both help="Install both `.git/hooks/pre-commit` and `hk.pkl`."
+                }
+            }
+        }
+        flag --dry-run help="Preview hook changes without writing to disk." conflicts=--check
+        flag --check help="Verify hooks are installed and in sync without writing to disk (exits 2 on drift)." conflicts=--dry-run
         flag --json help="Emit JSON report."
         flag "-h --help" help="Print help" action=help builtin=#true
         complete cwd type=dir
+        example "unsloppy hooks install --backend hk --dry-run" help="Preview hk.pkl pre-commit and pre-push hook generation"
+        example "unsloppy hooks install --backend both --check" help="Verify both git pre-commit and hk.pkl hooks are in sync"
     }
 }
 cmd mcp help_heading="Agent & CLI" help="Run the `rmcp 3.17` stdio MCP server or print/check/install client registrations." args_override_self=#false {
@@ -936,5 +1043,8 @@ config {
     prop "rust_min_coverage_lines" type="option<uint>" optional=#true help="Minimum required line-coverage percentage when `llvm-cov` runs."
     prop "gate_timeout_secs" type="uint" default=600 help="Per-step gate timeout in seconds." {
         env "UNSLOPPY_GATE_TIMEOUT_SECS"
+    }
+    prop "jobs" type="option<uint>" optional=#true help="Maximum parallel worker slots for `check` and `gate` (`--jobs`)." {
+        env "UNSLOPPY_JOBS"
     }
 }

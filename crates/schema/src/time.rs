@@ -3,6 +3,8 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 
+use crate::types::Waiver;
+
 /// Result of checking a `YYYY-MM-DD` expiration date against today's UTC date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExpiryCheck {
@@ -44,6 +46,12 @@ pub fn today_ymd() -> String {
     Timestamp::now().strftime("%Y-%m-%d").to_string()
 }
 
+/// Returns `true` when `raw` is a valid strict `YYYY-MM-DD` calendar date.
+#[must_use]
+pub fn is_valid_ymd_date(raw: &str) -> bool {
+    parse_strict_ymd(raw).is_some()
+}
+
 /// Checks whether `expires_on` is a valid `YYYY-MM-DD` date and whether `today_ymd > expires_on`.
 #[must_use]
 pub fn check_expiry(expires_on: &str, today_ymd: &str) -> ExpiryCheck {
@@ -56,6 +64,15 @@ pub fn check_expiry(expires_on: &str, today_ymd: &str) -> ExpiryCheck {
     } else {
         ExpiryCheck::Active
     }
+}
+
+/// Returns `true` when `waiver.expires_on` is set and strictly earlier than `today_ymd`.
+#[must_use]
+pub fn is_waiver_expired(waiver: &Waiver, today_ymd: &str) -> bool {
+    waiver
+        .expires_on
+        .as_deref()
+        .is_some_and(|exp| check_expiry(exp, today_ymd) == ExpiryCheck::Expired)
 }
 
 fn parse_strict_ymd(raw: &str) -> Option<Date> {

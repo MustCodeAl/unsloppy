@@ -1,13 +1,14 @@
-//! Staged verification gate orchestration (`unsloppy gate`) with skip-before-work and parallel D0/D1 tracks.
+//! Staged verification gate orchestration (`unsloppy gate`) with lock-aware scheduling and single-pass git state.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use unsloppy_report::builder::{GitDirtyState, ReceiptInput, build_receipt, receipt_to_json};
-use unsloppy_scan::walker::git_head_and_dirty;
+use unsloppy_scan::git_snapshot::{GitDiffMode, GitSnapshot};
 use unsloppy_schema::config::env_flag;
 use unsloppy_schema::types::{
-    AuditSummary, CodeAssumptions, Layer, Phase, RepoConfig, Status, StepResult,
+    AuditSummary, CodeAssumptions, Finding, Lang, Layer, Phase, RepoConfig, Severity, Status,
+    StepResult,
 };
 use unsloppy_store::SyncStore;
 use unsloppy_sys::atomic_write;
@@ -16,11 +17,16 @@ use super::{
     CheckOptions, CheckReport, GateOptions, GateReport, load_engine_config, run_check_internal,
     select_packs,
 };
+use crate::companion_auditmysite::{run_auditmysite_gate_step, should_run_auditmysite_gate};
 use crate::companion_cache::persist_gate_receipt;
+use crate::companion_gate_steps::{
+    collect_gate_companion_statuses, planned_companion_gate_steps, run_companion_gate_steps,
+};
 use crate::companion_select::CompanionMask;
-use crate::doctor_companions::{merge_with_steps, run_companion_gate_steps};
+use crate::doctor_companions::merge_with_steps;
 use crate::native_cache::{CachePolicy, CacheStats, open_cache_store};
 use crate::pack::{FailFastMode, GateContext, LanguagePack, ScanScope};
+use crate::scheduler::{ScheduledStep, SchedulerTelemetry, StepOutcome, StepScheduler};
 use crate::step_exec::{
     GateScopeGuard, repo_has_gha_workflows, run_gha_zizmor_step, should_skip_step,
 };
@@ -40,6 +46,8 @@ fn skipped_check_report() -> CheckReport {
         assumptions: CodeAssumptions::default(),
         cache_stats: CacheStats::default(),
         skipped_preexisting_findings: 0,
+        scheduler: SchedulerTelemetry::default(),
+        companions: Vec::new(),
     }
 }
 
@@ -89,11 +97,21 @@ struct GateTrackInput<'a> {
     zizmor_plan: ZizmorPlan,
     d1_covered: CompanionMask,
     shared_store: Option<&'a SyncStore>,
+    git_snapshot: Option<&'a GitSnapshot>,
+    scheduler: StepScheduler,
+}
+
+enum GateTrackResult {
+    StaticAudit(Result<CheckReport, String>),
+    PackBuild(Vec<StepResult>),
+    CompanionStep(StepResult),
+    Auditmysite((StepResult, Vec<Finding>)),
+    Zizmor(StepResult),
 }
 
 fn run_gate_parallel_tracks(
     input: &GateTrackInput<'_>,
-) -> Result<(CheckReport, Vec<StepResult>), String> {
+) -> Result<(CheckReport, Vec<StepResult>, SchedulerTelemetry), String> {
     let gate_ctx = GateContext {
         root: input.root,
         phase: input.opts.phase,
@@ -102,54 +120,81 @@ fn run_gate_parallel_tracks(
         config: input.config,
     };
 
-    let (check_res, pack_batches, comp_steps, zizmor_step) = std::thread::scope(|scope| {
-        let h_check = (input.static_plan == StaticAuditPlan::Run).then(|| {
-            scope.spawn(|| {
-                run_check_internal(
-                    input.root,
-                    input.check_opts,
-                    input.packs,
-                    input.d1_covered,
-                    input.shared_store,
-                )
-            })
-        });
-        let pack_handles: Vec<_> = input
-            .enabled_packs
-            .iter()
-            .map(|pack| scope.spawn(|| pack.run_build_steps(&gate_ctx)))
-            .collect();
-        let h_comp = scope.spawn(|| {
-            let mut out = Vec::new();
-            let _ = run_companion_gate_steps(
+    let mut scheduled: Vec<ScheduledStep<'_, GateTrackResult>> =
+        Vec::with_capacity(input.enabled_packs.len() + 3);
+
+    if input.static_plan == StaticAuditPlan::Run {
+        scheduled.push(ScheduledStep::read_only("static_audit", || {
+            GateTrackResult::StaticAudit(run_check_internal(
                 input.root,
-                input.opts.phase,
-                &input.opts.skip_steps,
-                input.opts.fail_fast,
-                input.config,
-                &mut out,
-            );
-            out
-        });
-        let h_zizmor = (input.zizmor_plan == ZizmorPlan::Run)
-            .then(|| scope.spawn(|| run_gha_zizmor_step(input.root)));
+                input.check_opts,
+                input.packs,
+                input.d1_covered,
+                input.shared_store,
+                input.git_snapshot,
+            ))
+        }));
+    }
 
-        let batches: Vec<Vec<StepResult>> = pack_handles
-            .into_iter()
-            .filter_map(|h| h.join().ok())
-            .collect();
-        let comp = h_comp.join().unwrap_or_default();
-        let zizmor = h_zizmor.and_then(|h| h.join().ok());
-        let check = match h_check {
-            Some(handle) => handle
-                .join()
-                .unwrap_or_else(|_| Err("static_audit worker panicked".to_string())),
-            None => Ok(skipped_check_report()),
+    for &pack in input.enabled_packs {
+        let name = format!("build_{}", pack.lang().as_str());
+        let ctx_ref = &gate_ctx;
+        let step = if pack.lang() == Lang::Rust {
+            ScheduledStep::cargo_build(name, move || {
+                GateTrackResult::PackBuild(pack.run_build_steps(ctx_ref))
+            })
+        } else {
+            ScheduledStep::read_only(name, move || {
+                GateTrackResult::PackBuild(pack.run_build_steps(ctx_ref))
+            })
         };
-        (check, batches, comp, zizmor)
-    });
+        scheduled.push(step);
+    }
 
-    let check = check_res?;
+    for spec in planned_companion_gate_steps(
+        input.root,
+        input.opts.phase,
+        &input.opts.skip_steps,
+        input.config,
+    ) {
+        let root = input.root;
+        let runner = spec.runner;
+        scheduled.push(ScheduledStep::read_only(spec.step_name, move || {
+            GateTrackResult::CompanionStep(runner(root))
+        }));
+    }
+
+    if input.d1_covered.contains(CompanionMask::AUDITMYSITE) {
+        scheduled.push(ScheduledStep::read_only("auditmysite", || {
+            GateTrackResult::Auditmysite(run_auditmysite_gate_step(input.root, input.config))
+        }));
+    }
+    if input.zizmor_plan == ZizmorPlan::Run {
+        scheduled.push(ScheduledStep::read_only("gha_zizmor", || {
+            GateTrackResult::Zizmor(run_gha_zizmor_step(input.root))
+        }));
+    }
+
+    let (outcomes, telemetry) = input.scheduler.execute(scheduled, None);
+    let mut check_opt: Option<CheckReport> = None;
+    let mut pack_batches: Vec<Vec<StepResult>> = Vec::new();
+    let mut comp_steps: Vec<StepResult> = Vec::new();
+    let mut auditmysite_res: Option<(StepResult, Vec<Finding>)> = None;
+    let mut zizmor_step: Option<StepResult> = None;
+
+    for outcome in outcomes {
+        if let StepOutcome::Executed(res) = outcome {
+            match res {
+                GateTrackResult::StaticAudit(check_res) => check_opt = Some(check_res?),
+                GateTrackResult::PackBuild(batch) => pack_batches.push(batch),
+                GateTrackResult::CompanionStep(step) => comp_steps.push(step),
+                GateTrackResult::Auditmysite(res) => auditmysite_res = Some(res),
+                GateTrackResult::Zizmor(step) => zizmor_step = Some(step),
+            }
+        }
+    }
+
+    let mut check = check_opt.unwrap_or_else(skipped_check_report);
     let mut steps = Vec::new();
     if input.static_plan == StaticAuditPlan::Run {
         steps.push(build_static_audit_step(&check));
@@ -158,16 +203,20 @@ fn run_gate_parallel_tracks(
         steps.extend(pack_steps);
     }
     steps.extend(comp_steps);
+    if let Some((step, am_findings)) = auditmysite_res {
+        steps.push(step);
+        merge_auditmysite_findings(&mut check, &input.config.disabled_rules, am_findings);
+    }
     if let Some(step) = zizmor_step {
         steps.push(step);
     }
-    Ok((check, steps))
+    Ok((check, steps, telemetry))
 }
 
 fn run_gate_sequential_tracks(
     input: &GateTrackInput<'_>,
-) -> Result<(CheckReport, Vec<StepResult>), String> {
-    let check = if input.static_plan == StaticAuditPlan::Skip {
+) -> Result<(CheckReport, Vec<StepResult>, SchedulerTelemetry), String> {
+    let mut check = if input.static_plan == StaticAuditPlan::Skip {
         skipped_check_report()
     } else {
         run_check_internal(
@@ -176,6 +225,7 @@ fn run_gate_sequential_tracks(
             input.packs,
             input.d1_covered,
             input.shared_store,
+            input.git_snapshot,
         )?
     };
     let mut steps = Vec::new();
@@ -214,11 +264,17 @@ fn run_gate_sequential_tracks(
         {
             failed_already = true;
         }
+        if !failed_already && input.d1_covered.contains(CompanionMask::AUDITMYSITE) {
+            let (step, am_findings) = run_auditmysite_gate_step(input.root, input.config);
+            steps.push(step);
+            merge_auditmysite_findings(&mut check, &input.config.disabled_rules, am_findings);
+        }
         if !failed_already && input.zizmor_plan == ZizmorPlan::Run {
             steps.push(run_gha_zizmor_step(input.root));
         }
     }
-    Ok((check, steps))
+    let telemetry = check.scheduler.clone();
+    Ok((check, steps, telemetry))
 }
 
 /// Runs the staged verification gate and writes `.unsloppy/receipt.json` if requested.
@@ -252,13 +308,19 @@ pub fn run_gate(
     } else {
         ZizmorPlan::Skip
     };
-    let d1_covered =
+    let mut d1_covered =
         CompanionMask::d1_covered_companions(opts.phase, &opts.skip_steps, &enabled_packs);
+    if should_run_auditmysite_gate(&config, opts.phase, &opts.skip_steps) {
+        d1_covered = d1_covered.union(CompanionMask::AUDITMYSITE);
+    }
     let shared_store = open_cache_store(root, CachePolicy::Auto);
+    let git_snapshot = GitSnapshot::capture(root, GitDiffMode::StatusOnly);
+    let scheduler = StepScheduler::from_env(opts.jobs);
     let check_opts = CheckOptions {
         scope: ScanScope::FullRepo,
         lang_filter: opts.lang_filter,
         today_ymd: opts.today_ymd.clone(),
+        jobs: opts.jobs,
         ..CheckOptions::default_now()
     };
     let track_input = GateTrackInput {
@@ -272,16 +334,20 @@ pub fn run_gate(
         zizmor_plan,
         d1_covered,
         shared_store: shared_store.as_ref(),
+        git_snapshot: git_snapshot.as_ref(),
+        scheduler,
     };
 
-    let (check, steps) = if opts.phase != Phase::PreCommit && opts.fail_fast == FailFastMode::RunAll
-    {
-        run_gate_parallel_tracks(&track_input)?
-    } else {
-        run_gate_sequential_tracks(&track_input)?
-    };
+    let (check, steps, telemetry) =
+        if opts.phase != Phase::PreCommit && opts.fail_fast == FailFastMode::RunAll {
+            run_gate_parallel_tracks(&track_input)?
+        } else {
+            run_gate_sequential_tracks(&track_input)?
+        };
 
-    let (git_head, dirty_flag) = git_head_and_dirty(root);
+    let (git_head, dirty_flag) = git_snapshot
+        .as_ref()
+        .map_or((None, false), GitSnapshot::head_and_dirty);
     let git_dirty = if dirty_flag {
         GitDirtyState::Dirty
     } else {
@@ -302,6 +368,14 @@ pub fn run_gate(
         toolchain_versions.extend(tools);
         lockfile_hashes.extend(locks);
     }
+
+    let companions = collect_gate_companion_statuses(
+        root,
+        opts.phase,
+        &opts.skip_steps,
+        &check.companions,
+        &steps,
+    );
 
     let receipt = build_receipt(ReceiptInput {
         generated_at: opts.generated_at,
@@ -335,5 +409,24 @@ pub fn run_gate(
         steps,
         receipt,
         strict: opts.strict,
+        scheduler: telemetry,
+        companions,
     })
+}
+
+fn merge_auditmysite_findings(
+    check: &mut CheckReport,
+    disabled_rules: &[String],
+    am_findings: Vec<Finding>,
+) {
+    for f in am_findings {
+        if disabled_rules.iter().any(|r| r == &f.rule_id) {
+            continue;
+        }
+        match f.severity {
+            Severity::Error => check.summary.errors += 1,
+            Severity::Warning => check.summary.warnings += 1,
+        }
+        check.findings.push(f);
+    }
 }

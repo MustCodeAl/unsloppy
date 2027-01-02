@@ -72,16 +72,23 @@ impl LineIndex<Global> {
     }
 }
 
+fn estimate_line_capacity(raw: &str) -> usize {
+    (raw.len() / AVG_BYTES_PER_LINE).saturating_add(16)
+}
+
+fn for_each_line_start(raw: &str, mut push: impl FnMut(usize)) {
+    push(0);
+    for idx in memchr::memchr_iter(b'\n', raw.as_bytes()) {
+        push(idx + 1);
+    }
+}
+
 impl<A: Allocator> LineIndex<A> {
     /// Builds a `LineIndex` backed by a caller-supplied `std::alloc::Allocator`.
     #[must_use]
     pub fn new_in(raw: &str, alloc: A) -> Self {
-        let est_lines = (raw.len() / AVG_BYTES_PER_LINE).saturating_add(16);
-        let mut starts = Vec::with_capacity_in(est_lines, alloc);
-        starts.push(0);
-        for idx in memchr::memchr_iter(b'\n', raw.as_bytes()) {
-            starts.push(idx + 1);
-        }
+        let mut starts = Vec::with_capacity_in(estimate_line_capacity(raw), alloc);
+        for_each_line_start(raw, |pos| starts.push(pos));
         Self { starts }
     }
 
@@ -108,12 +115,8 @@ impl<'bump> BumpLineIndex<'bump> {
     /// Builds a `BumpLineIndex` inside `bump`, avoiding global heap allocations per file.
     #[must_use]
     pub fn new_in(raw: &str, bump: &'bump Bump) -> Self {
-        let est_lines = (raw.len() / AVG_BYTES_PER_LINE).saturating_add(16);
-        let mut starts = BumpVec::with_capacity_in(est_lines, bump);
-        starts.push(0);
-        for idx in memchr::memchr_iter(b'\n', raw.as_bytes()) {
-            starts.push(idx + 1);
-        }
+        let mut starts = BumpVec::with_capacity_in(estimate_line_capacity(raw), bump);
+        for_each_line_start(raw, |pos| starts.push(pos));
         Self { starts }
     }
 
@@ -133,8 +136,7 @@ impl<'bump> BumpLineIndex<'bump> {
 /// Splits `raw` into line slices stored in a pre-sized `Vec` backed by `alloc`.
 #[must_use]
 pub fn collect_lines_in<A: Allocator>(raw: &str, alloc: A) -> Vec<&str, A> {
-    let est_lines = (raw.len() / AVG_BYTES_PER_LINE).saturating_add(16);
-    let mut lines = Vec::with_capacity_in(est_lines, alloc);
+    let mut lines = Vec::with_capacity_in(estimate_line_capacity(raw), alloc);
     lines.extend(raw.lines());
     lines
 }
@@ -145,8 +147,7 @@ pub fn collect_lines_in_bump<'src, 'bump>(
     raw: &'src str,
     bump: &'bump Bump,
 ) -> BumpVec<'bump, &'src str> {
-    let est_lines = (raw.len() / AVG_BYTES_PER_LINE).saturating_add(16);
-    let mut lines = BumpVec::with_capacity_in(est_lines, bump);
+    let mut lines = BumpVec::with_capacity_in(estimate_line_capacity(raw), bump);
     lines.extend(raw.lines());
     lines
 }

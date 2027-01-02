@@ -7,7 +7,7 @@ use unsloppy_harnesses::hooks::HookMode;
 use unsloppy_harnesses::sync::SyncMode;
 use usage_rs::{Args, Subcommands};
 
-use super::args_enums::{HookProviderArg, ShellArg};
+use super::args_enums::{HookProviderArg, HooksBackendArg, ShellArg};
 use super::args_mcp::CliOutput;
 use super::args_types::{Command, CrateContextMode};
 
@@ -160,9 +160,54 @@ pub(crate) struct AiCrateContextArgs {
     pub(crate) json: bool,
 }
 
-/// Arguments for `unsloppy ai hooks`.
+/// Arguments for `unsloppy hooks`.
 #[derive(Debug, Args)]
 #[usage(args_override_self = false, effect = "write")]
+pub(crate) struct HooksArgs {
+    /// Hook management subcommand (`install`; defaults to `install` when omitted).
+    #[usage(subcommand)]
+    pub(crate) action: Option<HooksSubcommand>,
+    /// Target repository directory (default: current directory `.`).
+    #[usage(long, default = ".", value_hint = ValueHint::DirPath)]
+    pub(crate) cwd: PathBuf,
+    /// Target client provider.
+    #[usage(long, default = "all", value_enum)]
+    pub(crate) provider: HookProviderArg,
+    /// Repository git hook backend (`git`, `hk`, or `both`).
+    #[usage(long, default = "git", value_enum)]
+    pub(crate) backend: HooksBackendArg,
+    /// Preview hook changes without writing to disk.
+    #[usage(long, conflicts("--check"))]
+    pub(crate) dry_run: bool,
+    /// Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
+    #[usage(long, conflicts("--dry-run"))]
+    pub(crate) check: bool,
+    /// Emit JSON report.
+    #[usage(long)]
+    pub(crate) json: bool,
+}
+
+/// Subcommands under `unsloppy hooks`.
+#[derive(Debug, Subcommands)]
+pub(crate) enum HooksSubcommand {
+    /// Install, preview, or drift-check repository (`git` / `hk`) and AI client hooks.
+    Install(AiHooksArgs),
+}
+
+/// Arguments for `unsloppy hooks install` and `unsloppy ai hooks`.
+#[derive(Debug, Args)]
+#[usage(
+    args_override_self = false,
+    effect = "write",
+    example(
+        "unsloppy hooks install --backend hk --dry-run",
+        help = "Preview hk.pkl pre-commit and pre-push hook generation"
+    ),
+    example(
+        "unsloppy hooks install --backend both --check",
+        help = "Verify both git pre-commit and hk.pkl hooks are in sync"
+    )
+)]
 pub(crate) struct AiHooksArgs {
     /// Target repository directory (default: current directory `.`).
     #[usage(long, default = ".", value_hint = ValueHint::DirPath)]
@@ -170,9 +215,15 @@ pub(crate) struct AiHooksArgs {
     /// Target client provider.
     #[usage(long, default = "all", value_enum)]
     pub(crate) provider: HookProviderArg,
+    /// Repository git hook backend (`git`, `hk`, or `both`).
+    #[usage(long, default = "git", value_enum)]
+    pub(crate) backend: HooksBackendArg,
     /// Preview hook changes without writing to disk.
-    #[usage(long)]
+    #[usage(long, conflicts("--check"))]
     pub(crate) dry_run: bool,
+    /// Verify hooks are installed and in sync without writing to disk (exits 2 on drift).
+    #[usage(long, conflicts("--dry-run"))]
+    pub(crate) check: bool,
     /// Emit JSON report.
     #[usage(long)]
     pub(crate) json: bool,
@@ -296,19 +347,40 @@ pub(crate) fn convert_ai(args: AiArgs) -> Command {
                 CliOutput::Human
             },
         },
-        AiSubcommand::Hooks(h) => Command::AiHooks {
-            root: h.cwd,
-            provider: h.provider.into_provider(),
-            mode: if h.dry_run {
-                HookMode::DryRun
-            } else {
-                HookMode::Apply
-            },
-            output: if h.json {
-                CliOutput::Json
-            } else {
-                CliOutput::Human
-            },
+        AiSubcommand::Hooks(h) => convert_hooks_install(h),
+    }
+}
+
+pub(crate) fn convert_hooks(args: HooksArgs) -> Command {
+    match args.action {
+        Some(HooksSubcommand::Install(h)) => convert_hooks_install(h),
+        None => convert_hooks_install(AiHooksArgs {
+            cwd: args.cwd,
+            provider: args.provider,
+            backend: args.backend,
+            dry_run: args.dry_run,
+            check: args.check,
+            json: args.json,
+        }),
+    }
+}
+
+fn convert_hooks_install(h: AiHooksArgs) -> Command {
+    Command::AiHooks {
+        root: h.cwd,
+        provider: h.provider.into_provider(),
+        backend: h.backend.into_backend(),
+        mode: if h.check {
+            HookMode::Check
+        } else if h.dry_run {
+            HookMode::DryRun
+        } else {
+            HookMode::Apply
+        },
+        output: if h.json {
+            CliOutput::Json
+        } else {
+            CliOutput::Human
         },
     }
 }

@@ -98,24 +98,10 @@ pub(crate) fn scan_twelve_factor_file(
         let line_no = idx + 1;
         let trimmed = raw_line.trim();
 
-        if file.lang == Lang::Rust {
-            if trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test") {
-                in_rust_test_mod = true;
-                brace_depth = 0;
-            }
-            if in_rust_test_mod {
-                let opens =
-                    isize::try_from(trimmed.bytes().filter(|&b| b == b'{').count()).unwrap_or(0);
-                let closes =
-                    isize::try_from(trimmed.bytes().filter(|&b| b == b'}').count()).unwrap_or(0);
-                brace_depth += opens - closes;
-                if (brace_depth <= 0 && trimmed.contains('}'))
-                    || (brace_depth == 0 && trimmed.ends_with(';'))
-                {
-                    in_rust_test_mod = false;
-                }
-                continue;
-            }
+        if file.lang == Lang::Rust
+            && crate::walker::step_rust_test_mod(trimmed, &mut in_rust_test_mod, &mut brace_depth)
+        {
+            continue;
         }
 
         if trimmed.is_empty()
@@ -194,7 +180,7 @@ pub(crate) fn scan_twelve_factor_file(
 }
 
 fn is_app_source_lang(file: &ScannedFile) -> bool {
-    if matches!(file.lang, Lang::Rust | Lang::Go | Lang::TypeScript) {
+    if crate::is_compiled_app_lang(file.lang) {
         return true;
     }
     let ext = file.rel_path.rsplit_once('.').map_or("", |(_, e)| e);

@@ -76,6 +76,9 @@ pub(crate) struct PreCommitArgs {
     /// Shorthand for `--format json`.
     #[usage(long, conflicts("--format"))]
     pub(crate) json: bool,
+    /// Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+    #[usage(short = 'j', long, env = "UNSLOPPY_JOBS", value_hint = ValueHint::Other)]
+    pub(crate) jobs: Option<usize>,
     /// Verbosity flags (`-q`/`--quiet`, `-v`/`--verbose`).
     #[usage(flatten)]
     pub(crate) detail: VerbosityFlags,
@@ -109,6 +112,9 @@ pub(crate) struct LifecycleGateArgs {
     /// Receipt output path (defaults to `.unsloppy/receipt.json` on `pre-pr`).
     #[usage(long, value_hint = ValueHint::FilePath)]
     pub(crate) receipt: Option<String>,
+    /// Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).
+    #[usage(short = 'j', long, env = "UNSLOPPY_JOBS", value_hint = ValueHint::Other)]
+    pub(crate) jobs: Option<usize>,
     /// Output encoding flag (`--json`).
     #[usage(flatten)]
     pub(crate) out: LifecycleJsonFlag,
@@ -319,6 +325,7 @@ pub(crate) fn convert_pre_commit(a: PreCommitArgs) -> Command {
         lang: a.lang.map(LangArg::into_lang),
         format,
         out_file: None,
+        jobs: a.jobs,
         filter: Box::default(),
         render: unsloppy_report::render_opts::RenderOptions {
             verbosity: a.detail.into_verbosity(),
@@ -359,6 +366,7 @@ pub(crate) fn convert_lifecycle_gate(a: LifecycleGateArgs, phase: Phase) -> Comm
         timeout_secs: None,
         with: a.with,
         receipt,
+        jobs: a.jobs,
         output: if a.out.json {
             CliOutput::Json
         } else {

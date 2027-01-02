@@ -3,8 +3,6 @@
 use std::fs;
 use std::path::Path;
 
-use color_eyre::Section as _;
-use color_eyre::eyre::{Report, eyre};
 use unsloppy_engine::pack::LanguagePack;
 use unsloppy_engine::selftest::{SelftestKeepMode, run_selftest};
 use unsloppy_policy::waiver::{record_project_waiver, waiver_to_json_value};
@@ -13,7 +11,7 @@ use unsloppy_report::diff::{diff_receipts, diff_to_json};
 use unsloppy_report::render::{render_diff_human, render_receipt_human};
 
 use crate::args::CliOutput;
-use crate::io_out::{write_eyre_err, write_eyre_suggestion, write_out};
+use crate::io_out::{CliDiagnostic, write_diag_err, write_diag_suggestion, write_out};
 
 pub(crate) fn handle_inspect(
     root: &Path,
@@ -25,14 +23,14 @@ pub(crate) fn handle_inspect(
         let base = match read_receipt(&root.join(base_rel), "base receipt") {
             Ok(r) => r,
             Err(err) => {
-                write_eyre_err(&err);
+                write_diag_err(&err);
                 return 1;
             }
         };
         let head = match read_receipt(&root.join(head_rel), "head receipt") {
             Ok(r) => r,
             Err(err) => {
-                write_eyre_err(&err);
+                write_diag_err(&err);
                 return 1;
             }
         };
@@ -49,7 +47,7 @@ pub(crate) fn handle_inspect(
     let raw = match fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Could not read receipt '{}': {e}", path.display()),
                 "Run `unsloppy gate --receipt` first to generate `.unsloppy/receipt.json`.",
             );
@@ -59,7 +57,7 @@ pub(crate) fn handle_inspect(
     let receipt = match receipt_from_json(&raw) {
         Ok(r) => r,
         Err(e) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Malformed receipt: {e}"),
                 "Generate a valid receipt with `unsloppy gate --receipt <path>`.",
             );
@@ -77,14 +75,18 @@ pub(crate) fn handle_inspect(
 fn read_receipt(
     path: &Path,
     label: &str,
-) -> Result<unsloppy_schema::types::VerificationReceipt, Report> {
+) -> Result<unsloppy_schema::types::VerificationReceipt, CliDiagnostic> {
     let raw = fs::read_to_string(path).map_err(|e| {
-        eyre!("Could not read {label} '{}': {e}", path.display())
-            .suggestion("Generate a valid receipt with `unsloppy gate --receipt <path>`.")
+        CliDiagnostic::with_help(
+            format!("Could not read {label} '{}': {e}", path.display()),
+            "Generate a valid receipt with `unsloppy gate --receipt <path>`.",
+        )
     })?;
     receipt_from_json(&raw).map_err(|e| {
-        eyre!("Invalid {label}: {e}")
-            .suggestion("Generate a valid receipt with `unsloppy gate --receipt <path>`.")
+        CliDiagnostic::with_help(
+            format!("Invalid {label}: {e}"),
+            "Generate a valid receipt with `unsloppy gate --receipt <path>`.",
+        )
     })
 }
 
@@ -102,7 +104,7 @@ pub(crate) fn handle_waive(
         .any(|r| r.id == rule);
     let known_pack = packs.iter().any(|p| p.rules().iter().any(|r| r.id == rule));
     if !known_core && !known_pack {
-        write_eyre_suggestion(
+        write_diag_suggestion(
             format!("Unknown rule '{rule}'."),
             "Run `unsloppy check` or `unsloppy rules list` to see exact rule IDs emitted for your codebase.",
         );
@@ -123,7 +125,7 @@ pub(crate) fn handle_waive(
             0
         }
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Waive rejected: {err}"),
                 "Provide a concrete technical reason (>= 12 chars, no placeholder text) and valid YYYY-MM-DD expiry.",
             );

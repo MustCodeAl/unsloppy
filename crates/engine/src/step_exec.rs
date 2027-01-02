@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
@@ -250,10 +250,7 @@ pub fn is_rust_compile_failure(stdout: &str, stderr: &str) -> bool {
             || t.contains("clippy::")
         {
             has_clippy_lint_marker = true;
-        } else if t.starts_with("error: ")
-            && !t.starts_with("error: could not compile")
-            && !t.starts_with("error: aborting due to")
-        {
+        } else if is_rustc_non_summary_error(t) {
             non_clippy_error_line = true;
         }
     }
@@ -262,6 +259,62 @@ pub fn is_rust_compile_failure(stdout: &str, stderr: &str) -> bool {
         return true;
     }
     has_abort && non_clippy_error_line && !has_clippy_lint_marker
+}
+
+fn is_rustc_non_summary_error(trimmed: &str) -> bool {
+    trimmed.starts_with("error: ")
+        && !trimmed.starts_with("error: could not compile")
+        && !trimmed.starts_with("error: aborting due to")
+}
+
+/// Resolves relative sub-project roots into `(rel_prefix, absolute_path)` pairs, defaulting to root.
+#[must_use]
+pub fn resolve_sub_targets(root: &Path, sub_roots: &[String]) -> Vec<(String, PathBuf)> {
+    if sub_roots.is_empty() {
+        return vec![(String::new(), root.to_path_buf())];
+    }
+    sub_roots
+        .iter()
+        .map(|sub| {
+            let path = if sub.is_empty() {
+                root.to_path_buf()
+            } else {
+                root.join(sub)
+            };
+            (sub.clone(), path)
+        })
+        .collect()
+}
+
+/// Joins scoped worker thread handles and appends any completed [`StepResult`]s to `steps`.
+pub fn join_step_handles(
+    handles: Vec<std::thread::ScopedJoinHandle<'_, StepResult>>,
+    steps: &mut Vec<StepResult>,
+) {
+    for handle in handles {
+        if let Ok(res) = handle.join() {
+            steps.push(res);
+        }
+    }
+}
+
+/// Joins an optional scoped worker thread handle and appends its [`StepResult`] if present.
+pub fn join_optional_step_handle(
+    handle: Option<std::thread::ScopedJoinHandle<'_, StepResult>>,
+    steps: &mut Vec<StepResult>,
+) {
+    if let Some(h) = handle
+        && let Ok(res) = h.join()
+    {
+        steps.push(res);
+    }
+}
+
+/// Pushes `step` onto `steps` and returns `true` if `step.status == Status::Fail`.
+pub fn push_step_checking_failure(steps: &mut Vec<StepResult>, step: StepResult) -> bool {
+    let failed = step.status == Status::Fail;
+    steps.push(step);
+    failed
 }
 
 /// Counts concrete rustc error headlines (`error[E...]` or non-summary `error:` lines) in Cargo output.
@@ -273,9 +326,7 @@ pub fn count_rust_compile_errors(stdout: &str, stderr: &str) -> usize {
         .map(str::trim)
         .filter(|t| {
             t.starts_with("error[E")
-                || (t.starts_with("error: ")
-                    && !t.starts_with("error: could not compile")
-                    && !t.starts_with("error: aborting due to")
+                || (is_rustc_non_summary_error(t)
                     && !t.starts_with("error: target ")
                     && !t.starts_with("error: process didn't exit"))
         })
@@ -313,10 +364,7 @@ pub fn collect_failure_tail(stdout: &str, stderr: &str) -> Vec<String> {
     let mut keep_context = 0usize;
     for line in &all {
         let t = line.trim();
-        let is_header = t.starts_with("error[E")
-            || (t.starts_with("error: ")
-                && !t.starts_with("error: could not compile")
-                && !t.starts_with("error: aborting due to"));
+        let is_header = t.starts_with("error[E") || is_rustc_non_summary_error(t);
         if is_header {
             compiler_lines.push(line.clone());
             keep_context = 4;
@@ -459,7 +507,7 @@ pub fn run_gha_zizmor_step(root: &Path) -> StepResult {
     run_bounded_step(
         "gha_zizmor",
         "zizmor",
-        &["--offline", ".github/workflows"],
+        &["--offline", "--no-progress", ".github/workflows"],
         root,
         "`zizmor --offline .github/workflows` passed cleanly",
         "zizmor detected GitHub Actions workflow security findings.",

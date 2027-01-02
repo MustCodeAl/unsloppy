@@ -94,6 +94,8 @@ pub enum ProbeLevel {
     Healthy,
     /// Optional tool is missing or outdated (causes degraded gates, not broken builds).
     Degraded,
+    /// Binary exists on PATH, but fails to execute cleanly (e.g. broken shared library link).
+    Broken,
     /// Required tool missing or environment conflict (must fix before building).
     Blocking,
 }
@@ -174,9 +176,8 @@ pub trait LanguagePack: Send + Sync {
         ctx: &ScanContext<'_>,
         target_indices: &[usize],
     ) -> Vec<(String, PackScan)> {
-        target_indices
-            .iter()
-            .filter_map(|&idx| ctx.files.get(idx))
+        select_pack_files(ctx.files, target_indices)
+            .into_iter()
             .map(|file| {
                 let single_ctx = ScanContext {
                     root: ctx.root,
@@ -231,6 +232,58 @@ pub fn missing_tool_step(name: &str, install_hint: &str) -> StepResult {
     }
 }
 
+/// Rewrites `cargo install ...` commands inside an install hint to include `--force` without duplicating it.
+#[must_use]
+pub fn with_cargo_install_force(hint: &str) -> String {
+    let mut out = String::with_capacity(hint.len() + 8);
+    let mut rest = hint;
+    while let Some(idx) = rest.find("cargo install ") {
+        let (before, after_start) = rest.split_at(idx);
+        out.push_str(before);
+        let clause_end = ["&&", ";", " or ", ")", "`"]
+            .iter()
+            .filter_map(|delim| after_start.find(delim))
+            .min()
+            .unwrap_or(after_start.len());
+        let (clause, tail) = after_start.split_at(clause_end);
+        let trimmed = clause.trim_end();
+        out.push_str(trimmed);
+        if !trimmed
+            .split_whitespace()
+            .any(|tok| tok == "--force" || tok == "-f")
+        {
+            out.push_str(" --force");
+        }
+        let trailing_ws = &clause[trimmed.len()..];
+        out.push_str(trailing_ws);
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Builds a standardized [`DoctorCheck`] for a binary found on `PATH` that failed to execute.
+#[must_use]
+pub fn broken_doctor_check(
+    name: &str,
+    path: &Path,
+    exit_code: Option<i32>,
+    reason: &str,
+    install_hint: &str,
+) -> DoctorCheck {
+    let exit_label = exit_code.map_or_else(|| "terminated".to_string(), |c| format!("exit {c}"));
+    let forced_hint = with_cargo_install_force(install_hint);
+    DoctorCheck {
+        name: name.to_string(),
+        level: ProbeLevel::Broken,
+        observation: format!("{} ({exit_label}): {reason}", path.display()),
+        action: format!(
+            "Binary exists at `{}` but failed to run ({exit_label}); reinstall or repair with `{forced_hint}`.",
+            path.display()
+        ),
+    }
+}
+
 /// Renders `deslop doctor` diagnostic probes into human-readable terminal text.
 #[must_use]
 pub fn render_doctor_human(checks: &[DoctorCheck]) -> String {
@@ -238,6 +291,7 @@ pub fn render_doctor_human(checks: &[DoctorCheck]) -> String {
     let mut out = style.section("Environment Doctor");
     let mut ok_count = 0usize;
     let mut opt_count = 0usize;
+    let mut broken_count = 0usize;
     let mut blk_count = 0usize;
     for c in checks {
         let badge = match c.level {
@@ -248,6 +302,10 @@ pub fn render_doctor_human(checks: &[DoctorCheck]) -> String {
             ProbeLevel::Degraded => {
                 opt_count += 1;
                 style.paint(Tone::YellowBold, "[OPTIONAL]")
+            }
+            ProbeLevel::Broken => {
+                broken_count += 1;
+                style.paint(Tone::RedBold, "[BROKEN  ]")
             }
             ProbeLevel::Blocking => {
                 blk_count += 1;
@@ -267,8 +325,16 @@ pub fn render_doctor_human(checks: &[DoctorCheck]) -> String {
             ));
         }
     }
+    let broken_part = if broken_count > 0 {
+        format!(
+            ", {} broken",
+            style.paint(Tone::RedBold, &broken_count.to_string())
+        )
+    } else {
+        String::new()
+    };
     out.push_str(&format!(
-        "\n{} {} ok, {} optional, {} blocking\n",
+        "\n{} {} ok, {} optional{broken_part}, {} blocking\n",
         style.paint(Tone::Bold, "Summary:"),
         style.paint(Tone::Green, &ok_count.to_string()),
         style.paint(Tone::Yellow, &opt_count.to_string()),
@@ -281,16 +347,45 @@ pub fn render_doctor_human(checks: &[DoctorCheck]) -> String {
     out
 }
 
+/// Selects files at `target_indices` from `files` while skipping out-of-bounds indices.
+#[must_use]
+pub fn select_pack_files<'a>(
+    files: &'a [ScannedFile],
+    target_indices: &[usize],
+) -> Vec<&'a ScannedFile> {
+    target_indices
+        .iter()
+        .filter_map(|&idx| files.get(idx))
+        .collect()
+}
+
+pub use unsloppy_schema::config::{merge_code_assumptions, rust_feature_cli_args};
+
+/// Merges two [`PackScan`] results by appending findings and summing assumptions.
+#[must_use]
+pub fn merge_pack_scans(mut acc: PackScan, item: PackScan) -> PackScan {
+    acc.findings.extend(item.findings);
+    merge_code_assumptions(&mut acc.assumptions, item.assumptions);
+    acc
+}
+
+/// Returns `true` when any doctor check has blocking severity.
+#[must_use]
+pub fn checks_have_blocker(checks: &[DoctorCheck]) -> bool {
+    checks.iter().any(|c| c.level == ProbeLevel::Blocking)
+}
+
 /// Serializes `deslop doctor` diagnostic probes into a typed JSON object.
 #[must_use]
 pub fn doctor_checks_to_json(checks: &[DoctorCheck]) -> Value {
-    let has_blocking = checks.iter().any(|c| c.level == ProbeLevel::Blocking);
+    let has_blocking = checks_have_blocker(checks);
     let items: Vec<Value> = checks
         .iter()
         .map(|c| {
             let lvl = match c.level {
                 ProbeLevel::Healthy => "healthy",
                 ProbeLevel::Degraded => "degraded",
+                ProbeLevel::Broken => "broken",
                 ProbeLevel::Blocking => "blocking",
             };
             json!({
@@ -305,4 +400,51 @@ pub fn doctor_checks_to_json(checks: &[DoctorCheck]) -> Value {
         "blocking": has_blocking,
         "checks": items,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_doctor_check_renders_broken_badge_and_appends_force_once() {
+        assert_eq!(
+            with_cargo_install_force("cargo install cargo-geiger --locked"),
+            "cargo install cargo-geiger --locked --force"
+        );
+        assert_eq!(
+            with_cargo_install_force("cargo install deslopfy --locked --force"),
+            "cargo install deslopfy --locked --force"
+        );
+        assert_eq!(
+            with_cargo_install_force(
+                "cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview"
+            ),
+            "cargo install cargo-llvm-cov --locked --force && rustup component add llvm-tools-preview"
+        );
+
+        let check = broken_doctor_check(
+            "cargo-geiger",
+            Path::new("/usr/local/bin/cargo-geiger"),
+            Some(134),
+            "dyld: Library not loaded: libgit2.1.9.dylib",
+            "cargo install cargo-geiger --locked",
+        );
+        assert_eq!(check.level, ProbeLevel::Broken);
+        assert!(check.observation.contains("exit 134"));
+        assert!(
+            check
+                .action
+                .contains("cargo install cargo-geiger --locked --force")
+        );
+
+        unsloppy_sys::set_color_choice(unsloppy_sys::ColorChoice::Never);
+        let rendered = render_doctor_human(std::slice::from_ref(&check));
+        assert!(rendered.contains("[BROKEN  ]"), "rendered:\n{rendered}");
+        assert!(rendered.contains("1 broken"), "rendered:\n{rendered}");
+        assert!(!rendered.contains("not installed"));
+
+        let json = doctor_checks_to_json(&[check]);
+        assert_eq!(json["checks"][0]["level"], "broken");
+    }
 }

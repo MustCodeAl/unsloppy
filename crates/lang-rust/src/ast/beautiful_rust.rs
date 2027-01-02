@@ -239,6 +239,17 @@ impl FileTypeIndex {
         debug_derive
     }
 
+    fn record_mismatched_item_ptr(
+        &mut self,
+        attrs: &[syn::Attribute],
+        ty: &syn::Type,
+        ident: &syn::Ident,
+    ) {
+        if !self.is_suppressed(attrs) && type_has_mismatched_smart_ptr(ty) {
+            self.mismatched_ptr_lines.insert(ident.span().start().line);
+        }
+    }
+
     fn check_fields_for_mismatched_ptr(&mut self, fields: &Fields, suppressed: LintSuppression) {
         if suppressed == LintSuppression::Active {
             return;
@@ -331,18 +342,12 @@ impl<'ast> Visit<'ast> for FileTypeIndex {
     }
 
     fn visit_item_type(&mut self, node: &'ast ItemType) {
-        if !self.is_suppressed(&node.attrs) && type_has_mismatched_smart_ptr(&node.ty) {
-            self.mismatched_ptr_lines
-                .insert(node.ident.span().start().line);
-        }
+        self.record_mismatched_item_ptr(&node.attrs, &node.ty, &node.ident);
         visit::visit_item_type(self, node);
     }
 
     fn visit_item_static(&mut self, node: &'ast ItemStatic) {
-        if !self.is_suppressed(&node.attrs) && type_has_mismatched_smart_ptr(&node.ty) {
-            self.mismatched_ptr_lines
-                .insert(node.ident.span().start().line);
-        }
+        self.record_mismatched_item_ptr(&node.attrs, &node.ty, &node.ident);
         visit::visit_item_static(self, node);
     }
 

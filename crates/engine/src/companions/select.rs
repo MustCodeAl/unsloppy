@@ -7,7 +7,7 @@ use crate::step_exec::should_skip_step;
 
 /// Compact bitmask selecting which external companion collectors are eligible to run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct CompanionMask(u8);
+pub(crate) struct CompanionMask(u16);
 
 impl CompanionMask {
     /// No external companions enabled.
@@ -24,8 +24,14 @@ impl CompanionMask {
     pub(crate) const ANTISLOP: Self = Self(1 << 4);
     /// Deep report-ingesting companions (`cargo-llvm-cov`, `cargo-mutants`, `cargo-careful`, `rust-anything`, `fast-anything`).
     pub(crate) const DEEP: Self = Self(1 << 5);
+    /// Fast TS/JS linter (`oxlint` / `biome`).
+    pub(crate) const TS_LINT: Self = Self(1 << 6);
+    /// GitHub Actions security analyzer (`zizmor`).
+    pub(crate) const ZIZMOR: Self = Self(1 << 7);
+    /// Optional `auditmysite` SARIF report ingestion.
+    pub(crate) const AUDITMYSITE: Self = Self(1 << 8);
     /// All external companion collectors enabled.
-    pub(crate) const ALL: Self = Self(0b0011_1111);
+    pub(crate) const ALL: Self = Self(0b1_1111_1111);
 
     /// Returns `true` when zero companion collectors are selected.
     #[must_use]
@@ -48,7 +54,13 @@ impl CompanionMask {
     /// Returns `true` when any selected companion hashes workspace source-file metadata stamps.
     #[must_use]
     pub(crate) const fn needs_file_stamps(self) -> bool {
-        (self.0 & (Self::DESLOPFY.0 | Self::RUST_ECO.0 | Self::DESLOP_PLEASE.0 | Self::ANTISLOP.0))
+        (self.0
+            & (Self::DESLOPFY.0
+                | Self::RUST_ECO.0
+                | Self::DESLOP_PLEASE.0
+                | Self::ANTISLOP.0
+                | Self::TS_LINT.0
+                | Self::ZIZMOR.0))
             != 0
     }
 
@@ -64,6 +76,9 @@ impl CompanionMask {
             "deslop-please" | "deslop_please" => Self::DESLOP_PLEASE,
             "tokensave" => Self::TOKENSAVE,
             "antislop" | "anti-slop" => Self::ANTISLOP,
+            "oxlint" | "biome" | "ts-lint" | "ts_lint" => Self::TS_LINT,
+            "zizmor" | "gha-zizmor" | "gha_zizmor" => Self::ZIZMOR,
+            "auditmysite" => Self::AUDITMYSITE,
             "cargo-audit" | "audit" | "cargo-outdated" | "outdated" | "cargo-geiger" | "geiger"
             | "cargo-vet" | "vet" | "cargo-hakari" | "hakari" | "cargo-anneal" | "anneal"
             | "rust-eco" | "rust_eco" => Self::RUST_ECO,
@@ -106,6 +121,14 @@ impl CompanionMask {
         }
         if dp_step_count > 0 && dp_steps_active {
             covered = covered.union(Self::DESLOP_PLEASE);
+        }
+        if enabled_packs.iter().any(|p| p.lang() == Lang::TypeScript)
+            && !should_skip_step(skip_steps, "ts_lint", "ts_lint")
+        {
+            covered = covered.union(Self::TS_LINT);
+        }
+        if phase == Phase::PrePr && !should_skip_step(skip_steps, "gha_zizmor", "gha_zizmor") {
+            covered = covered.union(Self::ZIZMOR);
         }
         covered
     }

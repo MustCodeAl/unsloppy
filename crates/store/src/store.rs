@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use turso::transaction::TransactionBehavior;
-use turso::{Builder, Connection, Database, Row, Value};
+use turso::{Builder, Connection, Database, Row, Rows, Value};
 use unsloppy_schema::types::{AuditSummary, Finding, Status, VerificationReceipt};
 
 use crate::pool::{get_pooled_db, insert_pooled_db};
@@ -336,12 +336,8 @@ impl UnsloppyStore {
         params.push(Value::Integer(usize_to_i64(limit)));
         let _ = write!(sql, " ORDER BY id ASC LIMIT ?{}", params.len());
 
-        let mut rows = conn.query(&sql, params).await?;
-        let mut findings = Vec::new();
-        while let Some(row) = rows.next().await? {
-            findings.push(decode_finding_row(&row)?);
-        }
-        Ok(findings)
+        let rows = conn.query(&sql, params).await?;
+        collect_finding_rows(rows).await
     }
 
     /// Loads all cached companion tool entries keyed by tool name as `(fingerprint, findings)`.
@@ -442,6 +438,14 @@ fn decode_run_row(row: &Row) -> Result<StoredRun, StoreError> {
         tainted: col_flag(row, 11)?,
         receipt_json: col_optional_text(row, 12)?,
     })
+}
+
+pub(crate) async fn collect_finding_rows(mut rows: Rows) -> Result<Vec<Finding>, StoreError> {
+    let mut findings = Vec::new();
+    while let Some(row) = rows.next().await? {
+        findings.push(decode_finding_row(&row)?);
+    }
+    Ok(findings)
 }
 
 pub(crate) fn decode_finding_row(row: &Row) -> Result<Finding, StoreError> {

@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use unsloppy_schema::types::{FileScope, Finding, Lang, Severity};
+use unsloppy_schema::types::{Finding, Lang, Severity};
 
-use super::predicates::{CoreFindingSpec, core_finding, count_byte, is_generated_artifact};
-use crate::walker::ScannedFile;
+use super::predicates::{CoreFindingSpec, core_finding, is_generated_artifact};
+use crate::walker::{ScannedFile, count_byte, is_rust_test_attr, step_rust_test_mod};
 
 #[derive(Debug)]
 struct ActiveFn {
@@ -31,9 +31,8 @@ pub(super) fn scan_long_functions(
     max_fn_lines: usize,
     out: &mut Vec<Finding>,
 ) {
-    if file.scope != FileScope::Production
-        || file.is_manifest
-        || !matches!(file.lang, Lang::Rust | Lang::Go | Lang::TypeScript)
+    if !file.is_prod_source()
+        || !crate::is_compiled_app_lang(file.lang)
         || is_generated_artifact(&file.rel_path, lines)
     {
         return;
@@ -49,18 +48,10 @@ pub(super) fn scan_long_functions(
         let trimmed = raw_line.trim();
 
         if file.lang == Lang::Rust {
-            if trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test") {
-                in_test_mod = true;
-                test_brace_depth = 0;
+            if is_rust_test_attr(trimmed) {
                 active = None;
             }
-            if in_test_mod {
-                test_brace_depth += count_byte(trimmed, b'{') - count_byte(trimmed, b'}');
-                if (test_brace_depth <= 0 && trimmed.contains('}'))
-                    || (test_brace_depth == 0 && trimmed.ends_with(';'))
-                {
-                    in_test_mod = false;
-                }
+            if step_rust_test_mod(trimmed, &mut in_test_mod, &mut test_brace_depth) {
                 continue;
             }
         }
@@ -144,7 +135,7 @@ pub(super) fn scan_wide_directories(
 ) {
     let mut by_dir: BTreeMap<&str, Vec<&ScannedFile>> = BTreeMap::new();
     for file in files {
-        if file.scope != FileScope::Production || file.is_manifest || file.lang == Lang::Agnostic {
+        if !file.is_prod_source() || file.lang == Lang::Agnostic {
             continue;
         }
         if let Some(target) = lang_filter
@@ -449,6 +440,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use unsloppy_schema::types::FileScope;
 
     fn prod_file(rel: &str, lang: Lang) -> ScannedFile {
         crate::walker::new_scanned_file(

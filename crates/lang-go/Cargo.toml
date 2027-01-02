@@ -27,5 +27,8 @@ rayon.workspace = true
 tree-sitter.workspace = true
 tree-sitter-go.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

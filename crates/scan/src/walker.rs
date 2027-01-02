@@ -40,6 +40,23 @@ impl PartialEq for ScannedFile {
 
 impl Eq for ScannedFile {}
 
+impl ScannedFile {
+    /// Returns `true` for non-manifest production source files.
+    #[must_use]
+    pub const fn is_prod_source(&self) -> bool {
+        matches!(self.scope, FileScope::Production) && !self.is_manifest
+    }
+}
+
+/// Returns all non-manifest production files matching `lang`.
+#[must_use]
+pub fn prod_files_for_lang(files: &[ScannedFile], lang: Lang) -> Vec<&ScannedFile> {
+    files
+        .iter()
+        .filter(|f| f.lang == lang && f.is_prod_source())
+        .collect()
+}
+
 /// Creates a source file descriptor with an empty lazy UTF-8 text cache.
 #[must_use]
 pub fn new_scanned_file(
@@ -55,6 +72,36 @@ pub fn new_scanned_file(
         scope,
         is_manifest: false,
         cached_text: Arc::new(OnceLock::new()),
+        cached_meta_stamp: Arc::new(OnceLock::new()),
+    }
+}
+
+/// Normalizes a user-supplied relative path into clean POSIX forward-slash form.
+#[must_use]
+pub fn normalize_slash_path(raw: &str) -> String {
+    raw.trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .to_string()
+}
+
+/// Creates a virtual in-memory [`ScannedFile`] pre-populated with `content` so D0 and AST
+/// analyzers evaluate unsaved draft buffers directly without reading or writing disk.
+#[must_use]
+pub fn new_in_memory_file(root: &Path, rel_path: &str, content: String) -> ScannedFile {
+    let normalized = normalize_slash_path(rel_path);
+    let file_name = normalized.rsplit('/').next().unwrap_or(normalized.as_str());
+    let (lang, is_manifest) = classify_file(file_name);
+    let scope = classify_scope(&normalized, file_name);
+    let text_cell = OnceLock::new();
+    let _ = text_cell.set(Some(content));
+    ScannedFile {
+        abs_path: root.join(&normalized),
+        rel_path: normalized,
+        lang,
+        scope,
+        is_manifest,
+        cached_text: Arc::new(text_cell),
         cached_meta_stamp: Arc::new(OnceLock::new()),
     }
 }
@@ -196,14 +243,29 @@ pub fn discover_files(root: &Path, config: &RepoConfig) -> Vec<ScannedFile> {
     out
 }
 
-/// Returns `(git_head_sha, is_dirty)` for `root`, or `(None, false)` outside a git repo.
-#[must_use]
-pub fn git_head_and_dirty(root: &Path) -> (Option<String>, bool) {
-    let head = run_command_bounded("git", &["rev-parse", "HEAD"], root, 3_000)
+pub(crate) fn git_head_sha(root: &Path) -> Option<String> {
+    run_command_bounded("git", &["rev-parse", "HEAD"], root, 3_000)
         .ok()
         .filter(|out| out.exit_code == Some(0))
         .map(|out| out.stdout.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+}
+
+pub(crate) fn git_porcelain_z_status(root: &Path) -> Option<String> {
+    let out = run_command_bounded(
+        "git",
+        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        root,
+        3_000,
+    )
+    .ok()?;
+    (out.exit_code == Some(0)).then_some(out.stdout)
+}
+
+/// Returns `(git_head_sha, is_dirty)` for `root`, or `(None, false)` outside a git repo.
+#[must_use]
+pub fn git_head_and_dirty(root: &Path) -> (Option<String>, bool) {
+    let head = git_head_sha(root);
 
     let dirty = head.is_some()
         && run_command_bounded("git", &["status", "--porcelain"], root, 3_000)
@@ -214,20 +276,40 @@ pub fn git_head_and_dirty(root: &Path) -> (Option<String>, bool) {
     (head, dirty)
 }
 
-/// Returns set of workspace-relative paths modified or untracked according to `git status --porcelain=v1 -z`.
+/// Workspace-relative changed paths split into all dirty paths and newly created untracked paths.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitChangedFiles {
+    /// All modified, staged, renamed, copied, and untracked non-gitignored file paths.
+    pub all: BTreeSet<String>,
+    /// Subset of [`Self::all`] corresponding to untracked (`??`) files absent from `git diff HEAD`.
+    pub untracked: BTreeSet<String>,
+}
+
+/// Returns workspace-relative paths modified or untracked (including files inside new untracked
+/// directories) according to `git status --porcelain=v1 -z --untracked-files=all`.
 #[must_use]
 pub fn git_changed_files(root: &Path) -> Option<BTreeSet<String>> {
-    let out = run_command_bounded("git", &["status", "--porcelain=v1", "-z"], root, 3_000).ok()?;
-    if out.exit_code != Some(0) {
-        return None;
-    }
-    Some(parse_porcelain_z(&out.stdout))
+    git_changed_files_detailed(root).map(|changed| changed.all)
+}
+
+/// Returns modified and untracked workspace-relative paths split by tracked vs. untracked status,
+/// expanding newly created untracked directories via `--untracked-files=all`.
+#[must_use]
+pub fn git_changed_files_detailed(root: &Path) -> Option<GitChangedFiles> {
+    let stdout = git_porcelain_z_status(root)?;
+    Some(parse_porcelain_z_detailed(&stdout))
 }
 
 /// Parses NUL-delimited `git status --porcelain=v1 -z` output into normalized POSIX paths.
 #[must_use]
 pub fn parse_porcelain_z(stdout: &str) -> BTreeSet<String> {
-    let mut set = BTreeSet::new();
+    parse_porcelain_z_detailed(stdout).all
+}
+
+/// Parses NUL-delimited `git status --porcelain=v1 -z` output, separating untracked (`??`) files.
+#[must_use]
+pub fn parse_porcelain_z_detailed(stdout: &str) -> GitChangedFiles {
+    let mut out = GitChangedFiles::default();
     let mut tokens = stdout.split('\0');
     while let Some(entry) = tokens.next() {
         if entry.len() < 4 || entry.as_bytes().get(2) != Some(&b' ') {
@@ -243,10 +325,14 @@ pub fn parse_porcelain_z(stdout: &str) -> BTreeSet<String> {
             let _ = tokens.next();
         }
         if !path.is_empty() {
-            set.insert(path.replace('\\', "/"));
+            let normalized = path.replace('\\', "/");
+            if xy == "??" {
+                out.untracked.insert(normalized.clone());
+            }
+            out.all.insert(normalized);
         }
     }
-    set
+    out
 }
 
 fn should_skip_dir(name: &str, rel: &str, exclude_dirs: &[String]) -> bool {
@@ -321,6 +407,34 @@ pub fn classify_scope(rel: &str, name: &str) -> FileScope {
         return FileScope::Test;
     }
     FileScope::Production
+}
+
+/// Counts occurrences of `needle` byte in `line` as a signed offset.
+#[must_use]
+pub fn count_byte(line: &str, needle: u8) -> isize {
+    isize::try_from(line.bytes().filter(|&b| b == needle).count()).unwrap_or(0)
+}
+
+/// Returns `true` if `trimmed` begins a Rust `#[cfg(test)]` / `#[cfg(all(test, ...))]` item.
+#[must_use]
+pub fn is_rust_test_attr(trimmed: &str) -> bool {
+    trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test")
+}
+
+/// Advances Rust `#[cfg(test)]` module skipping state across `trimmed`, returning `true` if inside tests.
+pub fn step_rust_test_mod(trimmed: &str, in_test_mod: &mut bool, depth: &mut isize) -> bool {
+    if is_rust_test_attr(trimmed) {
+        *in_test_mod = true;
+        *depth = 0;
+    }
+    if *in_test_mod {
+        *depth += count_byte(trimmed, b'{') - count_byte(trimmed, b'}');
+        if (*depth <= 0 && trimmed.contains('}')) || (*depth == 0 && trimmed.ends_with(';')) {
+            *in_test_mod = false;
+        }
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-color-eyre.workspace = true
+jdx-err = { workspace = true, features = ["cli"] }
 unsloppy-harnesses.workspace = true
 unsloppy-schema.workspace = true
 unsloppy-sys.workspace = true
@@ -45,7 +45,7 @@ usage-rs.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 usage_lib = { package = "usage-lib", version = "8.0", default-features = false, features = ["markdown", "manpage"] }
-usage-rs = { version = "7.8", features = ["test", "completions", "config"] }
+usage-rs = { version = "8", features = ["test", "completions", "config"] }
 
 [lints]
 workspace = true

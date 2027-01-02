@@ -92,7 +92,7 @@ pub(crate) fn inspect_workspace_policy(root: &Path) -> WorkspacePolicySummary {
         policy.crate_order = doc.crate_order.unwrap_or_default();
     }
 
-    if let Ok(raw) = fs::read_to_string(root.join("Cargo.toml"))
+    if let Some(raw) = unsloppy_sys::read_cargo_manifest(root)
         && let Ok(doc) = toml::from_str::<RootCargoExtraDoc>(&raw)
     {
         if let Some(ws) = doc.workspace {

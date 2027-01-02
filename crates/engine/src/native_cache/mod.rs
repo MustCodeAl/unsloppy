@@ -10,7 +10,7 @@ use unsloppy_scan::rules::{
 };
 use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::hash::fnv1a_64_hex;
-use unsloppy_schema::types::{CodeAssumptions, Lang, RepoConfig};
+use unsloppy_schema::types::{Lang, RepoConfig};
 use unsloppy_store::SyncStore;
 use unsloppy_sys::{probe_tool, resolve_binary_on_path};
 
@@ -275,10 +275,7 @@ pub(crate) fn scan_pack_cached(
                 .is_some_and(|f| pack.matches_cacheable_file(f))
         })
         .collect();
-    let eligible_files: Vec<&ScannedFile> = eligible_indices
-        .iter()
-        .filter_map(|&i| full_ctx.files.get(i))
-        .collect();
+    let eligible_files = crate::pack::select_pack_files(full_ctx.files, &eligible_indices);
 
     let cached = store.load_file_scan_cache(&bucket).unwrap_or_default();
     let fps = compute_file_fingerprints(&eligible_files, engine_epoch, &salt);
@@ -456,20 +453,7 @@ fn run_tool_probes(root: &Path, misses: &[(&str, &str, String)]) -> Vec<(String,
 
 fn merge_pack_scan(acc: &mut PackScan, mut next: PackScan) {
     acc.findings.append(&mut next.findings);
-    merge_code_assumptions(&mut acc.assumptions, next.assumptions);
-}
-
-fn merge_code_assumptions(acc: &mut CodeAssumptions, next: CodeAssumptions) {
-    acc.allow_attributes = acc.allow_attributes.saturating_add(next.allow_attributes);
-    acc.unsafe_blocks = acc.unsafe_blocks.saturating_add(next.unsafe_blocks);
-    acc.ffi_externs = acc.ffi_externs.saturating_add(next.ffi_externs);
-    acc.inline_asm = acc.inline_asm.saturating_add(next.inline_asm);
-    for (cap, count) in next.capabilities {
-        if count > 0 {
-            let entry = acc.capabilities.entry(cap).or_insert(0);
-            *entry = entry.saturating_add(count);
-        }
-    }
+    crate::pack::merge_code_assumptions(&mut acc.assumptions, next.assumptions);
 }
 
 fn rust_toolchain_shim_salt(root: &Path) -> String {

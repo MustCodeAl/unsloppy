@@ -3,8 +3,10 @@
 mod catalog;
 mod limits;
 mod predicates;
+pub use crate::ui_rules::barrierlab::{BarrierLabRuleInfo, lookup_barrierlab_rule_info};
+pub use crate::walker::{count_byte, is_rust_test_attr, step_rust_test_mod};
 pub use catalog::CORE_RULES;
-pub use predicates::{extract_reason_attr, parse_inline_waiver_comment};
+pub use predicates::{extract_quoted_string, extract_reason_attr, parse_inline_waiver_comment};
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -12,10 +14,12 @@ use std::path::Path;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use unsloppy_policy::waiver::InlineWaiver;
-use unsloppy_schema::types::{CustomRule, FileScope, Finding, Lang, RepoConfig, Severity};
+use unsloppy_schema::types::{
+    CustomRule, FileScope, Finding, Lang, RepoConfig, RuleSpec, Severity,
+};
 
 use self::predicates::{
-    CoreFindingSpec, TrivialWaiverPolicy, core_finding, count_byte, eval_inline_waiver,
+    CoreFindingSpec, TrivialWaiverPolicy, core_finding, eval_inline_waiver,
     find_hardcoded_local_path, has_cryptic_error_literal, has_hardcoded_secret,
     has_non_atomic_secret_write, is_generated_artifact, may_contain_direct_write,
     may_contain_error_call, may_contain_local_path, may_contain_secret,
@@ -32,6 +36,15 @@ pub struct CoreScanOutput {
     pub findings: Vec<Finding>,
     /// Valid inline `unsloppy:allow` waivers discovered in files.
     pub inline_waivers: Vec<InlineWaiver>,
+}
+
+/// Returns `true` when lowercase `needle` matches `rule`'s ID, summary, rationale, or fix text.
+#[must_use]
+pub fn rule_matches_query(rule: &RuleSpec, needle: &str) -> bool {
+    rule.id.to_ascii_lowercase().contains(needle)
+        || rule.summary.to_ascii_lowercase().contains(needle)
+        || rule.why.to_ascii_lowercase().contains(needle)
+        || rule.fix.to_ascii_lowercase().contains(needle)
 }
 
 /// Filters `files` to the exact subset eligible for per-file language-agnostic core scanning.
@@ -123,7 +136,7 @@ fn should_scan_core_file(
 ) -> bool {
     let matches_filter = match lang_filter {
         None | Some(Lang::Agnostic) => true,
-        Some(Lang::CrossWire) => matches!(file.lang, Lang::Rust | Lang::Go | Lang::TypeScript),
+        Some(Lang::CrossWire) => crate::is_compiled_app_lang(file.lang),
         Some(target) => file.lang == target,
     };
     if !matches_filter {
@@ -180,7 +193,7 @@ fn is_scannable_agnostic_file(rel: &str) -> bool {
 }
 
 fn custom_rule_applies_to_file(rule: &CustomRule, file: &ScannedFile) -> bool {
-    if file.scope != FileScope::Production || file.is_manifest {
+    if !file.is_prod_source() {
         return false;
     }
     if let Some(target_lang) = rule.lang
@@ -322,20 +335,10 @@ fn scan_file_lines(
             }
         }
 
-        if file.lang == Lang::Rust {
-            if trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test") {
-                in_test_mod = true;
-                test_brace_depth = 0;
-            }
-            if in_test_mod {
-                test_brace_depth += count_byte(trimmed, b'{') - count_byte(trimmed, b'}');
-                if (test_brace_depth <= 0 && trimmed.contains('}'))
-                    || (test_brace_depth == 0 && trimmed.ends_with(';'))
-                {
-                    in_test_mod = false;
-                }
-                continue;
-            }
+        if file.lang == Lang::Rust
+            && step_rust_test_mod(trimmed, &mut in_test_mod, &mut test_brace_depth)
+        {
+            continue;
         }
         prod_line_count += 1;
 

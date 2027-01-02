@@ -21,9 +21,10 @@ pub(super) fn classify_type(id: &str) -> &'static str {
         "coverage"
     } else if id.starts_with("CARGO_MUTANTS_") || id.contains("TIME_IN_TEST") {
         "testing"
-    } else if id.starts_with("FAST_ANYTHING_") {
+    } else if id.starts_with("FAST_ANYTHING_") || id.contains("REPEATED_WORK") {
         "performance"
-    } else if id.starts_with("UI_") || id.starts_with("ANTISLOP_") {
+    } else if id.starts_with("UI_") || id.starts_with("ANTISLOP_") || id.starts_with("AUDITMYSITE_")
+    {
         "ui-a11y"
     } else if id.starts_with("CARGO_OUTDATED_") {
         "dependencies"
@@ -66,8 +67,15 @@ pub(super) fn classify_type(id: &str) -> &'static str {
         || id.contains("STALE")
         || id.contains("DUP")
         || id.contains("CLONE")
+        || id.contains("REPEATED_LOGIC")
     {
         "dead-code"
+    } else if id.starts_with("ZIZMOR_") {
+        "security"
+    } else if id.starts_with("CLIPPY_") {
+        "reliability"
+    } else if let Some(spec) = unsloppy_schema::tools::tool_for_finding_id(id) {
+        spec.facet_category
     } else {
         "hygiene"
     }
@@ -77,7 +85,19 @@ pub(super) fn classify_tool(id: &str) -> &'static str {
     if let Some(spec) = unsloppy_schema::tools::tool_for_finding_id(id) {
         return spec.tool_label;
     }
-    if id.starts_with("CUSTOM_") || id.starts_with("PROJ_") {
+    if id.starts_with("CLIPPY_") {
+        "clippy"
+    } else if id.starts_with("ZIZMOR_") {
+        "zizmor"
+    } else if id.starts_with("GOLANGCI_") {
+        "golangci-lint"
+    } else if id.starts_with("OXLINT_") {
+        "oxlint"
+    } else if id.starts_with("BIOME_") {
+        "biome"
+    } else if id.starts_with("AUDITMYSITE_") {
+        "auditmysite"
+    } else if id.starts_with("CUSTOM_") || id.starts_with("PROJ_") {
         "custom-rule"
     } else {
         "unsloppy"
@@ -101,8 +121,7 @@ pub(super) fn classify_complexity(id: &str) -> &'static str {
         || id.contains("COMPLEXITY")
     {
         "structural"
-    } else if id.contains("DBG")
-        || id.contains("CONSOLE")
+    } else if crate::organize::is_debug_log_rule_id(id)
         || id.contains("TODO")
         || id.contains("ALLOW_ATTR")
         || id.contains("DEAD")

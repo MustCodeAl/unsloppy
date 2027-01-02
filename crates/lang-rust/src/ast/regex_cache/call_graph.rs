@@ -169,6 +169,17 @@ impl<'a> CallGraphCollector<'a> {
         }
     }
 
+    fn push_private_fn(&mut self, ident: &syn::Ident) -> Option<String> {
+        let name = ident.to_string();
+        let is_priv = self.private_fns.contains(&name);
+        let prev = self.current_private_fn.take();
+        if is_priv {
+            self.current_private_fn = Some(name.clone());
+            self.called_inside_fn.entry(name).or_default();
+        }
+        prev
+    }
+
     fn record_macro_calls(&mut self, tokens: TokenStream) {
         for tt in tokens {
             match tt {
@@ -178,6 +189,17 @@ impl<'a> CallGraphCollector<'a> {
             }
         }
     }
+}
+
+fn visit_lazy_args(
+    visitor: &mut CallGraphCollector<'_>,
+    args: &syn::punctuated::Punctuated<syn::Expr, syn::Token![,]>,
+) {
+    visitor.in_lazy_depth += 1;
+    for arg in args {
+        visitor.visit_expr(arg);
+    }
+    visitor.in_lazy_depth -= 1;
 }
 
 impl<'ast> Visit<'ast> for CallGraphCollector<'_> {
@@ -202,13 +224,7 @@ impl<'ast> Visit<'ast> for CallGraphCollector<'_> {
         if has_test_attr(&node.attrs) {
             return;
         }
-        let name = node.sig.ident.to_string();
-        let is_priv = self.private_fns.contains(&name);
-        let prev = self.current_private_fn.take();
-        if is_priv {
-            self.current_private_fn = Some(name.clone());
-            self.called_inside_fn.entry(name).or_default();
-        }
+        let prev = self.push_private_fn(&node.sig.ident);
         visit::visit_item_fn(self, node);
         self.current_private_fn = prev;
     }
@@ -217,13 +233,7 @@ impl<'ast> Visit<'ast> for CallGraphCollector<'_> {
         if has_test_attr(&node.attrs) {
             return;
         }
-        let name = node.sig.ident.to_string();
-        let is_priv = self.private_fns.contains(&name);
-        let prev = self.current_private_fn.take();
-        if is_priv {
-            self.current_private_fn = Some(name.clone());
-            self.called_inside_fn.entry(name).or_default();
-        }
+        let prev = self.push_private_fn(&node.sig.ident);
         visit::visit_impl_item_fn(self, node);
         self.current_private_fn = prev;
     }
@@ -238,11 +248,7 @@ impl<'ast> Visit<'ast> for CallGraphCollector<'_> {
     fn visit_expr_call(&mut self, node: &'ast ExprCall) {
         if is_lazy_init_call(node) {
             self.visit_expr(&node.func);
-            self.in_lazy_depth += 1;
-            for arg in &node.args {
-                self.visit_expr(arg);
-            }
-            self.in_lazy_depth -= 1;
+            visit_lazy_args(self, &node.args);
         } else {
             visit::visit_expr_call(self, node);
         }
@@ -255,11 +261,7 @@ impl<'ast> Visit<'ast> for CallGraphCollector<'_> {
         }
         if is_lazy_cache_method(&method_name) {
             self.visit_expr(&node.receiver);
-            self.in_lazy_depth += 1;
-            for arg in &node.args {
-                self.visit_expr(arg);
-            }
-            self.in_lazy_depth -= 1;
+            visit_lazy_args(self, &node.args);
         } else {
             visit::visit_expr_method_call(self, node);
         }

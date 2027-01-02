@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::config_error::ConfigError;
-use crate::time::{ExpiryCheck, check_expiry};
+use crate::time::is_valid_ymd_date;
 use crate::types::{DefaultFeaturesMode, Lang, RuleException, RustFeatureSelection};
 
 #[derive(Debug, Default, Deserialize)]
@@ -69,7 +69,7 @@ pub(crate) fn parse_rule_exceptions(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         if let Some(ref exp) = expires_on
-            && check_expiry(exp, exp) == ExpiryCheck::InvalidDate
+            && !is_valid_ymd_date(exp)
         {
             return Err(ConfigError::Validation(format!(
                 "Invalid unsloppy.toml exceptions entry for '{rule}': `expires_on` '{exp}' must use YYYY-MM-DD format."

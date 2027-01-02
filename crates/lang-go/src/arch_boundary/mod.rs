@@ -11,7 +11,7 @@ use std::path::Path;
 
 use rayon::prelude::*;
 use unsloppy_scan::walker::{ScannedFile, read_file_text};
-use unsloppy_schema::types::{FileScope, Finding, Lang, Layer, Severity};
+use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
 
 use self::yaml::{DepScope, parse_arch_yaml, parse_go_imports, parse_go_module};
 
@@ -77,18 +77,18 @@ fn check_single_go_module_arch(
         }
     };
 
-    let go_prod: Vec<(&ScannedFile, String)> = files
-        .iter()
-        .filter(|f| f.lang == Lang::Go && !f.is_manifest && f.scope == FileScope::Production)
-        .filter_map(|f| {
-            let local_rel = mod_rel(&f.rel_path)?;
-            if in_workdir(&local_rel, &spec.workdir, &spec.exclude) {
-                Some((f, local_rel))
-            } else {
-                None
-            }
-        })
-        .collect();
+    let go_prod: Vec<(&ScannedFile, String)> =
+        unsloppy_scan::walker::prod_files_for_lang(files, Lang::Go)
+            .into_iter()
+            .filter_map(|f| {
+                let local_rel = mod_rel(&f.rel_path)?;
+                if in_workdir(&local_rel, &spec.workdir, &spec.exclude) {
+                    Some((f, local_rel))
+                } else {
+                    None
+                }
+            })
+            .collect();
     if go_prod.is_empty() {
         return Vec::new();
     }

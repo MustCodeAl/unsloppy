@@ -45,10 +45,11 @@ impl LanguagePack for TypeScriptPack {
     }
 
     fn scan_static(&self, ctx: &ScanContext<'_>) -> PackScan {
-        let mut scan = scan_source::scan_ts_sources(ctx.files);
+        let ts_files = unsloppy_scan::walker::prod_files_for_lang(ctx.files, Lang::TypeScript);
+        let mut scan = scan_source::scan_ts_prod_sources(&ts_files);
         scan.findings
-            .extend(arch_boundary::check_ts_arch_boundaries(
-                ctx.files,
+            .extend(arch_boundary::check_ts_arch_boundaries_for(
+                &ts_files,
                 &ctx.config.ts_layer_order,
             ));
         scan
@@ -63,16 +64,16 @@ impl LanguagePack for TypeScriptPack {
         ctx: &ScanContext<'_>,
         target_indices: &[usize],
     ) -> Vec<(String, PackScan)> {
-        let targets: Vec<&ScannedFile> = target_indices
-            .iter()
-            .filter_map(|&idx| ctx.files.get(idx))
-            .filter(|f| f.lang == Lang::TypeScript)
-            .collect();
+        let mut targets = unsloppy_engine::pack::select_pack_files(ctx.files, target_indices);
+        targets.retain(|f| f.lang == Lang::TypeScript);
         let scan_one = |file: &&ScannedFile| {
-            let single = std::slice::from_ref(*file);
-            let mut scan = scan_source::scan_ts_sources(single);
+            if !file.is_prod_source() {
+                return (file.rel_path.clone(), PackScan::default());
+            }
+            let single = std::slice::from_ref(file);
+            let mut scan = scan_source::scan_ts_prod_sources(single);
             scan.findings
-                .extend(arch_boundary::check_ts_arch_boundaries(
+                .extend(arch_boundary::check_ts_arch_boundaries_for(
                     single,
                     &ctx.config.ts_layer_order,
                 ));
@@ -104,13 +105,14 @@ impl LanguagePack for TypeScriptPack {
             },
         ];
         let mut tools = probe_tools_for_provenance(root, PROBE_SPECS);
-        if tla::repo_has_tla_specs(root)
-            && let Some((_bin, ver)) = tla::resolve_tla_binary_in_workspace(root)
+        let roots = WorkspaceRoots::discover_on_disk(root);
+        if tla::repo_has_tla_specs_in_roots(root, &roots)
+            && let Some((_bin, ver)) = tla::resolve_tla_binary_in_roots(root, &roots)
         {
             tools.insert("tla".to_string(), ver);
         }
         let mut locks = BTreeMap::new();
-        for sub in WorkspaceRoots::discover_on_disk(root).ts_roots() {
+        for sub in roots.ts_roots() {
             let sub_root = if sub.is_empty() {
                 root.to_path_buf()
             } else {

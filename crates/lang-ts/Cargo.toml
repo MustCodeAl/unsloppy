@@ -32,5 +32,8 @@ oxc_span.workspace = true
 oxc_syntax.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 //! Human-readable and quiet-mode terminal renderers for `unsloppy check`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use super::batch::render_batch_plan;
 use super::human_helpers::{
@@ -118,11 +118,7 @@ fn render_bucketed_human(
         LocMode::FileAndLine
     };
     for (bucket, items) in grouped {
-        let errs = items
-            .iter()
-            .filter(|f| f.severity == Severity::Error)
-            .count();
-        let warns = items.len().saturating_sub(errs);
+        let (errs, warns) = super::count_finding_severities(items.iter().copied());
         let counts = format_counts(style, errs, warns);
         out.push_str(&format!(
             "{} {} ({counts})\n",
@@ -234,14 +230,7 @@ fn render_rule_grouped_human(
     verbosity: Verbosity,
     verbose_overflow: VerboseOverflow,
 ) {
-    let mut by_rule: BTreeMap<(&str, &str), Vec<&Finding>> = BTreeMap::new();
-    for f in findings {
-        by_rule
-            .entry((f.rule_id.as_str(), f.fix.trim()))
-            .or_default()
-            .push(f);
-    }
-    let mut groups: Vec<Vec<&Finding>> = by_rule.into_values().collect();
+    let mut groups = super::group_findings_by_rule_and_fix(findings);
     for group in &mut groups {
         group.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.line.cmp(&b.line)));
     }
@@ -389,26 +378,19 @@ fn render_rule_entry(
 }
 
 fn format_meta_summary(group: &[&Finding], fac: &crate::organize::FindingFacets) -> String {
-    let unique_files: BTreeSet<&str> = group.iter().map(|f| f.file.as_str()).collect();
-    let file_label = if unique_files.len() == 1 {
-        "file"
-    } else {
-        "files"
-    };
+    let (file_count, file_label) = super::unique_file_count_and_label(group);
     let hit_suffix = if group.len() == 1 { "" } else { "s" };
     if fac.tool != "unsloppy" {
         format!(
-            "{} hit{hit_suffix} · {} {file_label} · {} · {}",
+            "{} hit{hit_suffix} · {file_count} {file_label} · {} · {}",
             group.len(),
-            unique_files.len(),
             fac.complexity,
             fac.tool
         )
     } else {
         format!(
-            "{} hit{hit_suffix} · {} {file_label} · {}",
+            "{} hit{hit_suffix} · {file_count} {file_label} · {}",
             group.len(),
-            unique_files.len(),
             fac.complexity
         )
     }
@@ -544,12 +526,7 @@ fn render_rule_card_row(out: &mut String, ctx: &RuleCardCtx<'_>, f: &Finding) {
 }
 
 fn render_rule_card_overflow(out: &mut String, ctx: &RuleCardCtx<'_>, hidden_items: &[&Finding]) {
-    let hidden_files: BTreeSet<&str> = hidden_items.iter().map(|f| f.file.as_str()).collect();
-    let fl = if hidden_files.len() == 1 {
-        "file"
-    } else {
-        "files"
-    };
+    let (hidden_count, fl) = super::unique_file_count_and_label(hidden_items);
     out.push_str(&format!(
         "{}{} {}\n",
         ctx.indent,
@@ -557,9 +534,8 @@ fn render_rule_card_overflow(out: &mut String, ctx: &RuleCardCtx<'_>, hidden_ite
         ctx.style.paint(
             Tone::Dim,
             &format!(
-                "… +{} more in {} {fl} (pass `-v` / `--verbose` to show all)",
+                "… +{} more in {hidden_count} {fl} (pass `-v` / `--verbose` to show all)",
                 hidden_items.len(),
-                hidden_files.len()
             )
         )
     ));

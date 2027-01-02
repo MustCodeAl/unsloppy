@@ -9,8 +9,10 @@ use unsloppy_schema::types::{Finding, Lang, Layer, Severity};
 use unsloppy_sys::{binary_exists_on_path, run_command_bounded};
 
 use crate::companion_util::{
-    WorkspaceFiles, extract_items_array, first_str, first_usize, infer_lang_from_path, nested_str,
-    nested_usize, normalize_path, normalize_rule_id, parse_severity,
+    JsonCompanionSpec, WorkspaceFiles, companion_fix, companion_why, extract_file_path,
+    extract_items_array, extract_sarif_results, first_str, first_usize, infer_lang_from_path,
+    join_notes, nested_usize, normalize_path, normalize_rule_id, parse_json_value, parse_severity,
+    run_json_companion,
 };
 
 const TOKENSAVE_TIMEOUT_MS: u64 = 15_000;
@@ -41,50 +43,53 @@ pub(crate) fn collect_tokensave_findings(
                 return None;
             }
             let base = resolve_tokensave_base_branch(root)?;
-            let diff = run_command_bounded(
-                "tokensave",
-                &[
-                    "quality-diff",
-                    "--base",
-                    &base,
-                    "--target",
-                    "HEAD",
-                    "--json",
-                ],
+            let stdout = run_json_companion(
                 root,
-                TOKENSAVE_TIMEOUT_MS,
-            )
-            .ok()?;
-            if diff.timed_out || diff.stdout.trim().is_empty() {
-                return None;
-            }
-            Some(parse_tokensave_quality_json(root, &diff.stdout))
+                &JsonCompanionSpec {
+                    probe_program: "tokensave",
+                    help_args: &["quality-diff", "--help"],
+                    json_flag: "--json",
+                    run_program: "tokensave",
+                    run_args: &[
+                        "quality-diff",
+                        "--base",
+                        &base,
+                        "--target",
+                        "HEAD",
+                        "--json",
+                    ],
+                    timeout_ms: TOKENSAVE_TIMEOUT_MS,
+                },
+            )?;
+            Some(parse_tokensave_quality_json(root, &stdout))
         });
         let h_verify = scope.spawn(|| {
-            let verify = run_command_bounded(
-                "tokensave",
-                &["verify", "--json"],
+            let stdout = run_json_companion(
                 root,
-                TOKENSAVE_TIMEOUT_MS,
-            )
-            .ok()?;
-            if verify.timed_out || verify.stdout.trim().is_empty() {
-                return None;
-            }
-            Some(parse_tokensave_verify_json(root, &verify.stdout))
+                &JsonCompanionSpec {
+                    probe_program: "tokensave",
+                    help_args: &["verify", "--help"],
+                    json_flag: "--json",
+                    run_program: "tokensave",
+                    run_args: &["verify", "--json"],
+                    timeout_ms: TOKENSAVE_TIMEOUT_MS,
+                },
+            )?;
+            Some(parse_tokensave_verify_json(root, &stdout))
         });
         let h_status = scope.spawn(|| {
-            let status = run_command_bounded(
-                "tokensave",
-                &["status", "--json"],
+            let stdout = run_json_companion(
                 root,
-                TOKENSAVE_TIMEOUT_MS,
-            )
-            .ok()?;
-            if status.timed_out || status.stdout.trim().is_empty() {
-                return None;
-            }
-            Some(parse_tokensave_status_json(&status.stdout, workspace_files))
+                &JsonCompanionSpec {
+                    probe_program: "tokensave",
+                    help_args: &["status", "--help"],
+                    json_flag: "--json",
+                    run_program: "tokensave",
+                    run_args: &["status", "--json"],
+                    timeout_ms: TOKENSAVE_TIMEOUT_MS,
+                },
+            )?;
+            Some(parse_tokensave_status_json(&stdout, workspace_files))
         });
 
         for h in [h_diff, h_verify, h_status] {
@@ -101,12 +106,42 @@ pub(crate) fn collect_tokensave_findings(
 /// for new/worsened regressions and incomplete/stale diffs.
 #[must_use]
 pub(crate) fn parse_tokensave_quality_json(root: &Path, stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    if let Some(items) = extract_items_array(&val, &["findings", "diagnostics", "regressions"]) {
+    if let Some(items) = extract_items_array(
+        &val,
+        &[
+            "findings",
+            "diagnostics",
+            "regressions",
+            "issues",
+            "warnings",
+        ],
+    ) {
         out.extend(items.iter().filter_map(|i| parse_tokensave_item(root, i)));
+    } else {
+        out.extend(extract_sarif_results(root, &val).into_iter().map(|res| {
+            Finding {
+                rule_id: normalize_rule_id("TOKENSAVE_", &res.rule_id),
+                lang: infer_lang_from_path(&res.file),
+                layer: Layer::StaticD0,
+                severity: res.severity,
+                file: res.file,
+                line: res.line,
+                what: res.message,
+                why: res.why.unwrap_or_else(|| {
+                    "Detected by tokensave semantic code-graph quality-diff regression analysis."
+                        .to_string()
+                }),
+                fix: res.fix.unwrap_or_else(|| {
+                    "Reduce complexity, function length, fan-out, or cyclic file dependencies flagged by `tokensave quality-diff`."
+                        .to_string()
+                }),
+                snippet: res.rule_id,
+            }
+        }));
     }
     if let Some(obj) = val.as_object()
         && obj.get("complete").and_then(Value::as_bool) == Some(false)
@@ -144,7 +179,7 @@ pub(crate) fn parse_tokensave_quality_json(root: &Path, stdout: &str) -> Vec<Fin
 /// Parses `tokensave verify --json` stdout for stale index files or database integrity failures.
 #[must_use]
 pub(crate) fn parse_tokensave_verify_json(root: &Path, stdout: &str) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let Some(obj) = val.as_object() else {
@@ -155,6 +190,7 @@ pub(crate) fn parse_tokensave_verify_json(root: &Path, stdout: &str) -> Vec<Find
     let ok_flag = obj
         .get("ok")
         .or_else(|| obj.get("valid"))
+        .or_else(|| obj.get("completed"))
         .and_then(Value::as_bool);
     let err_count = obj
         .get("errors")
@@ -177,6 +213,48 @@ pub(crate) fn parse_tokensave_verify_json(root: &Path, stdout: &str) -> Vec<Find
             fix: "Rebuild the local code graph with `tokensave sync --force`.".to_string(),
             snippet: String::new(),
         });
+    }
+
+    if let Some(diags) = obj.get("diagnostics").and_then(Value::as_array) {
+        for diag in diags.iter().take(15) {
+            if let Some(d_obj) = diag.as_object() {
+                let code = first_str(d_obj, &["code", "kind"]).unwrap_or("VERIFY_DIAGNOSTIC");
+                let entity = first_str(d_obj, &["file", "path", "file_path", "entity"])
+                    .unwrap_or(".tokensave");
+                let file = normalize_path(root, entity);
+                let action = first_str(d_obj, &["action", "fix"])
+                    .unwrap_or("Run `tokensave sync` to refresh the local semantic code graph.");
+                let sev_raw = first_str(d_obj, &["severity"]).unwrap_or("warning");
+                let severity = parse_severity(sev_raw);
+                let rule_id = if code.contains("STALE")
+                    || code.contains("UNINDEXED")
+                    || code.contains("MISSING")
+                {
+                    "TOKENSAVE_STALE_INDEX".to_string()
+                } else if severity == Severity::Error {
+                    "TOKENSAVE_INDEX_INTEGRITY".to_string()
+                } else {
+                    normalize_rule_id("TOKENSAVE_", code)
+                };
+                let what = first_str(d_obj, &["message", "what", "detail"]).map_or_else(
+                    || format!("tokensave verify ({code}): '{entity}'."),
+                    ToString::to_string,
+                );
+                out.push(Finding {
+                    rule_id,
+                    lang: infer_lang_from_path(&file),
+                    layer: Layer::StaticD0,
+                    severity,
+                    file,
+                    line: 1,
+                    what,
+                    why: "Out-of-date or inconsistent graph entries cause agents and quality diffs to read stale symbols."
+                        .to_string(),
+                    fix: action.to_string(),
+                    snippet: code.to_string(),
+                });
+            }
+        }
     }
 
     for key in [
@@ -221,7 +299,7 @@ pub(crate) fn parse_tokensave_status_json(
     stdout: &str,
     workspace_files: WorkspaceFiles,
 ) -> Vec<Finding> {
-    let Ok(val) = serde_json::from_str::<Value>(stdout) else {
+    let Some(val) = parse_json_value(stdout) else {
         return Vec::new();
     };
     let Some(obj) = val.as_object() else {
@@ -319,17 +397,25 @@ pub(crate) fn parse_tokensave_status_json(
 fn parse_tokensave_item(root: &Path, item: &Value) -> Option<Finding> {
     let obj = item.as_object()?;
     if let Some(status) = first_str(obj, &["classification", "status", "change", "kind"]) {
-        let lower = status.to_ascii_lowercase();
-        if !matches!(lower.as_str(), "new" | "worsened" | "regression") {
+        let lower = status.trim().to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "resolved"
+                | "fixed"
+                | "improved"
+                | "unchanged"
+                | "ok"
+                | "pass"
+                | "passed"
+                | "removed"
+                | "clean"
+        ) {
             return None;
         }
     }
     let raw_code = first_str(obj, &["code", "rule_id", "rule", "id"]).unwrap_or("QUALITY");
     let rule_id = normalize_rule_id("TOKENSAVE_", raw_code);
-    let raw_file = first_str(obj, &["file", "path", "file_path"])
-        .or_else(|| nested_str(obj, "location", &["file", "path"]))
-        .or_else(|| nested_str(obj, "target_location", &["file", "path"]))
-        .unwrap_or(".");
+    let raw_file = extract_file_path(obj).unwrap_or(".");
     let file = normalize_path(root, raw_file);
     let line = first_usize(obj, &["line", "start_line"])
         .or_else(|| nested_usize(obj, "location", &["line", "start_line"]))
@@ -338,9 +424,15 @@ fn parse_tokensave_item(root: &Path, item: &Value) -> Option<Finding> {
         .max(1);
     let severity = parse_severity(first_str(obj, &["severity", "level"]).unwrap_or("warning"));
     let what = build_tokensave_what(obj);
+    let why = companion_why(obj).unwrap_or_else(|| {
+        "Detected by tokensave semantic code-graph quality-diff regression analysis.".to_string()
+    });
+    let fix = companion_fix(obj).unwrap_or_else(|| {
+        "Reduce complexity, function length, fan-out, or cyclic file dependencies flagged by `tokensave quality-diff`."
+            .to_string()
+    });
     let snippet = first_str(obj, &["identity", "symbol", "name"])
-        .unwrap_or("")
-        .to_string();
+        .map_or_else(|| join_notes(obj, 3), ToString::to_string);
 
     Some(Finding {
         rule_id,
@@ -350,10 +442,8 @@ fn parse_tokensave_item(root: &Path, item: &Value) -> Option<Finding> {
         file,
         line,
         what,
-        why: "Detected by tokensave semantic code-graph quality-diff regression analysis."
-            .to_string(),
-        fix: "Reduce complexity, function length, fan-out, or cyclic file dependencies flagged by `tokensave quality-diff`."
-            .to_string(),
+        why,
+        fix,
         snippet,
     })
 }
@@ -457,6 +547,39 @@ mod tests {
     }
 
     #[test]
+    fn parses_future_tokensave_signal_preserving_companion_guidance() {
+        let json = r#"banner: tokensave v9.0
+        {
+            "schema_version": 3,
+            "diagnostics": [
+                {
+                    "code": "FUTURE_SIGNAL",
+                    "classification": "degraded",
+                    "severity": "error",
+                    "message": "Future graph invariant regressed",
+                    "why": "Layer coupling exceeded dynamic threshold.",
+                    "help": "Move shared DTO into schema crate.",
+                    "url": "https://example.invalid/tokensave/future",
+                    "notes": ["edge: a -> b"],
+                    "location": { "file": "crates/app/src/lib.rs", "line": 44 }
+                }
+            ]
+        }"#;
+        let parsed = parse_tokensave_quality_json(Path::new("/repo"), json);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].rule_id, "TOKENSAVE_FUTURE_SIGNAL");
+        assert_eq!(parsed[0].severity, Severity::Error);
+        assert_eq!(parsed[0].why, "Layer coupling exceeded dynamic threshold.");
+        assert!(parsed[0].fix.contains("Move shared DTO into schema crate."));
+        assert!(
+            parsed[0]
+                .fix
+                .contains("https://example.invalid/tokensave/future")
+        );
+        assert_eq!(parsed[0].snippet, "edge: a -> b");
+    }
+
+    #[test]
     fn parses_tokensave_verify_and_status_findings() {
         let verify_json = r#"{
             "ok": false,
@@ -469,6 +592,25 @@ mod tests {
         assert_eq!(v[0].severity, Severity::Error);
         assert_eq!(v[1].rule_id, "TOKENSAVE_STALE_INDEX");
         assert_eq!(v[1].file, "src/main.rs");
+
+        let modern_verify_json = r#"{
+            "completed": true,
+            "checked_files": 383,
+            "findings": 1,
+            "diagnostics": [
+                {
+                    "code": "SOURCE_STALE",
+                    "severity": "warning",
+                    "entity": "Cargo.lock",
+                    "action": "Run tokensave sync; Cargo.lock hash changed."
+                }
+            ]
+        }"#;
+        let modern = parse_tokensave_verify_json(Path::new("/repo"), modern_verify_json);
+        assert_eq!(modern.len(), 1);
+        assert_eq!(modern[0].rule_id, "TOKENSAVE_STALE_INDEX");
+        assert_eq!(modern[0].file, "Cargo.lock");
+        assert!(modern[0].fix.contains("tokensave sync"));
 
         let status_json = r#"{
             "files": 120,

@@ -25,9 +25,9 @@ All 122 native D0 rules, AST scanners, DSM/deps/timings analyzers, Turso persist
 
 <Tabs>
   <Tab title="deslop-please & deslopfy" icon="shield-halved">
-    ### `deslop-please` (`>= 0.3.0`, multi-language structural linter)
-    - **Lints (7)**: `module-cycle`, `tangle`, `field-leak`, `shallow-module`, `wide-directory`, `long-file`, and `time-in-test` across Rust, TypeScript/JS, Go, Python, Swift, Java/Kotlin, and C++.
-    - **Integration**: Runs automatically inside `unsloppy check` (`DESLOP_PLEASE_*`), `unsloppy gate` (`rust_deslop_please`, `go_deslop_please`, `ts_deslop_please`), and `unsloppy doctor`. Honors `disabled_rules` (`--ignore`), `.deslop-please.allow`, Rust feature/target flags, and scoped `[[exceptions]]`.
+    ### `deslop-please` (`>= 0.3.0`, `0.4.0+` recommended, multi-language structural linter)
+    - **Lints (9 in v0.4.0+, 7 in v0.3.x)**: `module-cycle`, `tangle`, `field-leak`, `shallow-module`, `wide-directory`, `long-file`, and `time-in-test` (v0.3.0+), plus `repeated-work` and `repeated-logic` (v0.4.0+) across Rust, TypeScript/JS, Go, Python, Swift, Java/Kotlin, and C++.
+    - **Integration**: Runs automatically inside `unsloppy check` (`--json`, `DESLOP_PLEASE_*`), `unsloppy gate` (`rust_deslop_please`, `go_deslop_please`, `ts_deslop_please`), and `unsloppy doctor`. Honors `disabled_rules` (`--ignore`), `.deslop-please.allow`, Rust feature/target flags, and scoped `[[exceptions]]`. Version `0.4.0+` also adds standalone `--sarif`, `--write-ir`, and `--from-ir` flags when running `deslop-please` directly.
 
     ```bash
     cargo install deslop-please --locked

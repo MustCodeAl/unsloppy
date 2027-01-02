@@ -51,6 +51,96 @@ const completionSpec: Fig.Spec = {
       ],
     },
     {
+      name: "hooks",
+      description: "Install, preview, or drift-check verification hooks (`git`, `hk`, `both`, and AI clients).",
+      subcommands: [
+        {
+          name: "install",
+          description: "Install, preview, or drift-check repository (`git` / `hk`) and AI client hooks.",
+          options: [
+            {
+              name: "--cwd",
+              description: "Target repository directory (default: current directory `.`).",
+              args: {
+                name: "CWD",
+                template: "folders",
+              },
+            },
+            {
+              name: "--provider",
+              description: "Target client provider.",
+              args: {
+                name: "PROVIDER",
+                suggestions: ["claude", "codex", "cursor", "antigravity", "agy", "git", "hk", "all"],
+              },
+            },
+            {
+              name: "--backend",
+              description: "Repository git hook backend (`git`, `hk`, or `both`).",
+              args: {
+                name: "BACKEND",
+                suggestions: ["git", "hk", "both"],
+              },
+            },
+            {
+              name: "--dry-run",
+              description: "Preview hook changes without writing to disk.",
+              exclusiveOn: ["--check"],
+            },
+            {
+              name: "--check",
+              description: "Verify hooks are installed and in sync without writing to disk (exits 2 on drift).",
+              exclusiveOn: ["--dry-run"],
+            },
+            {
+              name: "--json",
+              description: "Emit JSON report.",
+            },
+          ],
+        },
+      ],
+      options: [
+        {
+          name: "--cwd",
+          description: "Target repository directory (default: current directory `.`).",
+          args: {
+            name: "CWD",
+            template: "folders",
+          },
+        },
+        {
+          name: "--provider",
+          description: "Target client provider.",
+          args: {
+            name: "PROVIDER",
+            suggestions: ["claude", "codex", "cursor", "antigravity", "agy", "git", "hk", "all"],
+          },
+        },
+        {
+          name: "--backend",
+          description: "Repository git hook backend (`git`, `hk`, or `both`).",
+          args: {
+            name: "BACKEND",
+            suggestions: ["git", "hk", "both"],
+          },
+        },
+        {
+          name: "--dry-run",
+          description: "Preview hook changes without writing to disk.",
+          exclusiveOn: ["--check"],
+        },
+        {
+          name: "--check",
+          description: "Verify hooks are installed and in sync without writing to disk (exits 2 on drift).",
+          exclusiveOn: ["--dry-run"],
+        },
+        {
+          name: "--json",
+          description: "Emit JSON report.",
+        },
+      ],
+    },
+    {
       name: "install",
       description: "Install `unsloppy` via `mise`, Cargo (system `rustc`), or release archive, plus optional hooks and MCP setup.",
       options: [
@@ -278,6 +368,13 @@ const completionSpec: Fig.Spec = {
           },
         },
         {
+          name: ["-j", "--jobs"],
+          description: "Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).",
+          args: {
+            name: "JOBS",
+          },
+        },
+        {
           name: "--group-by",
           description: "Organize findings by dimension.",
           args: {
@@ -440,6 +537,13 @@ const completionSpec: Fig.Spec = {
           exclusiveOn: ["--format"],
         },
         {
+          name: ["-j", "--jobs"],
+          description: "Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).",
+          args: {
+            name: "JOBS",
+          },
+        },
+        {
           name: ["-q", "--quiet"],
           description: "Short/quiet 1-line output.",
           exclusiveOn: ["--verbose"],
@@ -508,6 +612,13 @@ const completionSpec: Fig.Spec = {
           },
         },
         {
+          name: ["-j", "--jobs"],
+          description: "Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).",
+          args: {
+            name: "JOBS",
+          },
+        },
+        {
           name: "--json",
           description: "Emit structured JSON receipt.",
         },
@@ -567,6 +678,13 @@ const completionSpec: Fig.Spec = {
           args: {
             name: "RECEIPT",
             template: "filepaths",
+          },
+        },
+        {
+          name: ["-j", "--jobs"],
+          description: "Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).",
+          args: {
+            name: "JOBS",
           },
         },
         {
@@ -653,6 +771,13 @@ const completionSpec: Fig.Spec = {
             name: "RECEIPT",
             isOptional: true,
             template: "filepaths",
+          },
+        },
+        {
+          name: ["-j", "--jobs"],
+          description: "Maximum parallel worker slots (overrides `UNSLOPPY_JOBS`).",
+          args: {
+            name: "JOBS",
           },
         },
         {
@@ -1159,12 +1284,26 @@ const completionSpec: Fig.Spec = {
               description: "Target client provider.",
               args: {
                 name: "PROVIDER",
-                suggestions: ["claude", "codex", "cursor", "antigravity", "agy", "git", "all"],
+                suggestions: ["claude", "codex", "cursor", "antigravity", "agy", "git", "hk", "all"],
+              },
+            },
+            {
+              name: "--backend",
+              description: "Repository git hook backend (`git`, `hk`, or `both`).",
+              args: {
+                name: "BACKEND",
+                suggestions: ["git", "hk", "both"],
               },
             },
             {
               name: "--dry-run",
               description: "Preview hook changes without writing to disk.",
+              exclusiveOn: ["--check"],
+            },
+            {
+              name: "--check",
+              description: "Verify hooks are installed and in sync without writing to disk (exits 2 on drift).",
+              exclusiveOn: ["--dry-run"],
             },
             {
               name: "--json",

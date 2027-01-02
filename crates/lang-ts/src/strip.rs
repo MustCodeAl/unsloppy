@@ -43,7 +43,7 @@ pub fn has_ts_word(haystack: &str, word: &str) -> bool {
 }
 
 fn is_ident(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+    unsloppy_sys::is_ascii_ident_byte(b) || b == b'$'
 }
 
 fn strip_ts_line(raw: &str, mut state: TsLexState) -> (String, TsLexState) {

@@ -3,11 +3,12 @@
 mod extra_steps;
 mod extra_tools;
 mod helpers;
-pub use helpers::{repo_has_kani_proofs, repo_has_semver_target};
+pub(crate) use helpers::probe_deslopfy_subcommand_version;
+pub use helpers::{latest_semver_baseline_tag, repo_has_kani_proofs, repo_has_semver_target};
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use unsloppy_engine::pack::{FailFastMode, GateContext, missing_tool_step};
+use unsloppy_engine::pack::{FailFastMode, GateContext};
 use unsloppy_engine::step_exec::{
     count_rust_compile_errors, gate_step_timeout_ms, is_rust_compile_failure, qualify_step_name,
     run_bounded_step, run_bounded_step_env, should_skip_step, step_from_command_output,
@@ -18,7 +19,7 @@ use unsloppy_sys::{probe_tool, run_command_bounded};
 
 use self::extra_steps::{
     is_binary_only_single_crate, run_deny_step, run_deslop_please_step, run_deslopfy_step,
-    run_machete_step, run_test_cmd_step,
+    run_machete_step, run_semver_checks_step, run_test_cmd_step,
 };
 use self::helpers::{combine_test_counts, feature_args};
 
@@ -32,22 +33,8 @@ use self::helpers::{combine_test_counts, feature_args};
 #[must_use]
 pub fn run_rust_build_steps(ctx: &GateContext<'_>) -> Vec<StepResult> {
     let discovered = WorkspaceRoots::discover_on_disk(ctx.root);
-    let rust_roots = discovered.rust_roots();
-    let targets: Vec<(String, PathBuf)> = if rust_roots.is_empty() {
-        vec![(String::new(), ctx.root.to_path_buf())]
-    } else {
-        rust_roots
-            .iter()
-            .map(|sub| {
-                let path = if sub.is_empty() {
-                    ctx.root.to_path_buf()
-                } else {
-                    ctx.root.join(sub)
-                };
-                (sub.clone(), path)
-            })
-            .collect()
-    };
+    let targets =
+        unsloppy_engine::step_exec::resolve_sub_targets(ctx.root, discovered.rust_roots());
 
     let mut steps = Vec::new();
     for (sub, target_root) in &targets {
@@ -340,23 +327,6 @@ fn run_target_sequential(
     }
 
     extra_tools::run_extra_rust_steps(ctx, sub, target_root, steps)
-}
-
-fn run_semver_checks_step(root: &Path) -> StepResult {
-    if probe_tool("cargo-semver-checks", "--version", root).is_none() {
-        return missing_tool_step(
-            "rust_semver_checks",
-            "cargo install cargo-semver-checks --locked",
-        );
-    }
-    run_bounded_step(
-        "rust_semver_checks",
-        "cargo",
-        &["semver-checks", "check-release"],
-        root,
-        "Public library API passed semver compatibility checks",
-        "cargo-semver-checks detected a semver-breaking public API change.",
-    )
 }
 
 fn run_kani_step(root: &Path) -> StepResult {

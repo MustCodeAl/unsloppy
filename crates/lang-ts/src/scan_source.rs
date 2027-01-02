@@ -1,10 +1,10 @@
 //! Static D0 scanner for all 9 TypeScript `.ts` / `.tsx` production rules.
 
 use rayon::prelude::*;
-use unsloppy_engine::pack::PackScan;
+use unsloppy_engine::pack::{PackScan, merge_pack_scans};
 use unsloppy_policy::reason::validate_reason;
-use unsloppy_scan::walker::{ScannedFile, read_file_text};
-use unsloppy_schema::types::{CodeAssumptions, FileScope, Finding, Lang};
+use unsloppy_scan::walker::{ScannedFile, prod_files_for_lang, read_file_text};
+use unsloppy_schema::types::{CodeAssumptions, Finding, Lang};
 
 use crate::ast::{has_ts_safety_comment, scan_ts_ast};
 use crate::rules_catalog::build_ts_finding;
@@ -13,40 +13,23 @@ use crate::strip::{has_ts_word, strip_ts_file};
 /// Scans production `.ts`/`.tsx` files in one parallel pass returning findings and escape-hatch counts.
 #[must_use]
 pub fn scan_ts_sources(files: &[ScannedFile]) -> PackScan {
-    let ts_files: Vec<&ScannedFile> = files
-        .iter()
-        .filter(|f| {
-            f.lang == Lang::TypeScript && !f.is_manifest && f.scope == FileScope::Production
-        })
-        .collect();
+    let ts_files = prod_files_for_lang(files, Lang::TypeScript);
+    scan_ts_prod_sources(&ts_files)
+}
 
+pub(crate) fn scan_ts_prod_sources(ts_files: &[&ScannedFile]) -> PackScan {
     if ts_files.len() >= 8 {
         return ts_files
             .par_iter()
             .map(|file| scan_single_ts_file(file))
-            .reduce(PackScan::default, merge_ts_scans);
+            .reduce(PackScan::default, merge_pack_scans);
     }
 
     let mut out = PackScan::default();
     for file in ts_files {
-        out = merge_ts_scans(out, scan_single_ts_file(file));
+        out = merge_pack_scans(out, scan_single_ts_file(file));
     }
     out
-}
-
-fn merge_ts_scans(mut acc: PackScan, item: PackScan) -> PackScan {
-    acc.findings.extend(item.findings);
-    acc.assumptions.allow_attributes = acc
-        .assumptions
-        .allow_attributes
-        .saturating_add(item.assumptions.allow_attributes);
-    for (cap, count) in item.assumptions.capabilities {
-        if count > 0 {
-            let entry = acc.assumptions.capabilities.entry(cap).or_insert(0);
-            *entry = entry.saturating_add(count);
-        }
-    }
-    acc
 }
 
 fn scan_single_ts_file(file: &ScannedFile) -> PackScan {
@@ -354,8 +337,8 @@ fn has_sort_no_comparator(code: &str) -> bool {
 
 fn is_async_without_await(lines: &[String], start: usize) -> bool {
     let first = lines[start].trim();
-    let is_async_fn = (has_ts_word(first, "async") && has_ts_word(first, "function"))
-        || (has_ts_word(first, "async") && first.contains("=>") && first.contains('{'));
+    let is_async_fn = has_ts_word(first, "async")
+        && (has_ts_word(first, "function") || (first.contains("=>") && first.contains('{')));
     if !is_async_fn || !first.contains('{') {
         return false;
     }
@@ -424,6 +407,7 @@ fn is_voided_promise(lines: &[String], start: usize) -> bool {
 mod tests {
     use super::*;
     use unsloppy_scan::walker::new_scanned_file;
+    use unsloppy_schema::types::FileScope;
 
     #[test]
     fn falls_back_to_lexical_when_ts_syntax_is_invalid() {

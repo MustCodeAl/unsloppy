@@ -5,7 +5,7 @@ use unsloppy_policy::reason::validate_reason;
 use unsloppy_scan::walker::ScannedFile;
 use unsloppy_schema::types::Finding;
 
-use super::checks::has_box_dyn_error_pub_api;
+use super::checks::{has_box_dyn_error_pub_api, push_trimmed_segment};
 use crate::rules_catalog::make_finding;
 use crate::strip::{StrippedLine, has_word};
 
@@ -50,8 +50,7 @@ pub(crate) fn has_poison_into_inner(lines: &[StrippedLine], start: usize) -> boo
     }
     let mut span = String::new();
     for line in lines.iter().skip(start).take(4) {
-        span.push(' ');
-        span.push_str(line.code.trim());
+        push_trimmed_segment(&mut span, &line.code);
         if line.code.contains(';') {
             break;
         }
@@ -118,22 +117,7 @@ pub(crate) fn has_unjustified_ignore_test(raw_line: &str, stripped_code: &str) -
 fn extract_quoted_ignore_reason(raw: &str) -> Option<String> {
     let eq_pos = raw.find('=')?;
     let after_eq = raw[eq_pos + 1..].trim_start();
-    let after_quote = after_eq.strip_prefix('"')?;
-    let mut out = String::new();
-    let mut escaped = false;
-    for ch in after_quote.chars() {
-        if escaped {
-            out.push(ch);
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else if ch == '"' {
-            return Some(out);
-        } else {
-            out.push(ch);
-        }
-    }
-    None
+    unsloppy_scan::rules::extract_quoted_string(after_eq)
 }
 
 pub(crate) fn has_unbounded_reqwest_client(code: &str, full_code: &str) -> bool {
@@ -162,8 +146,7 @@ pub(crate) fn has_unbounded_body_to_bytes(lines: &[StrippedLine], start: usize) 
     }
     let mut span = String::new();
     for line in lines.iter().skip(start).take(5) {
-        span.push(' ');
-        span.push_str(line.code.trim());
+        push_trimmed_segment(&mut span, &line.code);
         if line.code.contains("usize::MAX") {
             return true;
         }

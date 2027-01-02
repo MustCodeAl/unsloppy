@@ -100,16 +100,7 @@ pub(super) fn run_compile_extra_rust_steps(
         return true;
     }
 
-    let anneal_due = wanted("anneal")
-        || (ctx.phase == Phase::PrePr && target_root.join("anneal.toml").is_file());
-    anneal_due
-        && push_step(
-            ctx,
-            sub,
-            "rust_anneal",
-            || run_anneal_step(target_root),
-            steps,
-        )
+    maybe_push_anneal_step(ctx, sub, target_root, &wanted, steps)
 }
 
 /// Runs optional and `pre-pr` deep Rust verification steps sequentially for one Cargo workspace root.
@@ -219,6 +210,16 @@ pub(super) fn run_extra_rust_steps(
         return true;
     }
 
+    maybe_push_anneal_step(ctx, sub, target_root, &wanted, steps)
+}
+
+fn maybe_push_anneal_step(
+    ctx: &GateContext<'_>,
+    sub: &str,
+    target_root: &Path,
+    wanted: &dyn Fn(&str) -> bool,
+    steps: &mut Vec<StepResult>,
+) -> bool {
     let anneal_due = wanted("anneal")
         || (ctx.phase == Phase::PrePr && target_root.join("anneal.toml").is_file());
     anneal_due
@@ -331,6 +332,21 @@ fn run_geiger_step(root: &Path, cfg: &RepoConfig) -> StepResult {
     )
 }
 
+fn build_llvm_cov_args(cfg: &RepoConfig) -> Vec<String> {
+    let mut owned = vec![
+        "llvm-cov".to_string(),
+        "--workspace".to_string(),
+        "--summary-only".to_string(),
+        "--json".to_string(),
+    ];
+    owned.extend(feature_args(cfg));
+    if let Some(min_lines) = cfg.rust_min_coverage_lines {
+        owned.push("--fail-under-lines".to_string());
+        owned.push(min_lines.to_string());
+    }
+    owned
+}
+
 fn run_llvm_cov_step(root: &Path, cfg: &RepoConfig) -> StepResult {
     if probe_tool("cargo-llvm-cov", "--version", root).is_none() {
         return missing_d2_step(
@@ -338,15 +354,8 @@ fn run_llvm_cov_step(root: &Path, cfg: &RepoConfig) -> StepResult {
             "cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview",
         );
     }
-    let mut owned = vec![
-        "llvm-cov".to_string(),
-        "--workspace".to_string(),
-        "--summary-only".to_string(),
-    ];
-    owned.extend(feature_args(cfg));
+    let owned = build_llvm_cov_args(cfg);
     let threshold_msg = if let Some(min_lines) = cfg.rust_min_coverage_lines {
-        owned.push("--fail-under-lines".to_string());
-        owned.push(min_lines.to_string());
         format!("cargo-llvm-cov met minimum {min_lines}% line coverage threshold")
     } else {
         "cargo-llvm-cov collected workspace coverage summary cleanly".to_string()
@@ -480,4 +489,21 @@ fn run_anneal_step(root: &Path) -> StepResult {
     );
     res.layer = Layer::RuntimeD2;
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn llvm_cov_args_pair_summary_only_with_json() {
+        let cfg = RepoConfig {
+            rust_min_coverage_lines: Some(80),
+            ..RepoConfig::default()
+        };
+        let args = build_llvm_cov_args(&cfg);
+        assert!(args.contains(&"--summary-only".to_string()));
+        assert!(args.contains(&"--json".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--fail-under-lines", "80"]));
+    }
 }

@@ -9,7 +9,7 @@ use oxc_span::{GetSpan, SourceType};
 use rayon::prelude::*;
 use unsloppy_scan::alloc_util::LineIndex;
 use unsloppy_scan::walker::{ScannedFile, read_file_text};
-use unsloppy_schema::types::{FileScope, Finding, Lang};
+use unsloppy_schema::types::{Finding, Lang};
 
 use crate::ast::with_ts_allocator;
 use crate::rules_catalog::build_ts_finding;
@@ -21,13 +21,15 @@ pub fn check_ts_arch_boundaries(files: &[ScannedFile], ts_layer_order: &[String]
         return Vec::new();
     }
 
-    let prod_files: Vec<&ScannedFile> = files
-        .iter()
-        .filter(|f| {
-            f.lang == Lang::TypeScript && !f.is_manifest && f.scope == FileScope::Production
-        })
-        .collect();
-    if prod_files.is_empty() {
+    let prod_files = unsloppy_scan::walker::prod_files_for_lang(files, Lang::TypeScript);
+    check_ts_arch_boundaries_for(&prod_files, ts_layer_order)
+}
+
+pub(crate) fn check_ts_arch_boundaries_for(
+    prod_files: &[&ScannedFile],
+    ts_layer_order: &[String],
+) -> Vec<Finding> {
+    if ts_layer_order.len() < 2 || prod_files.is_empty() {
         return Vec::new();
     }
 
@@ -228,6 +230,7 @@ fn extract_quoted_head(text: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use unsloppy_scan::walker::new_scanned_file;
+    use unsloppy_schema::types::FileScope;
 
     #[test]
     fn enforces_lower_triangular_ts_layer_imports() {

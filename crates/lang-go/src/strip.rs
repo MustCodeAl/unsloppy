@@ -105,7 +105,7 @@ pub fn has_go_word(haystack: &str, word: &str) -> bool {
 }
 
 fn is_ident(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    unsloppy_sys::is_ascii_ident_byte(b)
 }
 
 fn count_ch(s: &str, target: char) -> isize {

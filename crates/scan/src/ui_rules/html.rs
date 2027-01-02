@@ -409,7 +409,7 @@ fn scan_html_styles_and_copy(
     }
 }
 
-fn find_line_containing(content: &str, needle: &str) -> Option<usize> {
+pub(super) fn find_line_containing(content: &str, needle: &str) -> Option<usize> {
     let needle_lower = needle.to_ascii_lowercase();
     content
         .lines()

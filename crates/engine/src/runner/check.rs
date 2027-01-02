@@ -5,28 +5,29 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
 
-use unsloppy_scan::rules::CoreScanOutput;
+use unsloppy_scan::git_snapshot::{GitDiffMode, GitSnapshot};
 use unsloppy_scan::walker::{ScannedFile, discover_files};
 use unsloppy_schema::config::{env_flag, load_repo_config};
 use unsloppy_schema::time::{now_utc_iso8601, today_ymd};
 use unsloppy_schema::types::{
-    AuditSummary, CodeAssumptions, Finding, Lang, Phase, RepoConfig, Status, StepResult,
-    StrictMode, VerificationReceipt,
+    AuditSummary, CodeAssumptions, CompanionStatus, Finding, Lang, Phase, RepoConfig, Severity,
+    Status, StepResult, StrictMode, VerificationReceipt,
 };
 use unsloppy_store::SyncStore;
 
+use super::check_tracks::{CheckTrackInput, CheckTrackResults, run_check_tracks};
 use super::helpers::{FinalizeInput, RatchetScope, finalize_check_findings, select_check_indices};
 use crate::companion_cache::{CompanionFingerprints, persist_check_run};
-use crate::companion_findings::{CompanionRequest, collect_companion_findings};
+use crate::companion_findings::GitHeadState;
 use crate::companion_select::CompanionMask;
 use crate::companion_util::WorkspaceFiles;
 use crate::native_cache::{
     CachePolicy, CacheStats, PrunePolicy, RepoLevelScope, compute_engine_epoch, open_cache_store,
-    scan_core_cached, scan_pack_cached,
 };
 use crate::pack::{
     CompanionMode, FailFastMode, HunkFilter, LanguagePack, PackScan, ScanContext, ScanScope,
 };
+use crate::scheduler::{SchedulerTelemetry, StepScheduler};
 
 /// Apply mode for `unsloppy init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +57,8 @@ pub struct CheckOptions {
     pub cache_mode: CachePolicy,
     /// Optional `--tool` filter pushed down to skip or narrow external companion execution.
     pub tool_filter: Option<String>,
+    /// Optional worker concurrency cap (`--jobs` / `UNSLOPPY_JOBS`; `None` auto-detects).
+    pub jobs: Option<usize>,
 }
 
 impl CheckOptions {
@@ -71,6 +74,7 @@ impl CheckOptions {
             companion_mode: CompanionMode::Full,
             cache_mode: CachePolicy::Auto,
             tool_filter: None,
+            jobs: None,
         }
     }
 }
@@ -88,6 +92,10 @@ pub struct CheckReport {
     pub cache_stats: CacheStats,
     /// Count of pre-existing findings on untouched lines filtered out by `HunkFilter::ChangedHunksOnly`.
     pub skipped_preexisting_findings: usize,
+    /// Concurrency and parallel speedup telemetry for this check run.
+    pub scheduler: SchedulerTelemetry,
+    /// Per-companion execution outcomes (`Ran`, `Cached`, or `Skipped { reason }`).
+    pub companions: Vec<CompanionStatus>,
 }
 
 /// Options controlling `unsloppy gate`.
@@ -115,6 +123,8 @@ pub struct GateOptions {
     pub today_ymd: String,
     /// Timestamp (`YYYY-MM-DDTHH:MM:SSZ`) for receipt creation.
     pub generated_at: String,
+    /// Optional worker concurrency cap (`--jobs` / `UNSLOPPY_JOBS`; `None` auto-detects).
+    pub jobs: Option<usize>,
 }
 
 impl GateOptions {
@@ -133,6 +143,7 @@ impl GateOptions {
             only_steps: Vec::new(),
             today_ymd: today_ymd(),
             generated_at: now_utc_iso8601(),
+            jobs: None,
         }
     }
 }
@@ -148,6 +159,10 @@ pub struct GateReport {
     pub receipt: VerificationReceipt,
     /// Strictness policy active for this gate run.
     pub strict: StrictMode,
+    /// Concurrency and parallel speedup telemetry for this gate run.
+    pub scheduler: SchedulerTelemetry,
+    /// Per-companion execution outcomes across D0 and D1 steps.
+    pub companions: Vec<CompanionStatus>,
 }
 
 impl GateReport {
@@ -169,27 +184,6 @@ impl GateReport {
     }
 }
 
-struct CheckTrackInput<'a> {
-    root: &'a Path,
-    opts: &'a CheckOptions,
-    config: &'a RepoConfig,
-    disabled: &'a BTreeSet<&'a str>,
-    enabled_packs: &'a [&'a dyn LanguagePack],
-    full_ctx: &'a ScanContext<'a>,
-    selected_ctx: &'a ScanContext<'a>,
-    selected_indices: &'a [usize],
-    companion_selection: CompanionMask,
-    effective_companion_mode: CompanionMode,
-    companion_fps: &'a CompanionFingerprints,
-    cached_only_companions: CompanionMask,
-    changed_set: Option<&'a BTreeSet<&'a str>>,
-    workspace_files: WorkspaceFiles,
-    active_store: Option<&'a SyncStore>,
-    engine_epoch: &'a str,
-    prune: PrunePolicy,
-    repo_level: RepoLevelScope,
-}
-
 /// Runs fast deterministic static D0 checks across `unsloppy-scan` and matching language packs.
 ///
 /// # Errors
@@ -199,7 +193,17 @@ pub fn run_check(
     opts: &CheckOptions,
     packs: &[&dyn LanguagePack],
 ) -> Result<CheckReport, String> {
-    run_check_internal(root, opts, packs, CompanionMask::NONE, None)
+    run_check_internal(root, opts, packs, CompanionMask::NONE, None, None)
+}
+
+/// Recomputes `summary.errors` and `summary.warnings` after filtering `report.findings`.
+pub fn recompute_summary_counts(report: &mut CheckReport) {
+    report.summary.errors = report
+        .findings
+        .iter()
+        .filter(|f| f.severity == Severity::Error)
+        .count();
+    report.summary.warnings = report.findings.len().saturating_sub(report.summary.errors);
 }
 
 pub(crate) fn run_check_internal(
@@ -208,6 +212,7 @@ pub(crate) fn run_check_internal(
     packs: &[&dyn LanguagePack],
     cached_only_companions: CompanionMask,
     shared_store: Option<&SyncStore>,
+    shared_git_snapshot: Option<&GitSnapshot>,
 ) -> Result<CheckReport, String> {
     let start = Instant::now();
     let config = load_engine_config(root)?;
@@ -217,8 +222,17 @@ pub(crate) fn run_check_internal(
     let (companion_selection, effective_companion_mode, companion_fps) =
         prepare_companion_run(root, &all_files, &config, opts, &disabled);
 
-    let selection =
-        select_check_indices(root, opts.scope, &opts.files, opts.hunk_filter, &all_files);
+    let owned_snapshot = capture_snapshot_if_needed(root, opts, shared_git_snapshot);
+    let active_snapshot = shared_git_snapshot.or(owned_snapshot.as_ref());
+
+    let selection = select_check_indices(
+        root,
+        opts.scope,
+        &opts.files,
+        opts.hunk_filter,
+        &all_files,
+        active_snapshot,
+    );
     let selected_indices = selection.indices;
     let changed_hunks = selection.changed_hunks;
     let selected_files = slice_selected_files(&all_files, &selected_indices);
@@ -249,14 +263,17 @@ pub(crate) fn run_check_internal(
     } else {
         WorkspaceFiles::HasSources
     };
+    let scheduler = StepScheduler::from_env(opts.jobs);
 
     let CheckTrackResults {
         core: (core_out, core_stats),
         packs: pack_scans,
         companions: companion_findings,
+        companion_statuses,
+        telemetry,
     } = run_check_tracks(&CheckTrackInput {
         root,
-        opts,
+        lang_filter: opts.lang_filter,
         config: &config,
         disabled: &disabled,
         enabled_packs: &enabled_packs,
@@ -268,11 +285,18 @@ pub(crate) fn run_check_internal(
         companion_fps: &companion_fps,
         cached_only_companions,
         changed_set: changed_set.as_ref(),
+        untracked_scope: selection.untracked_scope,
+        git_head: match active_snapshot {
+            Some(snap) if snap.head.is_some() => GitHeadState::Present,
+            Some(_) => GitHeadState::Absent,
+            None => GitHeadState::Unknown,
+        },
         workspace_files,
         active_store,
         engine_epoch: &engine_epoch,
         prune: prune_policy_for_check(opts),
         repo_level: repo_level_for_check(opts),
+        scheduler,
     });
 
     let mut assumptions = CodeAssumptions::default();
@@ -321,7 +345,32 @@ pub(crate) fn run_check_internal(
         assumptions,
         cache_stats,
         skipped_preexisting_findings: finalized.skipped_preexisting_findings,
+        scheduler: telemetry,
+        companions: companion_statuses,
     })
+}
+
+fn capture_snapshot_if_needed(
+    root: &Path,
+    opts: &CheckOptions,
+    shared: Option<&GitSnapshot>,
+) -> Option<GitSnapshot> {
+    let needs_hunks = opts.hunk_filter == HunkFilter::ChangedHunksOnly;
+    let needs_status = opts.scope == ScanScope::ChangedOnly && opts.files.is_empty();
+    if !needs_hunks && !needs_status {
+        return None;
+    }
+    if let Some(snap) = shared
+        && (!needs_hunks || snap.changed_hunks.is_some())
+    {
+        return None;
+    }
+    let diff_mode = if needs_hunks {
+        GitDiffMode::WithHunks
+    } else {
+        GitDiffMode::StatusOnly
+    };
+    GitSnapshot::capture(root, diff_mode)
 }
 
 fn prepare_companion_run(
@@ -389,73 +438,6 @@ fn repo_level_for_check(opts: &CheckOptions) -> RepoLevelScope {
     }
 }
 
-struct CheckTrackResults {
-    core: (CoreScanOutput, CacheStats),
-    packs: Vec<(PackScan, CacheStats)>,
-    companions: Vec<Finding>,
-}
-
-fn run_check_tracks(input: &CheckTrackInput<'_>) -> CheckTrackResults {
-    std::thread::scope(|scope| {
-        let h_comp = (input.effective_companion_mode != CompanionMode::Skip).then(|| {
-            let comp_req = CompanionRequest {
-                root: input.root,
-                workspace_files: input.workspace_files,
-                changed_files: input.changed_set,
-                config: input.config,
-                lang_filter: input.opts.lang_filter,
-                disabled_rules: input.disabled,
-                fingerprints: input.companion_fps,
-                mode: input.effective_companion_mode,
-                selection: input.companion_selection,
-                cached_only_mask: input.cached_only_companions,
-                store: input.active_store,
-            };
-            scope.spawn(move || collect_companion_findings(&comp_req))
-        });
-        let h_core = scope.spawn(|| {
-            scan_core_cached(
-                input.selected_ctx,
-                input.opts.lang_filter,
-                input.active_store,
-                input.engine_epoch,
-                input.prune,
-                input.repo_level,
-            )
-        });
-        let pack_handles: Vec<_> = input
-            .enabled_packs
-            .iter()
-            .map(|pack| {
-                scope.spawn(|| {
-                    scan_pack_cached(
-                        *pack,
-                        input.full_ctx,
-                        input.selected_ctx,
-                        input.selected_indices,
-                        input.active_store,
-                        input.engine_epoch,
-                        input.prune,
-                    )
-                })
-            })
-            .collect();
-        let scans = pack_handles
-            .into_iter()
-            .filter_map(|handle| handle.join().ok())
-            .collect();
-        let core_res = h_core.join().unwrap_or_default();
-        let comp_res = h_comp
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default();
-        CheckTrackResults {
-            core: core_res,
-            packs: scans,
-            companions: comp_res,
-        }
-    })
-}
-
 fn persist_check_if_enabled(
     root: &Path,
     opts: &CheckOptions,
@@ -487,16 +469,7 @@ fn merge_pack_scan_results(
                 .into_iter()
                 .filter(|f| !disabled.contains(f.rule_id.as_str())),
         );
-        assumptions.allow_attributes += scan.assumptions.allow_attributes;
-        assumptions.unsafe_blocks += scan.assumptions.unsafe_blocks;
-        assumptions.ffi_externs += scan.assumptions.ffi_externs;
-        assumptions.inline_asm += scan.assumptions.inline_asm;
-        for (cap, count) in scan.assumptions.capabilities {
-            if count > 0 {
-                let entry = assumptions.capabilities.entry(cap).or_insert(0);
-                *entry = entry.saturating_add(count);
-            }
-        }
+        crate::pack::merge_code_assumptions(assumptions, scan.assumptions);
     }
 }
 

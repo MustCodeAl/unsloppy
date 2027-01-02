@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use unsloppy_engine::pack::{LanguagePack, ProbeLevel, doctor_checks_to_json, render_doctor_human};
+use unsloppy_engine::pack::{LanguagePack, doctor_checks_to_json, render_doctor_human};
 use unsloppy_engine::runner::{
     ApplyMode, CheckOptions, GateOptions, ScanScope, run_check, run_doctor, run_gate, run_init,
 };
@@ -12,7 +12,9 @@ use unsloppy_lang_rust::RustPack;
 use unsloppy_lang_ts::TypeScriptPack;
 use unsloppy_lang_wire::WirePack;
 use unsloppy_report::organize::FindingFilter;
-use unsloppy_report::render::{render_check_with_options, render_gate_human};
+use unsloppy_report::render::{
+    format_companion_summary_line, render_check_with_options, render_gate_human,
+};
 use unsloppy_report::render_opts::RenderOptions;
 use unsloppy_schema::types::{Phase, StrictMode};
 
@@ -30,7 +32,7 @@ use crate::cmd_manage::{
 use crate::cmd_mcp::handle_mcp_action;
 use crate::cmd_receipt::{handle_inspect, handle_selftest, handle_waive};
 use crate::cmd_rust::{handle_deps, handle_timings};
-use crate::io_out::{write_eyre_suggestion, write_out};
+use crate::io_out::{write_diag_suggestion, write_out};
 
 static RUST_PACK: RustPack = RustPack;
 static GO_PACK: GoPack = GoPack;
@@ -44,7 +46,7 @@ pub(crate) fn dispatch(raw_args: &[String]) -> i32 {
     let cmd = match parse_args(raw_args) {
         Ok(c) => c,
         Err(msg) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 msg,
                 "Run `unsloppy --help` to inspect available subcommands and flags.",
             );
@@ -145,6 +147,7 @@ fn dispatch_primary(
             lang,
             format,
             out_file,
+            jobs,
             filter,
             render,
         } => handle_check(
@@ -155,6 +158,7 @@ fn dispatch_primary(
                 lang,
                 format,
                 out_file: out_file.as_deref(),
+                jobs,
                 filter: &filter,
                 render: &render,
             },
@@ -213,6 +217,7 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
             timeout_secs,
             with,
             receipt,
+            jobs,
             output,
         } => handle_gate(
             GateDispatch {
@@ -227,6 +232,7 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
                 timeout_secs,
                 with,
                 receipt,
+                jobs,
                 output,
             },
             packs,
@@ -267,9 +273,10 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
         Command::AiHooks {
             root,
             provider,
+            backend,
             mode,
             output,
-        } => handle_ai_hooks(&root, provider, mode, output),
+        } => handle_ai_hooks(&root, provider, backend, mode, output),
         Command::Selftest { keep, output } => handle_selftest(keep, packs, output),
         Command::Mcp(action) => handle_mcp_action(&action, packs),
         Command::Completions { target } => match completion_script(target) {
@@ -278,7 +285,7 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
                 0
             }
             Err(err) => {
-                write_eyre_suggestion(
+                write_diag_suggestion(
                     format!("Completion/MCP generation error: {err}"),
                     "Run `unsloppy completions --help` to inspect supported targets.",
                 );
@@ -295,7 +302,7 @@ fn dispatch_governance_and_tools(cmd: Command, packs: &'static [&'static dyn Lan
 
 fn handle_doctor(root: &Path, packs: &[&dyn LanguagePack], output: CliOutput) -> i32 {
     let checks = run_doctor(root, packs);
-    let has_blocking = checks.iter().any(|c| c.level == ProbeLevel::Blocking);
+    let has_blocking = unsloppy_engine::pack::checks_have_blocker(&checks);
     if output == CliOutput::Json {
         let val = doctor_checks_to_json(&checks);
         write_out(&format!("{val:#}\n"));
@@ -348,7 +355,7 @@ fn handle_init(
             0
         }
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Init failed: {err}"),
                 "Check directory permissions or preview planned files with `unsloppy init --dry-run`.",
             );
@@ -364,6 +371,7 @@ struct CheckDispatch<'a> {
     lang: Option<unsloppy_schema::types::Lang>,
     format: unsloppy_schema::types::OutputFormat,
     out_file: Option<&'a Path>,
+    jobs: Option<usize>,
     filter: &'a FindingFilter,
     render: &'a RenderOptions,
 }
@@ -380,6 +388,7 @@ struct GateDispatch<'a> {
     timeout_secs: Option<u64>,
     with: Vec<String>,
     receipt: Option<String>,
+    jobs: Option<usize>,
     output: CliOutput,
 }
 
@@ -397,22 +406,27 @@ fn handle_check(req: &CheckDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
     opts.scope = req.scope;
     opts.lang_filter = req.lang;
     opts.tool_filter.clone_from(&req.filter.tool);
+    opts.jobs = req.jobs;
     match run_check(req.root, &opts, packs) {
         Ok(mut rep) => {
             if !req.filter.is_empty() {
                 rep.findings.retain(|f| req.filter.matches(f));
-                rep.summary.errors = rep
-                    .findings
-                    .iter()
-                    .filter(|f| f.severity == unsloppy_schema::types::Severity::Error)
-                    .count();
-                rep.summary.warnings = rep.findings.len().saturating_sub(rep.summary.errors);
+                unsloppy_engine::runner::recompute_summary_counts(&mut rep);
             }
-            let rendered =
+            let mut rendered =
                 render_check_with_options(&rep.findings, &rep.summary, req.format, req.render);
+            if req.format == unsloppy_schema::types::OutputFormat::Human
+                && req.render.verbosity == unsloppy_report::render_opts::Verbosity::Verbose
+            {
+                let summary_line = format_companion_summary_line(
+                    &rep.companions,
+                    Some(rep.scheduler.parallel_speedup),
+                );
+                rendered.push_str(&summary_line);
+            }
             if let Some(target) = req.out_file {
                 if let Err(err) = unsloppy_sys::atomic_write(target, rendered.as_bytes()) {
-                    write_eyre_suggestion(
+                    write_diag_suggestion(
                         format!("Failed writing output to '{}': {err}", target.display()),
                         "Verify the destination directory exists and is writable.",
                     );
@@ -430,7 +444,7 @@ fn handle_check(req: &CheckDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
             }
         }
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Check failed: {err}"),
                 "Run `unsloppy config` to validate `unsloppy.toml` and layered configuration sources.",
             );
@@ -449,6 +463,7 @@ fn handle_gate(req: GateDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
     opts.strict = req.strict;
     opts.timeout_secs = req.timeout_secs;
     opts.only_steps = req.only;
+    opts.jobs = req.jobs;
     let outcome = run_gate(req.root, opts, packs);
     match outcome {
         Ok(rep) => {
@@ -456,7 +471,7 @@ fn handle_gate(req: GateDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
                 match unsloppy_report::builder::receipt_to_json(&rep.receipt) {
                     Ok(json) => write_out(&json),
                     Err(err) => {
-                        write_eyre_suggestion(
+                        write_diag_suggestion(
                             format!("Gate failed: {err}"),
                             "Re-run `unsloppy gate` or inspect receipt serialization state.",
                         );
@@ -464,13 +479,18 @@ fn handle_gate(req: GateDispatch<'_>, packs: &[&dyn LanguagePack]) -> i32 {
                     }
                 }
             } else {
-                write_out(&render_gate_human(&rep.steps, &rep.receipt));
+                let mut rendered = render_gate_human(&rep.steps, &rep.receipt);
+                rendered.push_str(&format_companion_summary_line(
+                    &rep.companions,
+                    Some(rep.scheduler.parallel_speedup),
+                ));
+                write_out(&rendered);
             }
             let failed = !rep.passed() || (req.taint == TaintPolicy::Reject && rep.receipt.tainted);
             if failed { 2 } else { 0 }
         }
         Err(err) => {
-            write_eyre_suggestion(
+            write_diag_suggestion(
                 format!("Gate failed: {err}"),
                 "Run `unsloppy doctor` and `unsloppy config` to diagnose missing tools or malformed configuration.",
             );

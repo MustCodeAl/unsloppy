@@ -19,11 +19,7 @@ use std::ffi::OsString;
 use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EyreColorPolicy {
-    Colored,
-    Plain,
-}
+use io_out::DiagColorPolicy;
 
 fn is_machine_format_value(val: &str) -> bool {
     matches!(
@@ -32,8 +28,8 @@ fn is_machine_format_value(val: &str) -> bool {
     )
 }
 
-fn eyre_color_policy_from_args(raw_args: &[String]) -> Option<EyreColorPolicy> {
-    let mut explicit_color: Option<EyreColorPolicy> = None;
+fn diag_color_policy_from_args(raw_args: &[String]) -> Option<DiagColorPolicy> {
+    let mut explicit_color: Option<DiagColorPolicy> = None;
     let mut idx = 0;
     while let Some(arg_str) = raw_args.get(idx) {
         let arg = arg_str.as_str();
@@ -41,32 +37,32 @@ fn eyre_color_policy_from_args(raw_args: &[String]) -> Option<EyreColorPolicy> {
             break;
         }
         if matches!(arg, "--json" | "--jsonl" | "--sarif" | "--agent") {
-            return Some(EyreColorPolicy::Plain);
+            return Some(DiagColorPolicy::Plain);
         }
         if let Some(val) = arg.strip_prefix("--format=")
             && is_machine_format_value(val)
         {
-            return Some(EyreColorPolicy::Plain);
+            return Some(DiagColorPolicy::Plain);
         }
         if arg == "--format" {
             if let Some(next) = raw_args.get(idx + 1) {
                 if is_machine_format_value(next) {
-                    return Some(EyreColorPolicy::Plain);
+                    return Some(DiagColorPolicy::Plain);
                 }
                 idx += 1;
             }
         } else if let Some(val) = arg.strip_prefix("--color=") {
             match val.trim().to_ascii_lowercase().as_str() {
-                "never" => explicit_color = Some(EyreColorPolicy::Plain),
-                "always" => explicit_color = Some(EyreColorPolicy::Colored),
+                "never" => explicit_color = Some(DiagColorPolicy::Plain),
+                "always" => explicit_color = Some(DiagColorPolicy::Colored),
                 _ => {}
             }
         } else if arg == "--color"
             && let Some(next) = raw_args.get(idx + 1)
         {
             match next.trim().to_ascii_lowercase().as_str() {
-                "never" => explicit_color = Some(EyreColorPolicy::Plain),
-                "always" => explicit_color = Some(EyreColorPolicy::Colored),
+                "never" => explicit_color = Some(DiagColorPolicy::Plain),
+                "always" => explicit_color = Some(DiagColorPolicy::Colored),
                 _ => {}
             }
             idx += 1;
@@ -76,34 +72,38 @@ fn eyre_color_policy_from_args(raw_args: &[String]) -> Option<EyreColorPolicy> {
     explicit_color
 }
 
-fn resolve_eyre_color_policy(raw_args: &[String]) -> EyreColorPolicy {
-    if let Some(policy) = eyre_color_policy_from_args(raw_args) {
+fn resolve_diag_color_policy(raw_args: &[String]) -> DiagColorPolicy {
+    if let Some(policy) = diag_color_policy_from_args(raw_args) {
         return policy;
     }
     if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty())
         || std::env::var("CLICOLOR").is_ok_and(|v| v == "0")
         || std::env::var("TERM").is_ok_and(|v| v.eq_ignore_ascii_case("dumb"))
     {
-        return EyreColorPolicy::Plain;
+        return DiagColorPolicy::Plain;
     }
     if std::env::var("CLICOLOR_FORCE").is_ok_and(|v| !v.is_empty() && v != "0") {
-        return EyreColorPolicy::Colored;
+        return DiagColorPolicy::Colored;
     }
     if std::io::stderr().is_terminal() {
-        EyreColorPolicy::Colored
+        DiagColorPolicy::Colored
     } else {
-        EyreColorPolicy::Plain
+        DiagColorPolicy::Plain
     }
 }
 
-fn install_eyre_hooks(raw_args: &[String]) {
-    let mut builder = color_eyre::config::HookBuilder::default()
-        .display_env_section(false)
-        .display_location_section(false);
-    if resolve_eyre_color_policy(raw_args) == EyreColorPolicy::Plain {
-        builder = builder.theme(color_eyre::config::Theme::new());
-    }
-    let _ = builder.install();
+fn install_diag_hooks(raw_args: &[String]) {
+    let policy = resolve_diag_color_policy(raw_args);
+    io_out::set_diag_color_policy(policy);
+    let color = match policy {
+        DiagColorPolicy::Colored => jdx_err::ColorChoice::Always,
+        DiagColorPolicy::Plain => jdx_err::ColorChoice::Never,
+    };
+    jdx_err::PanicHook::new()
+        .app("unsloppy", env!("CARGO_PKG_VERSION"))
+        .issues_url("https://github.com/MustCodeAl/unsloppy/issues")
+        .color(color)
+        .install();
 }
 
 fn main() -> ExitCode {
@@ -118,7 +118,7 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|s| s.to_string_lossy().into_owned())
         .collect();
-    install_eyre_hooks(&raw_args);
+    install_diag_hooks(&raw_args);
     let code = commands::dispatch(&raw_args);
     let byte = u8::try_from(code.clamp(0, 255)).unwrap_or(1);
     ExitCode::from(byte)
@@ -133,35 +133,35 @@ mod tests {
     }
 
     #[test]
-    fn eyre_color_policy_disables_ansi_for_never_and_machine_formats() {
+    fn diag_color_policy_disables_ansi_for_never_and_machine_formats() {
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["--color", "never", "check"])),
-            Some(EyreColorPolicy::Plain)
+            diag_color_policy_from_args(&vec_s(&["--color", "never", "check"])),
+            Some(DiagColorPolicy::Plain)
         );
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["--color=never", "check"])),
-            Some(EyreColorPolicy::Plain)
+            diag_color_policy_from_args(&vec_s(&["--color=never", "check"])),
+            Some(DiagColorPolicy::Plain)
         );
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["--color", "always", "check", "--json"])),
-            Some(EyreColorPolicy::Plain)
+            diag_color_policy_from_args(&vec_s(&["--color", "always", "check", "--json"])),
+            Some(DiagColorPolicy::Plain)
         );
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["check", "--format", "agent"])),
-            Some(EyreColorPolicy::Plain)
+            diag_color_policy_from_args(&vec_s(&["check", "--format", "agent"])),
+            Some(DiagColorPolicy::Plain)
         );
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["check", "--agent"])),
-            Some(EyreColorPolicy::Plain)
+            diag_color_policy_from_args(&vec_s(&["check", "--agent"])),
+            Some(DiagColorPolicy::Plain)
         );
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["check", "--format=sarif"])),
-            Some(EyreColorPolicy::Plain)
+            diag_color_policy_from_args(&vec_s(&["check", "--format=sarif"])),
+            Some(DiagColorPolicy::Plain)
         );
         assert_eq!(
-            eyre_color_policy_from_args(&vec_s(&["--color", "always", "check"])),
-            Some(EyreColorPolicy::Colored)
+            diag_color_policy_from_args(&vec_s(&["--color", "always", "check"])),
+            Some(DiagColorPolicy::Colored)
         );
-        assert_eq!(eyre_color_policy_from_args(&vec_s(&["check"])), None);
+        assert_eq!(diag_color_policy_from_args(&vec_s(&["check"])), None);
     }
 }
